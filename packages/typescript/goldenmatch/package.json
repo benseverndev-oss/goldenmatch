@@ -66,8 +66,8 @@
     "better-sqlite3": { "optional": true }
   },
   "devDependencies": {
-    "@types/node": "^25.9.9",
-    "fast-check": "^4.10.2",
+    "@types/node": "^25.9.12",
+    "fast-check": "^4.11.0",
     "goldenmatch-wasm-runtime": "workspace:^",
     "rimraf": "^6.1.4",
     "tsup": "^8.5.1",
