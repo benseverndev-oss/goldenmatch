@@ -5,18 +5,18 @@
 [north-star-roadmap.md](./north-star-roadmap.md): *is GoldenMatch becoming the
 tool developers reach for by default?* Trend > snapshot.
 
-**Latest: 2026-12-05** (change vs the previous snapshot)
+**Latest: 2026-12-06** (change vs the previous snapshot)
 
 | Signal | Now | Change | North Star reading |
 |---|---|---|---|
 | **Stranger issues + PRs, ever** | 5 | 5 (▬0) | someone reached for it† |
-| **`goldenmatch` desktop downloads (30d)** | 35 | 35 (▲+1) | people installing it§ |
-| `goldenmatch` downloads (30d) | 1.1k | 1.1k (▲+1) | reach, mostly CI§ |
+| **`goldenmatch` desktop downloads (30d)** | 34 | 34 (▼-1) | people installing it§ |
+| `goldenmatch` downloads (30d) | 1.1k | 1.1k (▲+16) | reach, mostly CI§ |
 | GitHub stars | 141 | 141 (▬0) | discovery momentum |
 | Forks | 18 | 18 (▬0) | intent-to-use |
-| Time-to-first-success | 20.2s · F1 1.00 | ▼-6.7s | zero-config friction‡ |
-| PyPI downloads (30d, whole suite) | 13.5k | 13.5k (▼-73) | CI-dominated, not adoption§ |
-| npm downloads (30d, whole suite) | 1.1k | 1.1k (▲+82) | CI-dominated, not adoption§ |
+| Time-to-first-success | 18.7s · F1 1.00 | ▼-1.5s | zero-config friction‡ |
+| PyPI downloads (30d, whole suite) | 13.5k | 13.5k (▼-17) | CI-dominated, not adoption§ |
+| npm downloads (30d, whole suite) | 1.2k | 1.2k (▲+23) | CI-dominated, not adoption§ |
 | Open issues, non-maintainer | 2 | 2 (▬0) | raw, includes promo accounts |
 
 † Issues and PRs, open or closed, from accounts that are not the maintainer,
@@ -40,6 +40,7 @@ the probe itself did not run. The two are never merged.
 
 | Date | Strangers | GM desktop 30d | GM 30d | Stars | Forks | Suite PyPI 30d | Suite npm 30d | TTFS |
 |---|---|---|---|---|---|---|---|---|
+| 2026-12-06 | 5 | 34 | 1.1k | 141 | 18 | 13.5k | 1.2k | 18.7s |
 | 2026-12-05 | 5 | 35 | 1.1k | 141 | 18 | 13.5k | 1.1k | 20.2s |
 | 2026-12-04 | 5 | 34 | 1.1k | 141 | 18 | 13.6k | 1.1k | 26.9s |
 | 2026-12-03 | 5 | 34 | 1.1k | 140 | 18 | — | 881 | 20.5s |
@@ -55,7 +56,6 @@ the probe itself did not run. The two are never merged.
 | 2026-11-23 | 5 | 35 | 1.3k | 139 | 18 | — | 1.0k | 28.1s |
 | 2026-11-22 | 5 | 36 | 1.3k | 139 | 18 | 12.1k | 1.1k | 26.6s |
 | 2026-11-21 | 5 | 30 | 1.1k | 139 | 18 | 12.5k | 1.1k | 28.6s |
-| 2026-11-20 | 5 | 36 | 1.1k | 139 | 18 | 12.8k | 1.2k | 27.1s |
 
 ## The gates (from the roadmap)
 
