@@ -2,6 +2,17 @@
 
 The two scheduled gates that guard ER quality rather than correctness -- `bench-suggest-quality`'s gym and `bench-quality-scale`'s QIS -- and how to re-bless each.
 
+> **RETIRED 2026-12-06.** Both gates, plus `gate-fs-zeroconfig.yml` and
+> `bench-fs-distributed.yml`, were deleted because they were the only scheduled
+> jobs on the paid `large-new-64GB` runner (about 3,000 billed minutes a month,
+> ~$100 in October 2026). The gym had also been red every night since 2026-09-26
+> (catalog recovery 1.0 -> 0.0 on `over_merge_bait` / `threshold_too_low`) with
+> no fix. Nothing in CI measures zero-config quality at scale any more. The
+> harnesses (`scripts/qis_gate.py`, `scripts/suggest_quality/`,
+> `packages/python/goldenmatch/scripts/bench_fs_distributed.py`) still run
+> locally; restoring a gate means reverting the deletion PR, which brings the
+> bill back. The sections below describe the gates as they ran.
+
 > Extracted from the root `CLAUDE.md` so it is read when relevant rather than
 > loaded into every session. Linked from the map at the bottom of that file.
 

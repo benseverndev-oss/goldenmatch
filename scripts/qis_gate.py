@@ -546,8 +546,8 @@ def _scorecard_from_records(records: dict[int, dict], *, seed: int, shape: str,
     }
     return {
         "_comment": "Baseline for scripts/qis_gate.py. Regenerate with `qis_gate.py "
-                    "--bless` via the bench-quality-scale workflow (bless in CI, not "
-                    "locally -- native/version parity). Headline metric = pairwise f1.",
+                    "--bless` on a machine whose native build matches the release "
+                    "(the CI workflow was removed 2026-12-06). Headline metric = pairwise f1.",
         "metric": METRIC,
         "seed": seed,
         "shape": shape,

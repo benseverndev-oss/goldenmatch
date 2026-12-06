@@ -2,7 +2,7 @@
 # ray_bench_alert.sh RUN_ID FAILED_STEP
 # Files (or updates) a single dedicated GitHub issue when a bench-ray-cluster run
 # fails. Idempotent: one open issue is reused (commented + reopened), never
-# re-spammed. Mirrors scripts/qis_alert.sh.
+# re-spammed. Modelled on the former scripts/qis_alert.sh (removed 2026-12-06).
 #
 # WHY a dispatch-only workflow needs this. bench-ray-cluster has no schedule, so
 # it gets none of GitHub's automatic scheduled-failure email and never reaches
