@@ -197,7 +197,7 @@ than its DBLP-ACM micro-bench (2.9×) because this shape is 125K tiny blocks
 (~48 rows each), exactly where the numpy path's per-block matrix-allocation
 overhead dominates and the Rust per-pair loop removes it. By Amdahl the total
 is 1.77× (the rest is GoldenCheck scan + clustering + golden, unchanged by the
-kernel). Reproduce: `bench-fs-distributed.yml` (`workflow_dispatch`).
+kernel). Reproduce: `packages/python/goldenmatch/scripts/bench_fs_distributed.py` (the CI workflow was removed 2026-12-06).
 
 Recall the prior, slower figures (numpy 388 s / native 269 s, F1 0.825) were
 pre-fix: `train_em` block-pair sampling was un-bounded (PR #803, ~100 s saved
