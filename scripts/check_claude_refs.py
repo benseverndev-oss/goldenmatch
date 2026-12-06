@@ -70,8 +70,16 @@ SOURCE_EXT = {
 # exception, not a silent skip. Prefer fixing the reference.
 _ALLOW: dict[str, str] = {
     "scripts/baselines/qis_scorecard.json": (
-        "intentionally absent -- the QIS gate ships with no committed baseline on "
-        "purpose; the first `-f mode=bless` run in CI creates it"
+        "intentionally absent -- the QIS gate shipped with no committed baseline, "
+        "and its CI workflow was removed 2026-12-06 (#3276) before one was blessed"
+    ),
+    ".github/workflows/bench-suggest-quality.yml": (
+        "removed 2026-12-06 (#3276, paid-runner cost); quality-gates.md keeps the "
+        "retired gate's description as history"
+    ),
+    "scripts/qis_alert.sh": (
+        "removed 2026-12-06 (#3276) with its only caller, bench-quality-scale.yml; "
+        "named in quality-gates.md's retired-gate history"
     ),
     "goldencheck/profilers/my_check.py": (
         "tutorial placeholder -- the 'write your own profiler' walkthrough names a "
