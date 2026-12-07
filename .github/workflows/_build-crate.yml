@@ -1,0 +1,62 @@
+# Release pipeline: `cargo package` one Rust crate (verifies it builds from the
+# packaged sources alone) and upload the .crate as an artifact. Called by
+# release.yml once per `crate` plan entry. Builds only: `contents: read`.
+#
+# Spec: docs/superpowers/specs/2026-12-07-release-pipeline-rebuild-design.md
+name: _build-crate (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      component:
+        description: "Registry component name (== crates.io crate name)"
+        required: true
+        type: string
+      path:
+        description: "Crate dir holding Cargo.toml"
+        required: true
+        type: string
+      version:
+        description: "Version the plan expects Cargo.toml to carry"
+        required: true
+        type: string
+      ref:
+        description: "Commit or tag to build"
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - name: Package (and verify it builds from the packaged sources)
+        env:
+          MANIFEST: ${{ inputs.path }}/Cargo.toml
+          COMPONENT: ${{ inputs.component }}
+          EXPECTED: ${{ inputs.version }}
+        run: |
+          meta=$(cargo metadata --no-deps --format-version 1 --manifest-path "$MANIFEST")
+          got=$(jq -r --arg n "$COMPONENT" '.packages[] | select(.name == $n) | .version' <<<"$meta")
+          if [ "$got" != "$EXPECTED" ]; then
+            echo "::error::$COMPONENT Cargo.toml says '$got', but the plan expects $EXPECTED"
+            exit 1
+          fi
+          # The published crates are standalone, zero-dependency libraries with
+          # no Cargo.lock, so there is nothing for --locked to pin.
+          cargo package --manifest-path "$MANIFEST"
+          mkdir -p dist
+          cp "$(jq -r .target_directory <<<"$meta")/package/$COMPONENT-$EXPECTED.crate" dist/
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v4
+        with:
+          name: dist-${{ inputs.component }}
+          path: dist
+          if-no-files-found: error

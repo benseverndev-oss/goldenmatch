@@ -1,0 +1,425 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "separate-pull-requests": true,
+  "include-component-in-tag": true,
+  "include-v-in-tag": true,
+  "draft": true,
+  "force-tag-creation": true,
+  "pull-request-title-pattern": "chore${scope}: release${component} ${version}",
+  "changelog-sections": [
+    {
+      "type": "feat",
+      "section": "Features"
+    },
+    {
+      "type": "fix",
+      "section": "Bug fixes"
+    },
+    {
+      "type": "perf",
+      "section": "Performance"
+    },
+    {
+      "type": "revert",
+      "section": "Reverts"
+    },
+    {
+      "type": "docs",
+      "section": "Documentation",
+      "hidden": true
+    },
+    {
+      "type": "test",
+      "section": "Tests",
+      "hidden": true
+    },
+    {
+      "type": "chore",
+      "section": "Chores",
+      "hidden": true
+    },
+    {
+      "type": "ci",
+      "section": "CI",
+      "hidden": true
+    },
+    {
+      "type": "build",
+      "section": "Build",
+      "hidden": true
+    },
+    {
+      "type": "style",
+      "section": "Style",
+      "hidden": true
+    },
+    {
+      "type": "refactor",
+      "section": "Refactors",
+      "hidden": true
+    },
+    {
+      "type": "bench",
+      "section": "Benchmarks",
+      "hidden": true
+    },
+    {
+      "type": "diag",
+      "section": "Diagnostics",
+      "hidden": true
+    }
+  ],
+  "plugins": [
+    "node-workspace"
+  ],
+  "packages": {
+    "packages/python/golden-suite": {
+      "component": "golden-suite",
+      "release-type": "python"
+    },
+    "packages/python/goldenanalysis": {
+      "component": "goldenanalysis",
+      "release-type": "python",
+      "extra-files": [
+        {
+          "type": "json",
+          "path": "server.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
+          "path": "server.json",
+          "jsonpath": "$.packages[0].version"
+        }
+      ]
+    },
+    "packages/typescript/goldenanalysis": {
+      "component": "goldenanalysis-js",
+      "release-type": "node",
+      "package-name": "goldenanalysis"
+    },
+    "packages/rust/extensions/analysis-native": {
+      "component": "goldenanalysis-native",
+      "release-type": "python",
+      "extra-files": [
+        {
+          "type": "toml",
+          "path": "Cargo.toml",
+          "jsonpath": "$.package.version"
+        },
+        {
+          "type": "toml",
+          "path": "Cargo.lock",
+          "jsonpath": "$.package[?(@.name=='analysis-native')].version"
+        }
+      ]
+    },
+    "packages/python/goldencheck": {
+      "component": "goldencheck",
+      "release-type": "python",
+      "extra-files": [
+        {
+          "type": "json",
+          "path": "server.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
+          "path": "server.json",
+          "jsonpath": "$.packages[0].version"
+        }
+      ]
+    },
+    "packages/typescript/goldencheck": {
+      "component": "goldencheck-js",
+      "release-type": "node",
+      "package-name": "goldencheck"
+    },
+    "packages/rust/extensions/goldencheck-native": {
+      "component": "goldencheck-native",
+      "release-type": "python",
+      "extra-files": [
+        {
+          "type": "toml",
+          "path": "Cargo.toml",
+          "jsonpath": "$.package.version"
+        },
+        {
+          "type": "toml",
+          "path": "Cargo.lock",
+          "jsonpath": "$.package[?(@.name=='goldencheck-native')].version"
+        }
+      ]
+    },
+    "packages/python/goldencheck-types": {
+      "component": "goldencheck-types",
+      "release-type": "python"
+    },
+    "packages/typescript/goldencheck-types": {
+      "component": "goldencheck-types-js",
+      "release-type": "node",
+      "package-name": "goldencheck-types"
+    },
+    "packages/python/goldenflow": {
+      "component": "goldenflow",
+      "release-type": "python",
+      "extra-files": [
+        {
+          "type": "json",
+          "path": "server.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
+          "path": "server.json",
+          "jsonpath": "$.packages[0].version"
+        }
+      ]
+    },
+    "packages/rust/extensions/goldenflow-duckdb": {
+      "component": "goldenflow-duckdb",
+      "release-type": "rust"
+    },
+    "packages/typescript/goldenflow": {
+      "component": "goldenflow-js",
+      "release-type": "node",
+      "package-name": "goldenflow"
+    },
+    "packages/rust/extensions/native-flow": {
+      "component": "goldenflow-native",
+      "release-type": "python",
+      "extra-files": [
+        {
+          "type": "toml",
+          "path": "Cargo.toml",
+          "jsonpath": "$.package.version"
+        },
+        {
+          "type": "toml",
+          "path": "Cargo.lock",
+          "jsonpath": "$.package[?(@.name=='goldenflow-native')].version"
+        }
+      ]
+    },
+    "packages/rust/extensions/goldenfuzz-py": {
+      "component": "goldenfuzz",
+      "release-type": "python",
+      "extra-files": [
+        {
+          "type": "toml",
+          "path": "Cargo.toml",
+          "jsonpath": "$.package.version"
+        }
+      ]
+    },
+    "packages/rust/extensions/goldenfuzz-core": {
+      "component": "goldenfuzz-core",
+      "release-type": "rust"
+    },
+    "packages/python/goldengraph": {
+      "component": "goldengraph",
+      "release-type": "python"
+    },
+    "packages/typescript/goldengraph": {
+      "component": "goldengraph-js",
+      "release-type": "node",
+      "package-name": "goldengraph"
+    },
+    "packages/rust/extensions/goldengraph-native": {
+      "component": "goldengraph-native",
+      "release-type": "python",
+      "extra-files": [
+        {
+          "type": "toml",
+          "path": "Cargo.toml",
+          "jsonpath": "$.package.version"
+        },
+        {
+          "type": "toml",
+          "path": "Cargo.lock",
+          "jsonpath": "$.package[?(@.name=='goldengraph-native')].version"
+        }
+      ]
+    },
+    "packages/python/goldenmatch": {
+      "component": "goldenmatch",
+      "release-type": "python",
+      "include-component-in-tag": false,
+      "extra-files": [
+        {
+          "type": "json",
+          "path": "server.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
+          "path": "server.json",
+          "jsonpath": "$.packages[0].version"
+        }
+      ]
+    },
+    "packages/rust/extensions/duckdb": {
+      "component": "goldenmatch-duckdb",
+      "release-type": "python"
+    },
+    "packages/rust/extensions/embed-py": {
+      "component": "goldenmatch-embed",
+      "release-type": "python",
+      "extra-files": [
+        {
+          "type": "toml",
+          "path": "Cargo.toml",
+          "jsonpath": "$.package.version"
+        }
+      ]
+    },
+    "packages/rust/extensions/hnsw-py": {
+      "component": "goldenmatch-hnsw",
+      "release-type": "python",
+      "extra-files": [
+        {
+          "type": "toml",
+          "path": "Cargo.toml",
+          "jsonpath": "$.package.version"
+        }
+      ]
+    },
+    "packages/typescript/goldenmatch": {
+      "component": "goldenmatch-js",
+      "release-type": "node",
+      "package-name": "goldenmatch"
+    },
+    "packages/python/goldenmatch-kg": {
+      "component": "goldenmatch-kg",
+      "release-type": "python"
+    },
+    "packages/rust/extensions/native": {
+      "component": "goldenmatch-native",
+      "release-type": "python",
+      "extra-files": [
+        {
+          "type": "toml",
+          "path": "Cargo.toml",
+          "jsonpath": "$.package.version"
+        },
+        {
+          "type": "toml",
+          "path": "Cargo.lock",
+          "jsonpath": "$.package[?(@.name=='goldenmatch-native')].version"
+        }
+      ]
+    },
+    "packages/rust/extensions/postgres": {
+      "component": "goldenmatch-pg",
+      "release-type": "rust"
+    },
+    "packages/jvm/goldenmatch-spark": {
+      "component": "goldenmatch-spark",
+      "release-type": "simple"
+    },
+    "packages/typescript/goldenmatch-wasm-runtime": {
+      "component": "goldenmatch-wasm-runtime-js",
+      "release-type": "node",
+      "package-name": "goldenmatch-wasm-runtime"
+    },
+    "packages/rust/extensions/goldenphonetic-py": {
+      "component": "goldenphonetic",
+      "release-type": "python",
+      "extra-files": [
+        {
+          "type": "toml",
+          "path": "Cargo.toml",
+          "jsonpath": "$.package.version"
+        }
+      ]
+    },
+    "packages/rust/extensions/goldenphonetic-core": {
+      "component": "goldenphonetic-core",
+      "release-type": "rust"
+    },
+    "packages/python/goldenpipe": {
+      "component": "goldenpipe",
+      "release-type": "python",
+      "extra-files": [
+        {
+          "type": "json",
+          "path": "server.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
+          "path": "server.json",
+          "jsonpath": "$.packages[0].version"
+        }
+      ]
+    },
+    "packages/typescript/goldenpipe": {
+      "component": "goldenpipe-js",
+      "release-type": "node",
+      "package-name": "goldenpipe"
+    },
+    "packages/rust/extensions/goldenpipe-native": {
+      "component": "goldenpipe-native",
+      "release-type": "python",
+      "extra-files": [
+        {
+          "type": "toml",
+          "path": "Cargo.toml",
+          "jsonpath": "$.package.version"
+        }
+      ]
+    },
+    "packages/typescript/goldenprofile": {
+      "component": "goldenprofile-js",
+      "release-type": "node",
+      "package-name": "goldenprofile"
+    },
+    "packages/rust/extensions/goldenprofile-native": {
+      "component": "goldenprofile-native",
+      "release-type": "python",
+      "extra-files": [
+        {
+          "type": "toml",
+          "path": "Cargo.toml",
+          "jsonpath": "$.package.version"
+        }
+      ]
+    },
+    "packages/python/goldensuite-mcp": {
+      "component": "goldensuite-mcp",
+      "release-type": "python"
+    },
+    "packages/python/infermap": {
+      "component": "infermap",
+      "release-type": "python",
+      "extra-files": [
+        {
+          "type": "json",
+          "path": "server.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
+          "path": "server.json",
+          "jsonpath": "$.packages[0].version"
+        }
+      ]
+    },
+    "packages/typescript/infermap": {
+      "component": "infermap-js",
+      "release-type": "node",
+      "package-name": "infermap"
+    },
+    "packages/rust/extensions/infermap-native": {
+      "component": "infermap-native",
+      "release-type": "python",
+      "extra-files": [
+        {
+          "type": "toml",
+          "path": "Cargo.toml",
+          "jsonpath": "$.package.version"
+        }
+      ]
+    }
+  }
+}

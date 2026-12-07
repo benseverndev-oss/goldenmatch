@@ -29,6 +29,30 @@ any_workflow:
 # Agent-context docs: the CLAUDE.md files plus the operations notes the root file
 # links to. Its own filter rather than folding into `docs` so a CLAUDE.md edit runs
 # the cheap ref check without also triggering the 8-minute Mintlify render.
+# Release registry gate (scripts/check_release_registry.py). Fires on the three
+# release files, the gate itself, and every version file it reads -- a version
+# bump that skips the manifest is exactly the drift it catches.
+release_registry:
+  - '.github/release/**'
+  - 'release-please-config.json'
+  - '.release-please-manifest.json'
+  - 'scripts/check_release_registry.py'
+  - 'scripts/test_check_release_registry.py'
+  - 'scripts/release_audit.py'
+  - 'scripts/test_release_audit.py'
+  - 'scripts/release_plan.py'
+  - 'scripts/test_release_plan.py'
+  - 'scripts/release_smoke.py'
+  - 'scripts/test_release_smoke.py'
+  - 'scripts/release_compare.py'
+  - 'scripts/test_release_compare.py'
+  - 'scripts/release_checklist.py'
+  - 'scripts/test_release_checklist.py'
+  - 'docs/release/**'
+  - 'packages/**/pyproject.toml'
+  - 'packages/**/package.json'
+  - 'packages/**/Cargo.toml'
+  - 'packages/**/version.txt'
 claude_refs:
   - '**/CLAUDE.md'
   - 'context-network/operations/**'

@@ -56,6 +56,7 @@ jobs:
       # ci_workflow so widening it cannot change force_all's merge-queue meaning.
       any_workflow: ${{ steps.filter.outputs.any_workflow }}
       claude_refs: ${{ steps.filter.outputs.claude_refs }}
+      release_registry: ${{ steps.filter.outputs.release_registry }}
       scripts_lint: ${{ steps.filter.outputs.scripts_lint }}
       docs_regen: ${{ steps.filter.outputs.docs_regen }}
       # force_all: forces the full job matrix + the dynamic python matrix,
@@ -1609,6 +1610,29 @@ jobs:
         run: |
           pip install pytest
           python -m pytest scripts/test_claude_refs.py scripts/test_context_and_commit_gates.py -q
+
+  # The release registry (.github/release/artifacts.json) and release-please's
+  # config + manifest must describe the same components, tags and versions.
+  # release.yml routes tags by the registry, so drift = a release that builds
+  # the wrong thing. Spec: docs/superpowers/specs/2026-12-07-release-pipeline-rebuild-design.md
+  release_registry:
+    needs: changes
+    if: needs.changes.outputs.release_registry == 'true' || needs.changes.outputs.force_all == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405  # v6.2.0
+        with:
+          python-version: "3.13"
+      - name: Registry, release-please config and manifest agree
+        run: python scripts/check_release_registry.py
+      - name: Gate unit tests (each drift must actually be caught)
+        run: |
+          pip install pytest
+          python -m pytest scripts/test_check_release_registry.py scripts/test_release_audit.py scripts/test_release_plan.py scripts/test_release_smoke.py scripts/test_release_compare.py scripts/test_release_checklist.py -q
 
   native_symbols:
     needs: changes
@@ -5240,6 +5264,7 @@ jobs:
       - native_symbols
       - downstream_symbols
       - claude_refs
+      - release_registry
       - scripts_lint
       - docs_regen
       - er_matcher

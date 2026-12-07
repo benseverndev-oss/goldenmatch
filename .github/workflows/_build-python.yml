@@ -1,0 +1,88 @@
+# Release pipeline: build one pure-Python distribution (wheel + sdist) and
+# upload it as an artifact. Called by release.yml once per `python` entry in the
+# plan from scripts/release_plan.py. Builds only -- never publishes, so it needs
+# nothing beyond `contents: read`. Attestation and upload happen in release.yml's
+# publish job, on the exact bytes this uploads.
+#
+# Spec: docs/superpowers/specs/2026-12-07-release-pipeline-rebuild-design.md
+name: _build-python (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      component:
+        description: "Registry component name (== PyPI distribution name)"
+        required: true
+        type: string
+      path:
+        description: "Package dir holding pyproject.toml"
+        required: true
+        type: string
+      version:
+        description: "Version the plan expects the built distribution to carry"
+        required: true
+        type: string
+      ref:
+        description: "Commit or tag to build"
+        required: true
+        type: string
+      web_frontend:
+        description: "Build and stage goldenmatch's web frontend before python -m build"
+        required: false
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405  # v6.2.0
+        with:
+          python-version: "3.12"
+
+      # goldenmatch ships its web UI inside the wheel (build_web.py stages it).
+      - if: inputs.web_frontend
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413  # v6.1.0
+      - if: inputs.web_frontend
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e  # v6.4.0
+        with:
+          node-version: "22"
+          cache: pnpm
+      - name: Build and stage the web frontend
+        if: inputs.web_frontend
+        run: |
+          pnpm install --frozen-lockfile
+          python packages/python/goldenmatch/scripts/build_web.py
+
+      - name: Build wheel and sdist
+        working-directory: ${{ inputs.path }}
+        run: |
+          python -m pip install --quiet build twine
+          python -m build --outdir "$GITHUB_WORKSPACE/dist"
+      # A current twine, not the one bundled in the publish action: that one
+      # rejects Metadata-Version 2.5 (goldenanalysis-v0.5.0, run 32507401780).
+      - name: Validate distribution metadata
+        run: python -m twine check --strict dist/*
+
+      # Replaces each old workflow's "verify version matches tag" step: the
+      # artifact itself must carry the version the release is for.
+      - name: Smoke test (installs, imports, carries the planned version)
+        env:
+          COMPONENT: ${{ inputs.component }}
+          EXPECTED: ${{ inputs.version }}
+        run: python scripts/release_smoke.py dist "$COMPONENT" "$EXPECTED"
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v4
+        with:
+          name: dist-${{ inputs.component }}
+          path: dist
+          if-no-files-found: error
