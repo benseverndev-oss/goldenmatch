@@ -94,7 +94,7 @@ jobs:
     # without building ONNX from source -- not worth it for an EOL arch; those
     # users fall back to the pure-Python in-house embedder. macos-13 (Intel)
     # runners also queue indefinitely in this org.
-    runs-on: macos-14
+    runs-on: macos-15
     strategy:
       fail-fast: false
       matrix:

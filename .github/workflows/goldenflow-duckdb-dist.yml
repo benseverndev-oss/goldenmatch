@@ -54,12 +54,12 @@ jobs:
             target: aarch64-unknown-linux-gnu
             lib: libgoldenflow_duckdb.so
             cli_asset: duckdb_cli-linux-arm64.zip
-          - os: macos-14
+          - os: macos-15
             platform: osx_arm64
             target: aarch64-apple-darwin
             lib: libgoldenflow_duckdb.dylib
             cli_asset: duckdb_cli-osx-arm64.zip
-          - os: macos-14 # Apple-Silicon runner cross-builds x86_64; smoke via Rosetta
+          - os: macos-15 # Apple-Silicon runner cross-builds x86_64; smoke via Rosetta
             platform: osx_amd64
             target: x86_64-apple-darwin
             lib: libgoldenflow_duckdb.dylib
