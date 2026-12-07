@@ -181,3 +181,50 @@ def test_registry_build_flag_overrides_default():
                                  "build": {"manifest": "m/Cargo.toml", "mac_x86_64": False}}
     p = plan.from_release_please(rp_outputs(**{"packages/rust/extensions/native": "0.2.4"}), reg)
     assert p["native"][0]["mac_x86_64"] is False
+
+
+# ---- release.yml wiring -----------------------------------------------------
+
+_STATUS_FNS = ("always()", "!cancelled()", "success()", "failure()", "cancelled()")
+
+
+def _release_jobs() -> dict:
+    import yaml
+
+    wf = pathlib.Path(__file__).resolve().parent.parent / ".github/workflows/release.yml"
+    return yaml.safe_load(wf.read_text(encoding="utf-8"))["jobs"]
+
+
+def _needs(job: dict) -> list[str]:
+    n = job.get("needs", [])
+    return [n] if isinstance(n, str) else list(n)
+
+
+def test_jobs_below_a_skippable_job_state_their_own_status_check():
+    # A job `if:` with no status function gets an implicit success(), which is
+    # false when ANY ancestor was skipped. release-please is skipped on every
+    # dispatch, so build jobs gated only on plan outputs were silently skipped
+    # and dry runs went green having built nothing (2026-12-07).
+    jobs = _release_jobs()
+
+    def ancestors(name: str) -> set[str]:
+        out: set[str] = set()
+        for n in _needs(jobs[name]):
+            out |= {n} | ancestors(n)
+        return out
+
+    bad = []
+    for name, job in jobs.items():
+        if job.get("if") is False or str(job.get("if", "")).strip() == "${{ false }}":
+            continue  # disabled until its wave
+        cond = str(job.get("if", ""))
+        skippable_above = [a for a in ancestors(name) if "if" in jobs[a]]
+        if skippable_above and not any(f in cond for f in _STATUS_FNS):
+            bad.append(f"{name} (skippable above it: {', '.join(sorted(skippable_above))})")
+    assert not bad, "add `!cancelled() && needs.<job>.result == 'success'` to: " + "; ".join(bad)
+
+
+def test_build_jobs_require_a_successful_plan():
+    for name, job in _release_jobs().items():
+        if name.startswith("build-"):
+            assert "needs.plan.result == 'success'" in str(job["if"]), name
