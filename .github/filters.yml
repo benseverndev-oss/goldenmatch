@@ -40,6 +40,8 @@ release_registry:
   - 'scripts/test_check_release_registry.py'
   - 'scripts/release_audit.py'
   - 'scripts/test_release_audit.py'
+  - 'scripts/release_plan.py'
+  - 'scripts/test_release_plan.py'
   - 'packages/**/pyproject.toml'
   - 'packages/**/package.json'
   - 'packages/**/Cargo.toml'
