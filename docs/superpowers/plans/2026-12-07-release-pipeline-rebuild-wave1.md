@@ -19,7 +19,7 @@ Turns the 2026-12-07 seeding audit into a reusable script.
   newest tag from `.github/release/artifacts.json`.
 - `--registries` adds the live PyPI, npm and crates.io version with a mismatch
   column. This needs the network, so it's never run in CI.
-- Test (`scripts/tests/test_release_audit.py`): with a temp-dir fixture of
+- Test (`scripts/test_release_audit.py`): with a temp-dir fixture of
   pyproject, Cargo, package.json and version.txt files, it reads the right
   version per kind. Tag lookup ignores tags owned by a longer registered prefix:
   `goldencheck-types-v0.3.0` must not count as a `goldencheck-v` release.
@@ -49,9 +49,10 @@ the spec: `path`, `tag_prefix`, `kinds`, and optional `mcp`, `floor_dependents`,
 
 - `release-please-config.json`:
   - top level: `separate-pull-requests: true`, `draft: true`,
-    `force-tag-creation: true`, `bootstrap-sha` set to the wave-1 merge commit
-    (filled in by a follow-up one-line PR after merge, since the SHA doesn't
-    exist yet), and the `changelog-sections` type map from the spec.
+    `force-tag-creation: true`, and the `changelog-sections` type map from the
+    spec. `bootstrap-sha` is left out, not stubbed: a placeholder would be a trap
+    if release-please were switched on early. A one-line follow-up PR adds it
+    with the wave-1 merge commit, before `RELEASE_PLEASE_ENABLED` is ever set.
   - plugins: `node-workspace`.
   - per package: `release-type`, `component`, `include-component-in-tag`
     (false only for goldenmatch), `extra-files` (`__init__.py`, `server.json`
@@ -62,7 +63,7 @@ the spec: `path`, `tag_prefix`, `kinds`, and optional `mcp`, `floor_dependents`,
 
 ## Task 5: `scripts/check_release_registry.py`
 
-Test first (`scripts/tests/test_check_release_registry.py`), each case a small
+Test first (`scripts/test_check_release_registry.py`), each case a small
 fixture registry and config:
 
 1. Component in one file but not the other: fails, naming it.
@@ -79,7 +80,10 @@ fixture registry and config:
 7. Fewer than 30 components scanned: exit 2 (scan broken, not clean).
 8. The real repo files: passes.
 
-Then the implementation, exiting 0, 1 or 2 like the other gates.
+Then the implementation, exiting 0, 1 or 2 like the other gates. The version
+file is chosen by component kind: four Python package dirs also hold a tooling
+`package.json` (infermap's says 0.0.0), so "first file found" reads the wrong
+one. A regression test pins this.
 
 Wire it as a `ci.yml` job (`release_registry`) feeding `ci-required`, in the three
 spots the root `CLAUDE.md` names:
