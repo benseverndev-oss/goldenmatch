@@ -10,7 +10,7 @@
 # identifier and the macro panics. This also becomes the LOAD name.
 [package]
 name = "goldenflow_duckdb"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 license = "MIT"
 description = "Zero-Python DuckDB loadable extension exposing GoldenFlow transforms (goldenflow-core reference kernels) as SQL scalar functions."

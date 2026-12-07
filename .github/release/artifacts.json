@@ -1,0 +1,404 @@
+{
+  "$comment": "Every releasable component. Spec: docs/superpowers/specs/2026-12-07-release-pipeline-rebuild-design.md. Checked by scripts/check_release_registry.py.",
+  "components": {
+    "er-matcher": {
+      "kinds": [
+        "gguf"
+      ],
+      "dispatch_only": true
+    },
+    "golden-suite": {
+      "path": "packages/python/golden-suite",
+      "tag_prefix": "golden-suite-v",
+      "kinds": [
+        "python"
+      ]
+    },
+    "goldenanalysis": {
+      "path": "packages/python/goldenanalysis",
+      "tag_prefix": "goldenanalysis-v",
+      "kinds": [
+        "python"
+      ],
+      "mcp": true,
+      "floor_dependents": [
+        "golden-suite"
+      ]
+    },
+    "goldenanalysis-js": {
+      "path": "packages/typescript/goldenanalysis",
+      "tag_prefix": "goldenanalysis-js-v",
+      "kinds": [
+        "js"
+      ],
+      "build": {
+        "build_deps": true
+      }
+    },
+    "goldenanalysis-native": {
+      "path": "packages/rust/extensions/analysis-native",
+      "tag_prefix": "goldenanalysis-native-v",
+      "kinds": [
+        "native"
+      ],
+      "build": {
+        "manifest": "packages/rust/extensions/analysis-native/Cargo.toml"
+      },
+      "floor_dependents": [
+        "goldenanalysis",
+        "golden-suite"
+      ]
+    },
+    "goldencheck": {
+      "path": "packages/python/goldencheck",
+      "tag_prefix": "goldencheck-v",
+      "kinds": [
+        "python"
+      ],
+      "mcp": true,
+      "floor_dependents": [
+        "golden-suite"
+      ]
+    },
+    "goldencheck-js": {
+      "path": "packages/typescript/goldencheck",
+      "tag_prefix": "goldencheck-js-v",
+      "kinds": [
+        "js"
+      ],
+      "build": {
+        "build_deps": true
+      }
+    },
+    "goldencheck-native": {
+      "path": "packages/rust/extensions/goldencheck-native",
+      "tag_prefix": "goldencheck-native-v",
+      "kinds": [
+        "native"
+      ],
+      "build": {
+        "manifest": "packages/rust/extensions/goldencheck-native/Cargo.toml"
+      },
+      "floor_dependents": [
+        "goldencheck",
+        "golden-suite"
+      ]
+    },
+    "goldencheck-types": {
+      "path": "packages/python/goldencheck-types",
+      "tag_prefix": "goldencheck-types-v",
+      "kinds": [
+        "python"
+      ],
+      "floor_dependents": [
+        "golden-suite"
+      ]
+    },
+    "goldencheck-types-js": {
+      "path": "packages/typescript/goldencheck-types",
+      "tag_prefix": "goldencheck-types-js-v",
+      "kinds": [
+        "js"
+      ],
+      "build": {
+        "build_deps": false
+      }
+    },
+    "goldenflow": {
+      "path": "packages/python/goldenflow",
+      "tag_prefix": "goldenflow-v",
+      "kinds": [
+        "python"
+      ],
+      "mcp": true,
+      "floor_dependents": [
+        "golden-suite"
+      ]
+    },
+    "goldenflow-duckdb": {
+      "path": "packages/rust/extensions/goldenflow-duckdb",
+      "tag_prefix": "goldenflow-duckdb-v",
+      "kinds": [
+        "duckdb-ext"
+      ]
+    },
+    "goldenflow-js": {
+      "path": "packages/typescript/goldenflow",
+      "tag_prefix": "goldenflow-js-v",
+      "kinds": [
+        "js"
+      ],
+      "build": {
+        "build_deps": true,
+        "build_wasm": true
+      }
+    },
+    "goldenflow-native": {
+      "path": "packages/rust/extensions/native-flow",
+      "tag_prefix": "goldenflow-native-v",
+      "kinds": [
+        "native"
+      ],
+      "build": {
+        "manifest": "packages/rust/extensions/native-flow/Cargo.toml"
+      },
+      "floor_dependents": [
+        "goldenflow",
+        "golden-suite"
+      ]
+    },
+    "goldenfuzz": {
+      "path": "packages/rust/extensions/goldenfuzz-py",
+      "tag_prefix": "goldenfuzz-v",
+      "kinds": [
+        "native"
+      ],
+      "build": {
+        "manifest": "packages/rust/extensions/goldenfuzz-py/Cargo.toml"
+      }
+    },
+    "goldenfuzz-core": {
+      "path": "packages/rust/extensions/goldenfuzz-core",
+      "tag_prefix": "goldenfuzz-core-v",
+      "kinds": [
+        "crate"
+      ]
+    },
+    "goldengraph": {
+      "path": "packages/python/goldengraph",
+      "tag_prefix": "goldengraph-v",
+      "kinds": [
+        "python"
+      ]
+    },
+    "goldengraph-js": {
+      "path": "packages/typescript/goldengraph",
+      "tag_prefix": "goldengraph-js-v",
+      "kinds": [
+        "js"
+      ],
+      "build": {
+        "build_deps": false
+      }
+    },
+    "goldengraph-native": {
+      "path": "packages/rust/extensions/goldengraph-native",
+      "tag_prefix": "goldengraph-native-v",
+      "kinds": [
+        "native"
+      ],
+      "build": {
+        "manifest": "packages/rust/extensions/goldengraph-native/Cargo.toml"
+      },
+      "floor_dependents": [
+        "goldengraph"
+      ]
+    },
+    "goldenmatch": {
+      "path": "packages/python/goldenmatch",
+      "tag_prefix": "v",
+      "kinds": [
+        "python"
+      ],
+      "mcp": true,
+      "floor_dependents": [
+        "golden-suite"
+      ]
+    },
+    "goldenmatch-duckdb": {
+      "path": "packages/rust/extensions/duckdb",
+      "tag_prefix": "goldenmatch-duckdb-v",
+      "kinds": [
+        "python"
+      ]
+    },
+    "goldenmatch-embed": {
+      "path": "packages/rust/extensions/embed-py",
+      "tag_prefix": "goldenmatch-embed-v",
+      "kinds": [
+        "native"
+      ],
+      "build": {
+        "manifest": "packages/rust/extensions/embed-py/Cargo.toml",
+        "mac_x86_64": false
+      }
+    },
+    "goldenmatch-hnsw": {
+      "path": "packages/rust/extensions/hnsw-py",
+      "tag_prefix": "goldenmatch-hnsw-v",
+      "kinds": [
+        "native"
+      ],
+      "build": {
+        "manifest": "packages/rust/extensions/hnsw-py/Cargo.toml"
+      }
+    },
+    "goldenmatch-js": {
+      "path": "packages/typescript/goldenmatch",
+      "tag_prefix": "goldenmatch-js-v",
+      "kinds": [
+        "js"
+      ],
+      "build": {
+        "build_deps": true
+      }
+    },
+    "goldenmatch-kg": {
+      "path": "packages/python/goldenmatch-kg",
+      "tag_prefix": "goldenmatch-kg-v",
+      "kinds": [
+        "python"
+      ]
+    },
+    "goldenmatch-native": {
+      "path": "packages/rust/extensions/native",
+      "tag_prefix": "goldenmatch-native-v",
+      "kinds": [
+        "native"
+      ],
+      "build": {
+        "manifest": "packages/rust/extensions/native/Cargo.toml"
+      },
+      "floor_dependents": [
+        "goldenmatch",
+        "golden-suite"
+      ]
+    },
+    "goldenmatch-pg": {
+      "path": "packages/rust/extensions/postgres",
+      "tag_prefix": "goldenmatch-pg-v",
+      "kinds": [
+        "pg"
+      ],
+      "build": {
+        "expected_assets": 9
+      }
+    },
+    "goldenmatch-spark": {
+      "path": "packages/jvm/goldenmatch-spark",
+      "tag_prefix": "goldenmatch-spark-v",
+      "kinds": [
+        "spark-jar"
+      ]
+    },
+    "goldenmatch-wasm-runtime-js": {
+      "path": "packages/typescript/goldenmatch-wasm-runtime",
+      "tag_prefix": "goldenmatch-wasm-runtime-js-v",
+      "kinds": [
+        "js"
+      ],
+      "build": {
+        "build_deps": false
+      }
+    },
+    "goldenphonetic": {
+      "path": "packages/rust/extensions/goldenphonetic-py",
+      "tag_prefix": "goldenphonetic-v",
+      "kinds": [
+        "native"
+      ],
+      "build": {
+        "manifest": "packages/rust/extensions/goldenphonetic-py/Cargo.toml"
+      }
+    },
+    "goldenphonetic-core": {
+      "path": "packages/rust/extensions/goldenphonetic-core",
+      "tag_prefix": "goldenphonetic-core-v",
+      "kinds": [
+        "crate"
+      ]
+    },
+    "goldenpipe": {
+      "path": "packages/python/goldenpipe",
+      "tag_prefix": "goldenpipe-v",
+      "kinds": [
+        "python"
+      ],
+      "mcp": true,
+      "floor_dependents": [
+        "golden-suite"
+      ]
+    },
+    "goldenpipe-js": {
+      "path": "packages/typescript/goldenpipe",
+      "tag_prefix": "goldenpipe-js-v",
+      "kinds": [
+        "js"
+      ],
+      "build": {
+        "build_deps": true
+      }
+    },
+    "goldenpipe-native": {
+      "path": "packages/rust/extensions/goldenpipe-native",
+      "tag_prefix": "goldenpipe-native-v",
+      "kinds": [
+        "native"
+      ],
+      "build": {
+        "manifest": "packages/rust/extensions/goldenpipe-native/Cargo.toml"
+      }
+    },
+    "goldenprofile-js": {
+      "path": "packages/typescript/goldenprofile",
+      "tag_prefix": "goldenprofile-js-v",
+      "kinds": [
+        "js"
+      ],
+      "build": {
+        "build_deps": false
+      }
+    },
+    "goldenprofile-native": {
+      "path": "packages/rust/extensions/goldenprofile-native",
+      "tag_prefix": "goldenprofile-native-v",
+      "kinds": [
+        "native"
+      ],
+      "build": {
+        "manifest": "packages/rust/extensions/goldenprofile-native/Cargo.toml"
+      }
+    },
+    "goldensuite-mcp": {
+      "path": "packages/python/goldensuite-mcp",
+      "tag_prefix": "goldensuite-mcp-v",
+      "kinds": [
+        "python"
+      ]
+    },
+    "infermap": {
+      "path": "packages/python/infermap",
+      "tag_prefix": "infermap-v",
+      "kinds": [
+        "python"
+      ],
+      "mcp": true,
+      "floor_dependents": [
+        "golden-suite"
+      ]
+    },
+    "infermap-js": {
+      "path": "packages/typescript/infermap",
+      "tag_prefix": "infermap-js-v",
+      "kinds": [
+        "js"
+      ],
+      "build": {
+        "build_deps": true
+      }
+    },
+    "infermap-native": {
+      "path": "packages/rust/extensions/infermap-native",
+      "tag_prefix": "infermap-native-v",
+      "kinds": [
+        "native"
+      ],
+      "build": {
+        "manifest": "packages/rust/extensions/infermap-native/Cargo.toml"
+      },
+      "floor_dependents": [
+        "infermap"
+      ]
+    }
+  }
+}
