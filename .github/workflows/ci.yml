@@ -1631,7 +1631,7 @@ jobs:
         run: python scripts/check_release_registry.py
       - name: Gate unit tests (each drift must actually be caught)
         run: |
-          pip install pytest
+          pip install pytest pyyaml
           python -m pytest scripts/test_check_release_registry.py scripts/test_release_audit.py scripts/test_release_plan.py scripts/test_release_smoke.py scripts/test_release_compare.py scripts/test_release_checklist.py -q
 
   native_symbols:

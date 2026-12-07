@@ -114,7 +114,9 @@ jobs:
 
   build-python:
     needs: plan
-    if: needs.plan.outputs.has_python == 'true'
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      needs.plan.outputs.has_python == 'true'
     permissions:
       contents: read
     strategy:
@@ -132,7 +134,9 @@ jobs:
 
   build-native:
     needs: plan
-    if: needs.plan.outputs.has_native == 'true'
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      needs.plan.outputs.has_native == 'true'
     permissions:
       contents: read
     strategy:
@@ -152,7 +156,9 @@ jobs:
 
   build-js:
     needs: plan
-    if: needs.plan.outputs.has_js == 'true'
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      needs.plan.outputs.has_js == 'true'
     permissions:
       contents: read
     strategy:
@@ -170,7 +176,9 @@ jobs:
 
   build-crate:
     needs: plan
-    if: needs.plan.outputs.has_crate == 'true'
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      needs.plan.outputs.has_crate == 'true'
     permissions:
       contents: read
     strategy:
