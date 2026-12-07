@@ -68,14 +68,16 @@ Settings only a repository or registry admin can enter, for the release pipeline
 in `.github/workflows/{WORKFLOW}`. Spec:
 `docs/superpowers/specs/2026-12-07-release-pipeline-rebuild-design.md`.
 
-Nothing here is needed for wave 1, which only builds. Do sections 1 and 2 before
-wave 2. Do section 3 per component, at the moment that component is cut over
-(see the timing note there).
+Sections 1 and 2 are done, except the `pypi` policy. Do section 3 per
+component, at the moment that component is cut over (see the timing note
+there).
 
-## 1. The release GitHub App
+## 1. The release GitHub App (done 2026-12-07)
 
 release-please needs a token whose PRs and tags start workflows, which the
-default `GITHUB_TOKEN` can't do.
+default `GITHUB_TOKEN` can't do. `goldenmatch-release` (App ID 6104095) exists,
+is installed on `{OWNER}/{REPO}` only, and both secrets below are set. The steps
+stay here for re-creating it.
 
 1. Create a GitHub App owned by `{OWNER}`
    (Organization settings, Developer settings, GitHub Apps, New GitHub App).
@@ -98,21 +100,23 @@ one is added that covers release tags, add this App to its bypass list
 Settings, Environments. Each publish job runs in one, and a registry's trusted
 publisher names it.
 
-| Environment | Exists today | Used by |
+| Environment | Deployment policy | Used by |
 | --- | --- | --- |
-| `pypi` | yes (no deployment policy) | PyPI publish |
-| `npm` | no | npm publish |
-| `crates` | no | crates.io publish |
-| `ghcr` | no | container push |
-| `github-release` | no | finalizing the GitHub Release |
+| `pypi` | **none yet**: add it at the PyPI cutover | PyPI publish |
+| `npm` | set 2026-12-07 | npm publish |
+| `crates` | set 2026-12-07 | crates.io publish |
+| `ghcr` | set 2026-12-07 | container push |
+| `github-release` | set 2026-12-07 | finalizing the GitHub Release |
 
-Give each a deployment policy of **selected branches and tags**: branch `main`,
-plus these tag patterns:
+The policy is **selected branches and tags**: branch `main`, plus these tag
+patterns:
 
 {chr(10).join(f"- `{p}`" for p in tag_patterns)}
 
-The old `publish-*.yml` workflows also use `pypi` and run on those same tags, so
-this policy keeps them working until wave 2 retires them.
+`pypi` is left without one until PyPI cuts over: the old `publish-*.yml`
+workflows also use it, and they can be dispatched from any branch, which this
+policy would block. Add the same policy to `pypi` when its last old workflow
+is retired.
 
 ## 3. Trusted publishers
 
