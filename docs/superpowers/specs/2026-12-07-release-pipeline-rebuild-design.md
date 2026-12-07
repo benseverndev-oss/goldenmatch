@@ -65,11 +65,19 @@ The duplication is the visible cost. The defects are the real one:
 
 ## Hotfix ahead of the rebuild
 
-A separate small PR moves the four `macos-14` workflows now, so a release cut
-before the rebuild lands doesn't fail: `macos-15` for arm64 and `macos-15-intel`
-for x86_64. `macos-15-intel` is GitHub's last Intel image, available until August
-2027 ([runner-images#13045](https://github.com/actions/runner-images/issues/13045)).
-Building x86_64 on Intel also replaces today's untested cross-build.
+A separate small PR (#3285) moves the four `macos-14` workflows to `macos-15` now,
+so a release cut before the rebuild lands doesn't fail. It deliberately keeps
+today's x86_64 cross-build on the arm64 runner.
+
+The rebuild then tries `macos-15-intel` for x86_64. That's GitHub's last Intel
+image, available until August 2027
+([runner-images#13045](https://github.com/actions/runner-images/issues/13045)), and
+building there replaces an untested cross-build with one that's smoke-tested on
+real hardware. **Risk:** comments in today's workflows record that Intel `macos-13`
+runners "queue indefinitely in this org", and third parties report capacity waits
+on `macos-15-intel`. Wave 1 probes it with a dry run and a 30-minute queue
+timeout. If it doesn't pick up a runner reliably, x86_64 stays a cross-build on
+`macos-15`, with an import check under Rosetta if that's available there.
 
 ## Design
 
@@ -155,8 +163,11 @@ gate, `scripts/check_release_registry.py`, asserts:
 - no tag prefix is a prefix of another component's, which guards the
   `golden-suite-v` / `goldensuite-mcp-v` clash;
 - every `floor_dependents` entry names a real component;
-- each component's manifest version equals its newest existing tag, so a seeding
-  mistake can't release the wrong version.
+- each component's manifest version equals its version file, so the two can't
+  drift.
+
+It doesn't compare against tags. An audit on 2026-12-07 found 25 published
+versions with no tag (see Seeding).
 
 Like the other `check_*.py` gates, it refuses to pass on a scan of fewer than 30
 components.
@@ -189,12 +200,29 @@ Per-component config:
   `workspace:^`). No `cargo-workspace` plugin: the Rust crates that publish are
   independent leaves.
 
-**Seeding.** `.release-please-manifest.json` starts from each component's current
-version file. That's what's on the registries today; the registry gate cross-checks
-it against the newest tag. `bootstrap-sha` is set to the cutover commit, so the
-first changelog doesn't replay history. The repo's 297 tags include non-releases
-(`main-pre-monorepo`, `bench-fixtures`, `v1`, the er-matcher tags). With explicit
-manifest versions, release-please never has to infer from them.
+**Seeding.** An audit on 2026-12-07 compared every component's version file, its
+newest tag, and the version live on PyPI, npm or crates.io:
+
+- **Every registry component's version file matches its registry.** The version
+  files are the right seed.
+- **25 published versions have no tag**: most natives, most npm packages,
+  goldenmatch-duckdb, goldensuite-mcp 0.6.1, and the crates. They were published
+  by manual dispatch, which never tags. release-please finds the previous release
+  by tag, so tags are not a usable seed.
+- **Two asset streams version from the tag, not a file.** `goldenmatch-spark` has no
+  version file; it gets a `version.txt` (release type `simple`) seeded at 0.2.1.
+  `goldenflow-duckdb`'s `Cargo.toml` says 0.1.0 while its newest tag is 0.1.1; the
+  file is corrected to 0.1.1.
+- **`goldenmatch-wasm-runtime` has never been published to npm.** It needs one
+  manual first publish before a trusted publisher can be attached.
+
+So `.release-please-manifest.json` is seeded from the version files, and every
+component gets `bootstrap-sha` set to the cutover commit. The first release PR's
+changelog starts there rather than replaying history, and release-please never has
+to infer anything from the 297 existing tags, which include non-releases
+(`main-pre-monorepo`, `bench-fixtures`, `v1`, the er-matcher tags). The seeding
+script that produced the audit is committed as
+`scripts/release_audit.py --registries` for reuse.
 
 **Token.** release-please runs with a **GitHub App token**. PRs and tags made with
 `GITHUB_TOKEN` trigger no workflows, so release PRs would never run `ci-required`
@@ -231,9 +259,10 @@ cannot be the trusted workflow
 
 Every PyPI project registers one trusted publisher: repo
 `benseverndev-oss/goldenmatch`, workflow `release.yml`, environment `pypi`. npm and
-crates.io register the same workflow. All 10 npm packages and both crates already
-exist, so none hits npm's "package must exist first" rule. A brand-new component
-in future gets one manual first publish, which the checklist documents.
+crates.io register the same workflow. Nine of the 10 npm packages and both crates
+already exist. `goldenmatch-wasm-runtime` doesn't, so it gets one manual first
+publish before its trusted publisher is attached; any future new component does
+the same, and the checklist documents it.
 
 Environments: `pypi`, `npm`, `crates`, `ghcr`, `github-release`, each with a
 deployment policy limited to `main` and the release tag patterns.
