@@ -55,6 +55,9 @@ release_registry:
   - 'packages/**/package.json'
   - 'packages/**/Cargo.toml'
   - 'packages/**/version.txt'
+uv_lock:
+  - 'uv.lock'
+  - '**/pyproject.toml'
 claude_refs:
   - '**/CLAUDE.md'
   - 'context-network/operations/**'

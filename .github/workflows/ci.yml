@@ -57,6 +57,7 @@ jobs:
       any_workflow: ${{ steps.filter.outputs.any_workflow }}
       claude_refs: ${{ steps.filter.outputs.claude_refs }}
       release_registry: ${{ steps.filter.outputs.release_registry }}
+      uv_lock: ${{ steps.filter.outputs.uv_lock }}
       scripts_lint: ${{ steps.filter.outputs.scripts_lint }}
       docs_regen: ${{ steps.filter.outputs.docs_regen }}
       # force_all: forces the full job matrix + the dynamic python matrix,
@@ -1633,6 +1634,26 @@ jobs:
         run: |
           pip install pytest pyyaml
           python -m pytest scripts/test_check_release_registry.py scripts/test_release_audit.py scripts/test_release_plan.py scripts/test_release_smoke.py scripts/test_release_compare.py scripts/test_release_checklist.py -q
+
+  # uv.lock must match every pyproject.toml in the workspace. Dependabot edits a
+  # pyproject requirement without re-locking (#3234 left main failing
+  # `uv lock --check`), and then every local `uv sync` / `uv run` rewrites the
+  # lockfile in the working tree. Fails on the Dependabot PR itself; fix it with
+  # `uv lock` on that branch.
+  uv_lock:
+    needs: changes
+    if: needs.changes.outputs.uv_lock == 'true' || needs.changes.outputs.force_all == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@caf0cab7a618c569241d31dcd442f54681755d39  # v3
+      - name: uv.lock is current with every pyproject.toml
+        run: uv lock --check
 
   native_symbols:
     needs: changes
@@ -5265,6 +5286,7 @@ jobs:
       - downstream_symbols
       - claude_refs
       - release_registry
+      - uv_lock
       - scripts_lint
       - docs_regen
       - er_matcher
