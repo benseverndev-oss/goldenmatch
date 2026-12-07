@@ -16,7 +16,7 @@ use arrow::array::{
 };
 use arrow::compute::{cast, concat};
 use arrow::datatypes::{DataType, Field, Schema};
-use arrow::ffi_stream::{ArrowArrayStreamReader, FFI_ArrowArrayStream};
+use arrow::ffi_stream::{FFI_ArrowArrayStream, RecordBatchStreamReader};
 use arrow::record_batch::{RecordBatch, RecordBatchIterator, RecordBatchReader};
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
@@ -73,7 +73,7 @@ impl Column {
         // C-Data-interface move (the producer's release is transferred), so the
         // capsule won't double-free.
         let _ = py;
-        let reader = unsafe { ArrowArrayStreamReader::from_raw(stream_ptr.as_ptr()) }
+        let reader = unsafe { RecordBatchStreamReader::from_raw(stream_ptr.as_ptr()) }
             .map_err(|e| PyValueError::new_err(format!("arrow stream import: {e}")))?;
         let empty_type = reader.schema().field(0).data_type().clone();
         let mut chunks: Vec<ArrayRef> = Vec::new();
