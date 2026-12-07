@@ -191,8 +191,9 @@ on. Otherwise unset it and update the spec's risk note with the measured waits.
 `scripts/release_checklist.py` generates `docs/release/prerequisites.md` from
 `artifacts.json`:
 
-1. The GitHub App: name, the two permissions, install on this repo only, and the
-   secret names `RELEASE_APP_ID` / `RELEASE_APP_PRIVATE_KEY`.
+1. The GitHub App: the three permissions (contents, pull requests, issues),
+   install on this repo only, and the secret names `RELEASE_APP_ID` /
+   `RELEASE_APP_PRIVATE_KEY`.
 2. The five environments and their deployment-branch and tag policies.
 3. A table per registry with the exact trusted-publisher fields (owner, repo,
    workflow `release.yml`, environment) and the project's settings URL.
@@ -200,7 +201,8 @@ on. Otherwise unset it and update the spec's risk note with the measured waits.
 5. The one manual npm first publish for `goldenmatch-wasm-runtime`.
 
 A test asserts that every non-dispatch component appears in the checklist exactly
-once.
+once, and that the committed copy is current. Publishers are registered per
+component at wave-2 cutover, because npm drops an entry unused for 2 days.
 
 ## Done when
 

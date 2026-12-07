@@ -228,9 +228,11 @@ script that produced the audit is committed as
 
 **Token.** release-please runs with a **GitHub App token**. PRs and tags made with
 `GITHUB_TOKEN` trigger no workflows, so release PRs would never run `ci-required`
-and could never leave the merge queue. The App gets `contents: write` and
-`pull-requests: write` on this repo only, plus a bypass entry on any tag ruleset
-covering release prefixes.
+and could never leave the merge queue. The App gets `contents: write`,
+`pull-requests: write` and `issues: write` (release-please labels its PRs through
+the issues API) on this repo only, and `release.yml` scopes the token it mints to
+those three. No tag ruleset exists today; if one is added over release prefixes,
+the App goes on its bypass list.
 
 **CI volume.** A release PR updates only when a commit touching that component's
 path merges, and it changes only version files, the changelog and the manifest. So
@@ -271,7 +273,9 @@ deployment policy limited to `main` and the release tag patterns.
 
 **Fallback during migration.** Each publish job uses OIDC by default. A repository
 variable, `RELEASE_TOKEN_FALLBACK`, lists components whose trusted publisher isn't
-configured yet; for those, the job uses the existing token. Once every component
+configured yet; for those, the job uses the existing token. Publishers are
+registered per component at its wave-2 cutover, not up front: npm drops a
+trusted-publisher entry that sees no publish within 2 days. Once every component
 has shipped one release through OIDC, the variable is emptied and the three token
 secrets are deleted.
 
