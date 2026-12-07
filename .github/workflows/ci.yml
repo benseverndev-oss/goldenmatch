@@ -1632,7 +1632,7 @@ jobs:
       - name: Gate unit tests (each drift must actually be caught)
         run: |
           pip install pytest
-          python -m pytest scripts/test_check_release_registry.py scripts/test_release_audit.py scripts/test_release_plan.py -q
+          python -m pytest scripts/test_check_release_registry.py scripts/test_release_audit.py scripts/test_release_plan.py scripts/test_release_smoke.py -q
 
   native_symbols:
     needs: changes

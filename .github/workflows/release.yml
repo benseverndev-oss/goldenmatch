@@ -1,0 +1,217 @@
+# The release pipeline: one workflow for every component.
+#
+#   release-please  opens a release PR per component from conventional commits;
+#                   merging one creates a draft release + tag (force-tag-creation)
+#   plan            turns that (or a manual dispatch) into per-kind build matrices
+#   build-<kind>    builds each artifact via .github/workflows/_build-<kind>.yml
+#   publish ...     (wave 2) attest, upload to the registry, seal the release
+#
+# WAVE 1 STATE: nothing publishes. release-please runs only when the repository
+# variable RELEASE_PLEASE_ENABLED is 'true' (unset), and every job after build is
+# `if: false`. The only live path is workflow_dispatch with mode=dry-run, which
+# builds a component at the dispatched commit and uploads its artifacts. The old
+# publish-*.yml workflows keep releasing until wave 2 cuts each component over.
+#
+# Spec: docs/superpowers/specs/2026-12-07-release-pipeline-rebuild-design.md
+# Registry: .github/release/artifacts.json (checked by scripts/check_release_registry.py)
+name: release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "dry-run builds the artifacts and stops (the only mode in wave 1)"
+        type: choice
+        options: [dry-run]
+        default: dry-run
+      component:
+        description: "Component from .github/release/artifacts.json, e.g. goldenmatch-native"
+        required: true
+        type: string
+
+permissions: {}
+
+# One release run per component at a time; never cancel one mid-publish.
+concurrency:
+  group: release-${{ github.event_name == 'workflow_dispatch' && inputs.component || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    if: github.event_name == 'push' && vars.RELEASE_PLEASE_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      rp: ${{ toJSON(steps.rp.outputs) }}
+    steps:
+      # An App token, not GITHUB_TOKEN: events created with GITHUB_TOKEN start
+      # no workflows, so release PRs would never get CI.
+      - id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        with:
+          app-id: ${{ secrets.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          # Only what release-please needs: write tags/releases and release PRs.
+          permission-contents: write
+          permission-pull-requests: write
+      - id: rp
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7  # v5.0.0
+        with:
+          token: ${{ steps.app.outputs.token }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  plan:
+    needs: release-please
+    # Runs after a release-please run, or straight away on a dispatch (where
+    # release-please is skipped). always() so a skipped upstream doesn't skip it.
+    if: >-
+      always() && (
+        github.event_name == 'workflow_dispatch' ||
+        (needs.release-please.result == 'success' &&
+         fromJSON(needs.release-please.outputs.rp).releases_created == 'true')
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+      python: ${{ steps.plan.outputs.python }}
+      native: ${{ steps.plan.outputs.native }}
+      js: ${{ steps.plan.outputs.js }}
+      crate: ${{ steps.plan.outputs.crate }}
+      has_python: ${{ steps.plan.outputs.has_python }}
+      has_native: ${{ steps.plan.outputs.has_native }}
+      has_js: ${{ steps.plan.outputs.has_js }}
+      has_crate: ${{ steps.plan.outputs.has_crate }}
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405  # v6.2.0
+        with:
+          python-version: "3.13"
+      # Inputs go through env, never interpolated into the script.
+      - id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          RP_OUTPUTS: ${{ needs.release-please.outputs.rp }}
+          COMPONENT: ${{ inputs.component }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            python scripts/release_plan.py --component "$COMPONENT" --mode "$MODE"
+          else
+            python scripts/release_plan.py --release-please-outputs "$RP_OUTPUTS"
+          fi
+
+  build-python:
+    needs: plan
+    if: needs.plan.outputs.has_python == 'true'
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.python) }}
+    uses: ./.github/workflows/_build-python.yml
+    with:
+      component: ${{ matrix.component }}
+      path: ${{ matrix.path }}
+      version: ${{ matrix.version }}
+      # A release builds its tag; a dry run builds the dispatched commit.
+      ref: ${{ needs.plan.outputs.mode == 'release' && matrix.tag || github.sha }}
+      web_frontend: ${{ matrix.web_frontend }}
+
+  build-native:
+    needs: plan
+    if: needs.plan.outputs.has_native == 'true'
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.native) }}
+    uses: ./.github/workflows/_build-native.yml
+    with:
+      component: ${{ matrix.component }}
+      manifest: ${{ matrix.manifest }}
+      version: ${{ matrix.version }}
+      ref: ${{ needs.plan.outputs.mode == 'release' && matrix.tag || github.sha }}
+      mac_x86_64: ${{ matrix.mac_x86_64 }}
+      linux_openssl: ${{ matrix.linux_openssl }}
+      # Off until wave 1's macos-15-intel probe shows runners pick up reliably.
+      intel_mac: ${{ vars.RELEASE_INTEL_MAC == 'true' }}
+
+  build-js:
+    needs: plan
+    if: needs.plan.outputs.has_js == 'true'
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.js) }}
+    uses: ./.github/workflows/_build-js.yml
+    with:
+      component: ${{ matrix.component }}
+      path: ${{ matrix.path }}
+      version: ${{ matrix.version }}
+      ref: ${{ needs.plan.outputs.mode == 'release' && matrix.tag || github.sha }}
+      build_deps: ${{ matrix.build_deps }}
+      build_wasm: ${{ matrix.build_wasm }}
+
+  build-crate:
+    needs: plan
+    if: needs.plan.outputs.has_crate == 'true'
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.crate) }}
+    uses: ./.github/workflows/_build-crate.yml
+    with:
+      component: ${{ matrix.component }}
+      path: ${{ matrix.path }}
+      version: ${{ matrix.version }}
+      ref: ${{ needs.plan.outputs.mode == 'release' && matrix.tag || github.sha }}
+
+  # ---- Wave 2 and later. Present so the shape is reviewable; all off. ----
+  # Each fails loudly if switched on before it is implemented.
+
+  publish:
+    # Wave 2: download dist-*, attest (actions/attest), upload to PyPI / npm /
+    # crates.io by trusted publishing, attach assets to the draft release.
+    needs: [plan, build-python, build-native, build-js, build-crate]
+    if: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - run: echo "::error::publish is not implemented until wave 2" && exit 1
+
+  finalize:
+    # Wave 2: publish the draft release, which seals it immutable.
+    needs: publish
+    if: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - run: echo "::error::finalize is not implemented until wave 2" && exit 1
+
+  post-release:
+    # Wave 3: MCP Registry + Smithery sync, floor-bump PRs on floor_dependents.
+    needs: finalize
+    if: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - run: echo "::error::post-release is not implemented until wave 3" && exit 1

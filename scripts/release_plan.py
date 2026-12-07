@@ -45,6 +45,14 @@ ALL_KINDS = (
 # Kinds with a reusable builder in .github/workflows/_build-<kind>.yml today.
 BUILT_KINDS = ("python", "native", "js", "crate")
 MODES = ("release", "dry-run", "republish")
+# Every build flag a builder takes, with its default, so each matrix entry carries
+# an explicit value. GitHub expressions coerce null and false alike, so leaving a
+# key out and writing `matrix.flag != false` in YAML would read absent as false.
+BUILD_DEFAULTS = {
+    "python": {"web_frontend": False},
+    "native": {"mac_x86_64": True, "linux_openssl": False},
+    "js": {"build_deps": False, "build_wasm": False},
+}
 _SEMVER = re.compile(r"^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$")
 
 
@@ -62,6 +70,7 @@ def _entries(name: str, comp: dict, version: str, tag: str) -> list[tuple[str, d
             "version": version,
             "tag": tag,
         }
+        e.update(BUILD_DEFAULTS.get(kind, {}))
         e.update(comp.get("build", {}))
         out.append((kind, e))
     return out

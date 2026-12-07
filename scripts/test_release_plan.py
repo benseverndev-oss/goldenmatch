@@ -160,3 +160,24 @@ def test_real_registry_every_built_kind_is_known():
     for name, c in reg["components"].items():
         for k in c["kinds"]:
             assert k in plan.ALL_KINDS, f"{name}: unknown kind {k}"
+
+
+def test_every_entry_carries_explicit_build_flags():
+    # GitHub expressions coerce null and false alike: an absent mac_x86_64 must
+    # arrive as True, not be left for YAML to default (it would read as false).
+    p = plan.from_release_please(rp_outputs(**{
+        "packages/rust/extensions/native": "0.2.4",
+        "packages/typescript/goldenflow": "0.21.0",
+        "packages/python/goldencheck": "3.7.0",
+    }), REG)
+    assert p["native"][0]["mac_x86_64"] is True and p["native"][0]["linux_openssl"] is False
+    assert p["js"][0]["build_deps"] is True and p["js"][0]["build_wasm"] is True
+    assert p["python"][0]["web_frontend"] is False
+
+
+def test_registry_build_flag_overrides_default():
+    reg = dict(REG)
+    reg["goldenmatch-native"] = {**REG["goldenmatch-native"],
+                                 "build": {"manifest": "m/Cargo.toml", "mac_x86_64": False}}
+    p = plan.from_release_please(rp_outputs(**{"packages/rust/extensions/native": "0.2.4"}), reg)
+    assert p["native"][0]["mac_x86_64"] is False

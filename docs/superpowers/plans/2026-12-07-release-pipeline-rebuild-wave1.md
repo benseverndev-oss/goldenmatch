@@ -114,43 +114,65 @@ matrix.
 ## Task 7: reusable build workflows
 
 `_build-python.yml`, `_build-native.yml`, `_build-js.yml`, `_build-crate.yml`.
-Each takes `component`, `path`, `version`, `tag` and kind-specific inputs, and
-does: check, build, smoke-test, attest (`actions/attest`, skipped in dry-run since
-attestations need `id-token`), upload the artifact.
+Each takes `component`, `version`, `ref` and kind-specific inputs, builds,
+smoke-tests, and uploads `dist-<component>[-<leg>]` artifacts. Builders hold only
+`contents: read`; attestation moves to the publish job (a reusable workflow whose
+job asks for `id-token` fails at startup unless the caller grants it, and
+attesting at publish binds it to exactly what ships).
 
-- `_build-native.yml` runners: `ubuntu-latest`, `ubuntu-24.04-arm`,
-  `windows-latest`, `macos-15`, and `macos-15-intel` behind a `use_intel_mac`
-  input (task 9 decides the default).
-- Every action pinned by SHA, matching the pins already used in the repo where
-  one exists.
-- `permissions: {}` at the top, `contents: read` per job; `timeout-minutes` on
-  every job.
-- `workflow_lint` (`scripts/check_workflow_yaml.py`) must pass.
+- `scripts/release_smoke.py` (test: `scripts/test_release_smoke.py`): installs the
+  runner's wheel into a clean venv with `--no-index --find-links dist`, checks the
+  installed version equals the plan's, imports every top-level module. No
+  compatible wheel is a failure. This replaces every old "version matches tag"
+  step.
+- `_build-native.yml` legs: `ubuntu-latest` (x86_64), `ubuntu-24.04-arm`
+  (aarch64), `windows-latest`, `macos-15` (arm64), each smoke-tested. x86_64 macOS
+  runs on `macos-15-intel` when `intel_mac` is on (release.yml passes
+  `vars.RELEASE_INTEL_MAC`), else cross-compiles on `macos-15` without a smoke
+  test. `mac_x86_64: false` (goldenmatch-embed) drops that leg; `linux_openssl`
+  installs OpenSSL headers in the manylinux container.
+- `_build-python.yml`: `web_frontend` runs goldenmatch's `build_web.py` first;
+  `twine check --strict` with a current twine.
+- `_build-js.yml`: version check against the plan, workspace deps, optional WASM
+  (with a tarball check), tsc, vitest, build, `pnpm pack`.
+- `_build-crate.yml`: version check via `cargo metadata`, `cargo package`.
+- Every action pinned by SHA; `permissions: {}` at the top; `timeout-minutes` on
+  every job; `persist-credentials: false`; inputs reach shell via `env:` only.
+  `zizmor --offline` reports no findings, and `workflow_lint` passes.
+
+The release-plan matrix entries carry every build flag explicitly
+(`BUILD_DEFAULTS` in `release_plan.py`). GitHub expressions coerce `null` and
+`false` alike, so `matrix.mac_x86_64 != false` would have read an absent key as
+false and silently dropped every Intel macOS wheel.
 
 The bespoke kinds (container, pg, spark-jar, duckdb-ext, gguf) get their builders
-in wave 5.
+in wave 5. Until then the planner refuses a plan containing one.
 
 ## Task 8: `release.yml` skeleton
 
-- Triggers: `push` to main, and `workflow_dispatch` with `mode`
-  (`dry-run` only in wave 1) and `component`.
-- The `release-please` job runs only if `vars.RELEASE_PLEASE_ENABLED == 'true'`;
-  the variable is unset in wave 1.
-- `plan`, then `build` (matrix calling the task 7 workflows).
-- The `publish`, `finalize` and `post-release` jobs exist but are gated
-  `if: false` with a `# enabled in wave 2` comment, so the shape is reviewable
-  now.
-- `concurrency: release-${{ component }}`.
+- Triggers: `push` to main, and `workflow_dispatch` with `mode` (`dry-run` only in
+  wave 1) and `component`.
+- `release-please` (`googleapis/release-please-action` v5.0.0, whose only breaking
+  change from v4 is the Node 24 runtime) runs only if
+  `vars.RELEASE_PLEASE_ENABLED == 'true'`; unset in wave 1. Its App token is
+  scoped to `contents: write` and `pull-requests: write`.
+- `plan`, then `build-python` / `build-native` / `build-js` / `build-crate`, one
+  job per kind because a reusable workflow's `uses:` must be static. A release
+  builds its tag; a dry run builds the dispatched commit.
+- `publish`, `finalize` and `post-release` exist as `if: false` jobs whose only
+  step fails, so switching one on early is loud.
+- `concurrency: release-<component>`, never cancelling in progress.
 
-## Task 9: probe `macos-15-intel`
+## Task 9: merge the skeleton, then probe `macos-15-intel`
 
-Dispatch `release.yml` dry-run for `goldenmatch-native` three times, with
-`use_intel_mac: true`, on different days or times. Record queue wait and result
-in the PR body.
+`workflow_dispatch` only runs workflows that exist on the default branch, so the
+dry runs need this skeleton merged first. That is safe: nothing in it can publish
+and release-please is off.
 
-If all three pick up a runner within 30 minutes, `use_intel_mac` defaults to true.
-Otherwise it defaults to false (cross-build on `macos-15`), and the spec's risk
-note is updated with the measured waits.
+After merge, dispatch `release.yml` dry-run for `goldenmatch-native` three times
+with `RELEASE_INTEL_MAC=true`, at different times of day, and record queue wait
+and result. If all three pick up a runner within 30 minutes, leave the variable
+on. Otherwise unset it and update the spec's risk note with the measured waits.
 
 ## Task 10: dry-run everything and diff
 
@@ -182,10 +204,10 @@ once.
 
 ## Done when
 
-- `check_release_registry.py`, `release_plan.py` and `release_audit.py` tests pass,
-  and the registry job is green in CI.
+- `check_release_registry.py`, `release_plan.py`, `release_audit.py` and
+  `release_smoke.py` tests pass, and the registry job is green in CI.
 - `workflow_lint` and filter coverage pass.
 - Every component dry-runs green, and its diff is clean or explained.
-- The `macos-15-intel` decision is made, with numbers.
+- The `RELEASE_INTEL_MAC` decision is made, with measured queue waits.
 - `docs/release/prerequisites.md` exists and Ben has the list.
 - Nothing publishes, and no old workflow is touched.

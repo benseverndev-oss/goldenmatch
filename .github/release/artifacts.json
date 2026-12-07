@@ -203,7 +203,10 @@
       "mcp": true,
       "floor_dependents": [
         "golden-suite"
-      ]
+      ],
+      "build": {
+        "web_frontend": true
+      }
     },
     "goldenmatch-duckdb": {
       "path": "packages/rust/extensions/duckdb",
@@ -220,7 +223,8 @@
       ],
       "build": {
         "manifest": "packages/rust/extensions/embed-py/Cargo.toml",
-        "mac_x86_64": false
+        "mac_x86_64": false,
+        "linux_openssl": true
       }
     },
     "goldenmatch-hnsw": {

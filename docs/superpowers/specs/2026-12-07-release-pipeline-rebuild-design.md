@@ -75,9 +75,11 @@ image, available until August 2027
 building there replaces an untested cross-build with one that's smoke-tested on
 real hardware. **Risk:** comments in today's workflows record that Intel `macos-13`
 runners "queue indefinitely in this org", and third parties report capacity waits
-on `macos-15-intel`. Wave 1 probes it with a dry run and a 30-minute queue
-timeout. If it doesn't pick up a runner reliably, x86_64 stays a cross-build on
-`macos-15`, with an import check under Rosetta if that's available there.
+on `macos-15-intel`. So it sits behind a repository variable,
+`RELEASE_INTEL_MAC`, unset by default: until it's `true`, x86_64 macOS
+cross-compiles on `macos-15` exactly as today and is the one leg without a smoke
+test. Wave 1 probes `macos-15-intel` with dry runs and flips the variable only if
+runners pick up reliably. Flipping it needs no code change.
 
 ## Design
 
@@ -93,11 +95,11 @@ merge to main
        - reads release-please outputs + .github/release/artifacts.json
        - emits a build matrix for exactly the components released
   -> release.yml: build jobs (reusable workflows, one per artifact kind)
-       - check version == tag, build, smoke-test, attest, upload artifacts
+       - build, smoke-test (incl. version == plan), upload artifacts
   -> release.yml: publish jobs (written in release.yml itself; see below)
        - pypi / npm / crates / ghcr, each in its own environment, OIDC only
   -> release.yml: finalize job
-       - SBOM + attestation bundles onto the draft, then publish the draft
+       - attest + SBOM, bundles onto the draft, then publish the draft
   -> release.yml: post-release jobs
        - MCP Registry + Smithery sync, floor-bump PRs for dependents
 ```
@@ -277,17 +279,23 @@ secrets are deleted.
 
 One reusable workflow per kind. Each one:
 
-1. **Checks** the version file against the tag and fails on mismatch.
-2. **Builds.** Native wheels build on `ubuntu-latest` (x86_64),
-   `ubuntu-24.04-arm` (aarch64), `windows-latest`, `macos-15` (arm64) and
-   `macos-15-intel` (x86_64). That's every arch on its own hardware, with no
-   cross-builds.
-3. **Smoke-tests** on the same leg. A Python or native wheel installs into a clean
-   venv and imports. A JS package runs the existing tsc and vitest step and then
-   `npm pack --dry-run`.
-4. **Attests** with `actions/attest`. The older `attest-build-provenance` and
-   `attest-sbom` are now wrappers around it.
-5. **Uploads** the artifacts for the publish job.
+1. **Builds.** Native wheels build on `ubuntu-latest` (x86_64),
+   `ubuntu-24.04-arm` (aarch64), `windows-latest`, `macos-15` (arm64), and
+   x86_64 macOS on `macos-15-intel` once `RELEASE_INTEL_MAC` is on (a
+   cross-build on `macos-15` until then; see the hotfix section).
+2. **Smoke-tests** on the same leg with `scripts/release_smoke.py`: the wheel
+   installs into a clean venv, carries the version the plan expects, and every
+   top-level module imports. That version check replaces the old "version
+   matches tag" steps. A JS package checks `package.json` against the plan, runs
+   tsc and vitest, and is packed with `pnpm pack` (which rewrites `workspace:`
+   ranges); a crate runs `cargo package`, which builds from the packaged sources.
+3. **Uploads** the artifacts for the publish job.
+
+Builders hold only `contents: read`. Attestation happens in the publish job with
+`actions/attest` (the older `attest-build-provenance` and `attest-sbom` are now
+wrappers around it), on the downloaded bytes just before upload. A reusable
+workflow whose job asks for `id-token` fails at startup unless its caller grants
+it, and attesting at publish time binds the attestation to exactly what ships.
 
 Behaviors carried over from today's workflows:
 
@@ -456,8 +464,8 @@ same PR that moves them, so two systems never publish the same component.
   publisher. The token fallback covers a misconfigured one. `dry-run` can't, because
   the OIDC exchange only happens at publish time.
 - **`macos-15-intel` ends in August 2027.** After that, x86_64 macOS wheels go back
-  to cross-builds with no on-hardware test, or are dropped. That decision belongs to
-  mid-2027.
+  to cross-builds with no on-hardware test (unset `RELEASE_INTEL_MAC`), or are
+  dropped. That decision belongs to mid-2027.
 - **One workflow file is a single point of failure.** That's the point (one trusted
   identity). It's mitigated by the registry gate, `dry-run` and per-component
   concurrency.
