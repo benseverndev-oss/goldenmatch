@@ -28,7 +28,7 @@ WHAT IT ASSERTS
    package that pins `<x>-native>=` is listed in `<x>-native`'s
    `floor_dependents`, so a native release always bumps its host's floor.
 
-It does NOT compare against git tags: a 2026-12-07 audit found 25 published
+It does NOT compare against git tags: a 2026-12-07 audit found 23 published
 versions with no tag (manual-dispatch releases never tagged).
 
 Exit 0 clean, 1 on any problem, 2 if the scan itself looks broken.

@@ -166,7 +166,7 @@ gate, `scripts/check_release_registry.py`, asserts:
 - each component's manifest version equals its version file, so the two can't
   drift.
 
-It doesn't compare against tags. An audit on 2026-12-07 found 25 published
+It doesn't compare against tags. An audit on 2026-12-07 found 23 published
 versions with no tag (see Seeding).
 
 Like the other `check_*.py` gates, it refuses to pass on a scan of fewer than 30
@@ -205,7 +205,7 @@ newest tag, and the version live on PyPI, npm or crates.io:
 
 - **Every registry component's version file matches its registry.** The version
   files are the right seed.
-- **25 published versions have no tag**: most natives, most npm packages,
+- **23 published versions have no tag**: most natives, most npm packages,
   goldenmatch-duckdb, goldensuite-mcp 0.6.1, and the crates. They were published
   by manual dispatch, which never tags. release-please finds the previous release
   by tag, so tags are not a usable seed.

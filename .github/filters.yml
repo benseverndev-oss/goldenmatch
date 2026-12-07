@@ -38,6 +38,8 @@ release_registry:
   - '.release-please-manifest.json'
   - 'scripts/check_release_registry.py'
   - 'scripts/test_check_release_registry.py'
+  - 'scripts/release_audit.py'
+  - 'scripts/test_release_audit.py'
   - 'packages/**/pyproject.toml'
   - 'packages/**/package.json'
   - 'packages/**/Cargo.toml'
