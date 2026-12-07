@@ -89,7 +89,7 @@ jobs:
     # Both arches build on the Apple Silicon runner; x86_64 is a cross-compile
     # (Apple ships the x86_64 SDK slice). macos-13 (Intel) runners queue
     # indefinitely in this org, so we don't depend on them.
-    runs-on: macos-14
+    runs-on: macos-15
     strategy:
       fail-fast: false
       matrix:
