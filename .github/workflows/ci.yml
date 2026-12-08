@@ -1634,7 +1634,7 @@ jobs:
       - name: Gate unit tests (each drift must actually be caught)
         run: |
           pip install pytest pyyaml
-          python -m pytest scripts/test_check_release_registry.py scripts/test_release_audit.py scripts/test_release_plan.py scripts/test_release_smoke.py scripts/test_release_compare.py scripts/test_release_checklist.py scripts/test_release_floor_bump.py -q
+          python -m pytest scripts/test_check_release_registry.py scripts/test_release_audit.py scripts/test_release_plan.py scripts/test_release_smoke.py scripts/test_release_compare.py scripts/test_release_checklist.py scripts/test_release_floor_bump.py scripts/test_release_pypi_match.py -q
 
   # The goldenmatch release gate: a release may not ship until the prose docs were
   # swept for its version (scripts/check_docs_sweep.py compares docs/.docs-sweep.json

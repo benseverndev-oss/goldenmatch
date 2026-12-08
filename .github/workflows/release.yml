@@ -327,6 +327,20 @@ jobs:
       # rejects Metadata-Version 2.5, which PyPI accepts (run 32507401780).
       - name: Validate distribution metadata
         run: pipx run twine check --strict dist/*
+      # A republish rebuilds from the tag, and PyPI keeps the files it already
+      # has (skip-existing). A rebuild that is not byte-identical would be
+      # attested and attached to the release while users install other bytes.
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6
+        with:
+          path: src
+          sparse-checkout: scripts/release_pypi_match.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Built files match any PyPI already serves
+        env:
+          COMPONENT: ${{ matrix.component }}
+          VERSION: ${{ matrix.version }}
+        run: python3 src/scripts/release_pypi_match.py dist "$COMPONENT" "$VERSION"
       - name: Attest build provenance
         id: attest
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6  # v4.2.2
@@ -393,6 +407,9 @@ jobs:
           whl=$(ls dist/*.whl | grep -E -- '-none-any\.whl$|manylinux[^/]*x86_64\.whl$' | head -1)
           echo "SBOM source: $whl"
           python -m pip install --quiet --target "$RUNNER_TEMP/sbom-root" "$whl"
+          # sbom-action writes its output-file but does not create the folder
+          # (3.23.1's first finalize failed on ENOENT here).
+          mkdir -p sbom
       - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56  # v0.24.4
         with:
           path: ${{ runner.temp }}/sbom-root

@@ -47,6 +47,8 @@ release_registry:
   - 'scripts/release_smoke.py'
   - 'scripts/release_floor_bump.py'
   - 'scripts/test_release_floor_bump.py'
+  - 'scripts/release_pypi_match.py'
+  - 'scripts/test_release_pypi_match.py'
   - 'scripts/test_release_smoke.py'
   - 'scripts/release_compare.py'
   - 'scripts/test_release_compare.py'
