@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.5.2](https://github.com/benseverndev-oss/goldenmatch/compare/goldenpipe-js-v0.5.1...goldenpipe-js-v0.5.2) (2026-12-08)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * goldencheck bumped to 0.9.1
+
 ## [0.5.1](https://github.com/benseverndev-oss/goldenmatch/compare/goldenpipe-js-v0.5.0...goldenpipe-js-v0.5.1) (2026-12-08)
 
 
