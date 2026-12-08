@@ -431,7 +431,7 @@ goldenmatch/
 - **TypeScript: one pnpm workspace.** `packages/typescript/*` form a single pnpm + Turborepo workspace.
 
 ```bash
-just install   # uv sync + per-package npm install + cargo fetch
+just install   # uv sync + pnpm install + cargo fetch
 just test      # all languages   ·   just lint   ·   just build
 ```
 

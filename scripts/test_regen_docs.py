@@ -4,7 +4,7 @@
 WRITE_STEPS lists the generators, GENERATED_PATHS lists what they write, and
 nothing checked either. Both rot the same silent way -- a new generator lands
 outside the entry point, or a generator starts writing a path the drift probe
-does not watch, and `make docs` quietly stops covering it.
+does not watch, and `just docs` quietly stops covering it.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ def _step_scripts() -> set[str]:
 
 
 def test_every_write_capable_generator_is_a_write_step():
-    """A generator outside WRITE_STEPS is one `make docs` silently does not run.
+    """A generator outside WRITE_STEPS is one `just docs` silently does not run.
 
     Scoped to scripts that actually expose `--write`; the golden-fixture emitters
     (gen_simhash_golden, gen_sketch_golden, ...) write test fixtures, not docs, and
@@ -42,7 +42,7 @@ def test_every_write_capable_generator_is_a_write_step():
             missing.append(rel)
     assert not missing, (
         "generator(s) support --write but are not in regen_docs.WRITE_STEPS, so "
-        f"`make docs` does not run them: {missing}"
+        f"`just docs` does not run them: {missing}"
     )
 
 

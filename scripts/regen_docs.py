@@ -8,7 +8,7 @@ couple of hand-authored count figures (llms.txt / README / api-surface inline).
 Forgetting even one reddens CI on a stale-doc gate. This is the single entry point
 so nobody has to remember the list:
 
-    python scripts/regen_docs.py         # regenerate everything (a.k.a. `make docs`)
+    python scripts/regen_docs.py         # regenerate everything (a.k.a. `just docs`)
     python scripts/regen_docs.py --check  # CI: regenerate, then fail if the tree drifted
 
 `--check` is what the `docs_regen` CI job runs: it regenerates in place and then
@@ -21,7 +21,7 @@ workspace (`uv run python scripts/regen_docs.py`) so every package is importable
 Almost nothing is left to hand-bump. The capability counts (llms.txt / README
 "N tools", "~N exports", "N skills") and the README "what's new" callouts used to
 be hand-authored figures a checker merely complained about; both are now WRITE
-steps, so `make docs` fixes them. The only survivor is the pair of inline figures
+steps, so `just docs` fixes them. The only survivor is the pair of inline figures
 beside api-surface's generated table, which sit mid-sentence in hand-written
 prose -- `gen_api_surface --check` reports those for a manual bump.
 """
@@ -142,7 +142,7 @@ def main() -> int:
             print("\nDocs are current -- nothing to regenerate.")
         return 0 if ok else 1
 
-    # write mode (`make docs`): regenerated in place; surface any manual prose bump.
+    # write mode (`just docs`): regenerated in place; surface any manual prose bump.
     if prose_failed:
         print("\nRegenerated the generated docs. NOTE: the prose-count checks above still fail "
               "-- bump the hand-authored figures, then commit.", file=sys.stderr)

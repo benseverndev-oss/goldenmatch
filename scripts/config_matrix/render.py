@@ -506,7 +506,7 @@ def _scaffold(spec) -> str:
     been authored, so onboarding one meant hand-writing a stub with byte-exact
     marker text first -- the step nobody does, and a standing reason packages go
     without a config matrix at all. Scaffolding removes that: add the package to
-    REGISTRY, run `make docs`, get a valid page with the generated block in place
+    REGISTRY, run `just docs`, get a valid page with the generated block in place
     and a clearly-marked TODO where the hand-authored intro belongs.
 
     The frontmatter satisfies check_docs_sections (title/description/keywords all
