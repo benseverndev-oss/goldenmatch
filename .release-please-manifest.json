@@ -26,7 +26,7 @@
   "packages/rust/extensions/native": "0.2.3",
   "packages/jvm/goldenmatch-spark": "0.2.1",
   "packages/rust/extensions/goldenphonetic-py": "0.2.0",
-  "packages/rust/extensions/goldenphonetic-core": "0.1.1",
+  "packages/rust/extensions/goldenphonetic-core": "0.1.2",
   "packages/python/goldenpipe": "1.5.0",
   "packages/typescript/goldenpipe": "0.5.1",
   "packages/rust/extensions/goldenpipe-native": "0.1.0",
