@@ -56,8 +56,8 @@ ALL_KINDS = (
 BUILT_KINDS = ("python", "native", "js", "crate")
 MODES = ("release", "dry-run", "republish", "mcp-sync")
 # Registry each first kind publishes to from release.yml. Kinds missing here have
-# no publish job yet (npm and crates.io arrive in waves 3 and 4).
-PUBLISHERS = {"python": "pypi", "native": "pypi"}
+# no publish job yet (npm arrives in wave 4, the bespoke streams in wave 5).
+PUBLISHERS = {"python": "pypi", "native": "pypi", "crate": "crates"}
 # _build-native.yml uploads dist-<c>-linux-<target>, -windows-x64, -macos-<target>, -sdist.
 NATIVE_ARTIFACT_SUFFIXES = ("linux", "windows", "macos", "sdist")
 # Every build flag a builder takes, with its default, so each matrix entry carries
@@ -233,7 +233,7 @@ def mcp_sync(target: str, registry: dict, root: pathlib.Path, live: set[str] | N
     else:
         raise PlanError(
             f"{target}: not an MCP component cut over to release.yml "
-            f"(publish-mcp.yml still syncs the others); choose from {eligible} or 'all'"
+            f"; choose from {eligible} or 'all'"
         )
     p = _empty("mcp-sync")
     for name in names:
@@ -250,6 +250,9 @@ def job_lists(p: dict, registry: dict) -> dict:
     comps = p["components"]
     return {
         "pypi": [c for c in comps if c["registry"] == "pypi"],
+        "crates": [c for c in comps if c["registry"] == "crates"],
+        # finalize attaches assets and publishes the draft for every published component.
+        "published": [c for c in comps if c["registry"] in ("pypi", "crates")],
         "mcp": [c for c in comps if c["mcp"]],
         "floors": [
             {
@@ -269,7 +272,7 @@ def github_output(p: dict) -> list[str]:
     for k in ALL_KINDS:
         lines.append(f"{k}={json.dumps(p[k], separators=(',', ':'))}")
         lines.append(f"has_{k}={'true' if p[k] else 'false'}")
-    for key in ("components", "pypi", "mcp", "floors"):
+    for key in ("components", "pypi", "crates", "published", "mcp", "floors"):
         lines.append(f"{key}={json.dumps(p[key], separators=(',', ':'))}")
         lines.append(f"has_{key}={'true' if p[key] else 'false'}")
     return lines

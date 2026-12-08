@@ -24,6 +24,7 @@ Three distinct notions of "the roster" -- they are not interchangeable:
                  a reason. The gap between the first two must be fully covered by
                  this map or `check_docs_consistency` fails.
 """
+
 from __future__ import annotations
 
 import json as _json
@@ -63,13 +64,24 @@ def publish_stems() -> list[str]:
     docs/superpowers/specs/2026-12-07-release-pipeline-rebuild-design.md). Component
     names follow the old file stems (`goldenmatch`, `goldenmatch-native`, `<pkg>-js`)."""
     stems = {
-        p.name[len("publish-"):-len(".yml")]
+        p.name[len("publish-") : -len(".yml")]
         for p in (ROOT / ".github" / "workflows").glob("publish-*.yml")
     }
     config = ROOT / "release-please-config.json"
     if config.exists():
         packages = _json.loads(config.read_text(encoding="utf-8")).get("packages", {})
-        stems |= {pkg["component"] for pkg in packages.values() if pkg.get("component")}
+        # crates.io-only components (goldenfuzz-core, goldenphonetic-core) are no
+        # PyPI or npm distribution; their old publish-<wheel>.yml never had a stem.
+        registry = ROOT / ".github" / "release" / "artifacts.json"
+        crates = set()
+        if registry.exists():
+            comps = _json.loads(registry.read_text(encoding="utf-8")).get("components", {})
+            crates = {n for n, c in comps.items() if c.get("kinds") == ["crate"]}
+        stems |= {
+            pkg["component"]
+            for pkg in packages.values()
+            if pkg.get("component") and pkg["component"] not in crates
+        }
     return sorted(stems)
 
 

@@ -53,7 +53,7 @@ from `scripts/emit_ts_surface.mjs`). This is a *sequenced* deferral, not an
 oversight — verified 2026-07-07:
 - No `goldengraph/mcp/` module, no `server.json`, no MCP/FastMCP dep, no
   `[project.scripts]` entry point, no `Dockerfile.mcp` / `railway*.json` deploy
-  scaffold. Not in `publish-mcp.yml`, the MCP Registry, or Smithery.
+  scaffold. Not an `mcp: true` component in `.github/release/artifacts.json`, the MCP Registry, or Smithery.
 - Not one of the 4 A2A packages (goldenmatch/goldencheck/goldenflow/goldenpipe);
   the TS package is edge/WASM-only (no `src/node/` agent surface).
 - **Rollout condition:** `docs/superpowers/specs/2026-06-20-goldengraph-sp4b-pipeline-design.md`

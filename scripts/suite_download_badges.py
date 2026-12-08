@@ -18,7 +18,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-# Every distribution with a `publish-<pkg>.yml` → PyPI workflow. Deliberately
+# Every PyPI distribution (release.yml components plus any old publish-<pkg>.yml). Deliberately
 # EXCLUDED (no pypistats download API): goldenmatch-pg (GitHub-release tarballs),
 # goldenmatch-datafusion-udf / dbt-goldensuite / infermap-bench (not published).
 PYPI_PACKAGES = [
@@ -31,14 +31,14 @@ PYPI_PACKAGES = [
     "goldencheck-types",
     "goldensuite-mcp",
     # Standalone fuzzy-string product (our rapidfuzz replacement, byte-identical
-    # Rust kernel). Published via publish-goldenfuzz.yml; its crates.io twin is
+    # Rust kernel). Published via release.yml; its crates.io twin is
     # goldenfuzz-core. A distinct PyPI distribution, counted like the rest.
     "goldenfuzz",
     # Standalone phonetic-encoder product (our owned jellyfish replacement).
-    # Published via publish-goldenphonetic.yml; crates.io twin goldenphonetic-core.
+    # Published via release.yml; crates.io twin goldenphonetic-core.
     "goldenphonetic",
     # Owned pure-Rust HNSW ANN index (our FAISS IndexHNSWFlat replacement).
-    # Published via publish-goldenmatch-hnsw.yml.
+    # Published via release.yml.
     "goldenmatch-hnsw",
     # One-line meta-package (whole suite + native, on by default). A distinct PyPI
     # distribution whose downloads partially overlap its component packages --
@@ -55,7 +55,7 @@ PYPI_PACKAGES = [
     "goldenanalysis-native",
     "goldengraph-native",
     # Optional Semantic-Signature accelerator (goldengraph gates on it). Gained its
-    # PyPI publisher in publish-goldenprofile-native.yml; a *-native extra like the rest.
+    # PyPI publisher; a *-native extra like the rest.
     "goldenprofile-native",
     # Gained its PyPI publisher in #2598 without being added here, which turned
     # the publisher<->badge gate red on main. Every other `*-native` sibling is
@@ -66,12 +66,12 @@ PYPI_PACKAGES = [
     # counted roster like every other `*-native` sibling.
     "infermap-native",
     "goldenmatch-embed",
-    # goldengraph gained its PyPI publisher (publish-goldengraph.yml), so the
+    # goldengraph gained its PyPI publisher, so the
     # publisher<->badge gate now requires it here. First release is pending, so
     # pypistats 404s until then (tolerated; the badge preserves the prior value).
     # Its pepy.tech link in the root README aggregate badge is extended in lockstep.
     "goldengraph",
-    # goldenmatch-kg gained its PyPI publisher (publish-goldenmatch-kg.yml, 2026-08-04),
+    # goldenmatch-kg gained its PyPI publisher (2026-08-04),
     # so the publisher<->badge symmetry gate now requires it here. First release is
     # pending, so pypistats 404s until then (tolerated; the badge preserves the prior value).
     "goldenmatch-kg",

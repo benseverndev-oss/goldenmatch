@@ -216,10 +216,9 @@ legitimately-old historical data doesn't trip it. Pure-Polars (no kernel).
   design — normalize+group-by is already a fast vectorized Polars path, so it is
   NOT a native kernel (gate is "beat Polars"). Edit-distance fuzzy matching (typos
   surviving normalization) is a heavier blocking+pairwise follow-up.
-- **Release:** tag `goldencheck-native-v*` fires `publish-goldencheck-native.yml`
-  (distinct from Python `v*` / TS `goldencheck-js-v*`). Bump BOTH
-  `Cargo.toml` and `pyproject.toml` `[project].version` in lockstep (maturin reads
-  pyproject; `skip-existing: true` silently no-ops a stale version).
+- **Release:** merge the `goldencheck-native` release-please PR (`release.yml`).
+  It bumps `Cargo.toml`, `Cargo.lock` and `pyproject.toml` together, so don't
+  hand-bump versions.
 
 ## Denial-constraint discovery (Stage 1, opt-in)
 

@@ -78,6 +78,88 @@
       "component": "golden-suite",
       "release-type": "python"
     },
+    "packages/python/goldenanalysis": {
+      "component": "goldenanalysis",
+      "release-type": "python",
+      "extra-files": [
+        {
+          "type": "json",
+          "path": "server.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
+          "path": "server.json",
+          "jsonpath": "$.packages[0].version"
+        },
+        {
+          "type": "toml",
+          "path": "/uv.lock",
+          "jsonpath": "$.package[?(@.name.value=='goldenanalysis')].version"
+        }
+      ]
+    },
+    "packages/python/goldencheck": {
+      "component": "goldencheck",
+      "release-type": "python",
+      "extra-files": [
+        {
+          "type": "json",
+          "path": "server.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
+          "path": "server.json",
+          "jsonpath": "$.packages[0].version"
+        },
+        {
+          "type": "toml",
+          "path": "/uv.lock",
+          "jsonpath": "$.package[?(@.name.value=='goldencheck')].version"
+        }
+      ]
+    },
+    "packages/python/goldencheck-types": {
+      "component": "goldencheck-types",
+      "release-type": "python",
+      "extra-files": [
+        {
+          "type": "generic",
+          "path": "goldencheck_types/__init__.py"
+        },
+        {
+          "type": "toml",
+          "path": "/uv.lock",
+          "jsonpath": "$.package[?(@.name.value=='goldencheck-types')].version"
+        }
+      ]
+    },
+    "packages/python/goldenflow": {
+      "component": "goldenflow",
+      "release-type": "python",
+      "extra-files": [
+        {
+          "type": "json",
+          "path": "server.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
+          "path": "server.json",
+          "jsonpath": "$.packages[0].version"
+        },
+        {
+          "type": "toml",
+          "path": "/uv.lock",
+          "jsonpath": "$.package[?(@.name.value=='goldenflow')].version"
+        }
+      ]
+    },
+    "packages/python/goldengraph": {
+      "component": "goldengraph",
+      "release-type": "python"
+    },
     "packages/python/goldenmatch": {
       "component": "goldenmatch",
       "release-type": "python",
@@ -100,10 +182,236 @@
         }
       ]
     },
+    "packages/python/goldenmatch-kg": {
+      "component": "goldenmatch-kg",
+      "release-type": "python",
+      "extra-files": [
+        {
+          "type": "generic",
+          "path": "goldenmatch_kg/__init__.py"
+        }
+      ]
+    },
+    "packages/python/goldenpipe": {
+      "component": "goldenpipe",
+      "release-type": "python",
+      "extra-files": [
+        {
+          "type": "json",
+          "path": "server.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
+          "path": "server.json",
+          "jsonpath": "$.packages[0].version"
+        },
+        {
+          "type": "toml",
+          "path": "/uv.lock",
+          "jsonpath": "$.package[?(@.name.value=='goldenpipe')].version"
+        }
+      ]
+    },
+    "packages/python/goldensuite-mcp": {
+      "component": "goldensuite-mcp",
+      "release-type": "python",
+      "extra-files": [
+        {
+          "type": "generic",
+          "path": "goldensuite_mcp/__init__.py"
+        },
+        {
+          "type": "toml",
+          "path": "/uv.lock",
+          "jsonpath": "$.package[?(@.name.value=='goldensuite-mcp')].version"
+        }
+      ]
+    },
+    "packages/python/infermap": {
+      "component": "infermap",
+      "release-type": "python",
+      "extra-files": [
+        {
+          "type": "json",
+          "path": "server.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
+          "path": "server.json",
+          "jsonpath": "$.packages[0].version"
+        },
+        {
+          "type": "toml",
+          "path": "/uv.lock",
+          "jsonpath": "$.package[?(@.name.value=='infermap')].version"
+        }
+      ]
+    },
+    "packages/rust/extensions/analysis-native": {
+      "component": "goldenanalysis-native",
+      "release-type": "python",
+      "extra-files": [
+        {
+          "type": "generic",
+          "path": "python/goldenanalysis_native/__init__.py"
+        },
+        {
+          "type": "toml",
+          "path": "Cargo.toml",
+          "jsonpath": "$.package.version"
+        },
+        {
+          "type": "toml",
+          "path": "Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='analysis-native')].version"
+        }
+      ]
+    },
+    "packages/rust/extensions/duckdb": {
+      "component": "goldenmatch-duckdb",
+      "release-type": "python",
+      "extra-files": [
+        {
+          "type": "generic",
+          "path": "goldenmatch_duckdb/__init__.py"
+        }
+      ]
+    },
+    "packages/rust/extensions/embed-py": {
+      "component": "goldenmatch-embed",
+      "release-type": "python",
+      "extra-files": [
+        {
+          "type": "toml",
+          "path": "Cargo.toml",
+          "jsonpath": "$.package.version"
+        }
+      ]
+    },
+    "packages/rust/extensions/goldencheck-native": {
+      "component": "goldencheck-native",
+      "release-type": "python",
+      "extra-files": [
+        {
+          "type": "generic",
+          "path": "python/goldencheck_native/__init__.py"
+        },
+        {
+          "type": "toml",
+          "path": "Cargo.toml",
+          "jsonpath": "$.package.version"
+        },
+        {
+          "type": "toml",
+          "path": "Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='goldencheck-native')].version"
+        }
+      ]
+    },
+    "packages/rust/extensions/goldenfuzz-core": {
+      "component": "goldenfuzz-core",
+      "release-type": "rust"
+    },
+    "packages/rust/extensions/goldenfuzz-py": {
+      "component": "goldenfuzz",
+      "release-type": "python",
+      "extra-files": [
+        {
+          "type": "toml",
+          "path": "Cargo.toml",
+          "jsonpath": "$.package.version"
+        }
+      ]
+    },
+    "packages/rust/extensions/goldengraph-native": {
+      "component": "goldengraph-native",
+      "release-type": "python",
+      "extra-files": [
+        {
+          "type": "generic",
+          "path": "python/goldengraph_native/__init__.py"
+        },
+        {
+          "type": "toml",
+          "path": "Cargo.toml",
+          "jsonpath": "$.package.version"
+        },
+        {
+          "type": "toml",
+          "path": "Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='goldengraph-native')].version"
+        }
+      ]
+    },
+    "packages/rust/extensions/goldenphonetic-core": {
+      "component": "goldenphonetic-core",
+      "release-type": "rust"
+    },
+    "packages/rust/extensions/goldenphonetic-py": {
+      "component": "goldenphonetic",
+      "release-type": "python",
+      "extra-files": [
+        {
+          "type": "toml",
+          "path": "Cargo.toml",
+          "jsonpath": "$.package.version"
+        }
+      ]
+    },
+    "packages/rust/extensions/goldenpipe-native": {
+      "component": "goldenpipe-native",
+      "release-type": "python",
+      "extra-files": [
+        {
+          "type": "toml",
+          "path": "Cargo.toml",
+          "jsonpath": "$.package.version"
+        }
+      ]
+    },
+    "packages/rust/extensions/goldenprofile-native": {
+      "component": "goldenprofile-native",
+      "release-type": "python",
+      "extra-files": [
+        {
+          "type": "toml",
+          "path": "Cargo.toml",
+          "jsonpath": "$.package.version"
+        }
+      ]
+    },
+    "packages/rust/extensions/hnsw-py": {
+      "component": "goldenmatch-hnsw",
+      "release-type": "python",
+      "extra-files": [
+        {
+          "type": "toml",
+          "path": "Cargo.toml",
+          "jsonpath": "$.package.version"
+        }
+      ]
+    },
+    "packages/rust/extensions/infermap-native": {
+      "component": "infermap-native",
+      "release-type": "python",
+      "extra-files": [
+        {
+          "type": "toml",
+          "path": "Cargo.toml",
+          "jsonpath": "$.package.version"
+        }
+      ]
+    },
     "packages/rust/extensions/native": {
       "component": "goldenmatch-native",
       "release-type": "python",
       "extra-files": [
+        {
+          "type": "generic",
+          "path": "python/goldenmatch_native/__init__.py"
+        },
         {
           "type": "toml",
           "path": "Cargo.toml",
@@ -113,6 +421,26 @@
           "type": "toml",
           "path": "Cargo.lock",
           "jsonpath": "$.package[?(@.name.value=='goldenmatch-native')].version"
+        }
+      ]
+    },
+    "packages/rust/extensions/native-flow": {
+      "component": "goldenflow-native",
+      "release-type": "python",
+      "extra-files": [
+        {
+          "type": "generic",
+          "path": "python/goldenflow_native/__init__.py"
+        },
+        {
+          "type": "toml",
+          "path": "Cargo.toml",
+          "jsonpath": "$.package.version"
+        },
+        {
+          "type": "toml",
+          "path": "Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='goldenflow-native')].version"
         }
       ]
     }

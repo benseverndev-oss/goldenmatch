@@ -407,7 +407,7 @@ def test_every_job_has_a_timeout_and_none_is_disabled():
 
 def test_jobs_holding_a_registry_identity_never_run_on_a_dry_run():
     jobs = _release_jobs()
-    for name in ("publish-pypi",):
+    for name in ("publish-pypi", "publish-crates"):
         cond = str(jobs[name]["if"])
         assert "mode == 'release'" in cond and "mode == 'republish'" in cond, name
         assert "dry-run" not in cond, name
@@ -421,9 +421,54 @@ def test_jobs_holding_a_registry_identity_never_run_on_a_dry_run():
 
 
 def test_publish_refuses_after_any_failed_build():
-    cond = str(_release_jobs()["publish-pypi"]["if"])
-    assert "!contains(needs.*.result, 'failure')" in cond
-    assert "!contains(needs.*.result, 'cancelled')" in cond
+    for name in ("publish-pypi", "publish-crates", "finalize"):
+        cond = str(_release_jobs()[name]["if"])
+        assert "!contains(needs.*.result, 'failure')" in cond, name
+        assert "!contains(needs.*.result, 'cancelled')" in cond, name
+
+
+def test_crates_publish_uses_the_crates_environment_and_oidc_by_default():
+    job = _release_jobs()["publish-crates"]
+    assert job["environment"] == "crates"
+    assert job["permissions"]["id-token"] == "write"
+    auth = next(s for s in job["steps"] if "crates-io-auth-action" in s.get("uses", ""))
+    # OIDC unless the crate is listed in the fallback variable.
+    assert "RELEASE_TOKEN_FALLBACK" in auth["if"]
+    pub = next(s for s in job["steps"] if s.get("name") == "cargo publish")
+    assert pub["env"]["CARGO_REGISTRY_TOKEN"].startswith("${{ steps.auth.outputs.token ||")
+
+
+def test_finalize_covers_every_published_component():
+    job = _release_jobs()["finalize"]
+    assert "needs.plan.outputs.published" in str(job["strategy"]["matrix"]["include"])
+    assert {"publish-pypi", "publish-crates"} <= set(job["needs"])
+
+
+def test_a_crate_release_publishes_to_crates_io():
+    reg = {
+        **REG,
+        "goldenfuzz-core": {
+            "path": "packages/rust/extensions/goldenfuzz-core",
+            "tag_prefix": "goldenfuzz-core-v",
+            "kinds": ["crate"],
+        },
+    }
+    out = {
+        "releases_created": "true",
+        "paths_released": json.dumps(
+            ["packages/python/goldenmatch", "packages/rust/extensions/goldenfuzz-core"]
+        ),
+        "packages/python/goldenmatch--version": "3.24.0",
+        "packages/python/goldenmatch--tag_name": "v3.24.0",
+        "packages/rust/extensions/goldenfuzz-core--version": "0.1.2",
+        "packages/rust/extensions/goldenfuzz-core--tag_name": "goldenfuzz-core-v0.1.2",
+    }
+    p = plan.from_release_please(out, reg, live={"goldenmatch", "goldenfuzz-core"})
+    assert [c["component"] for c in p["crates"]] == ["goldenfuzz-core"]
+    assert [c["component"] for c in p["pypi"]] == ["goldenmatch"]
+    assert [c["component"] for c in p["published"]] == ["goldenmatch", "goldenfuzz-core"]
+    assert p["crate"][0]["path"] == "packages/rust/extensions/goldenfuzz-core"
+    assert "has_crates=true" in plan.github_output(p)
 
 
 def test_plan_exposes_every_list_a_job_iterates():

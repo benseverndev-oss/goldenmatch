@@ -322,9 +322,19 @@ def test_live_components(tmp_path):
     assert "goldenmatch" in live and "goldenflow-js" not in live
 
 
-def test_real_repo_wave2_live_set():
-    """Wave 2 cuts over exactly these three; later waves extend the set."""
-    assert gate.live_components(REAL_ROOT) == {"goldenmatch", "golden-suite", "goldenmatch-native"}
+def test_real_repo_live_set():
+    """Waves 2 and 3: every PyPI wheel and both crates. npm (wave 4) and the
+    bespoke streams (wave 5) are still pending."""
+    live = gate.live_components(REAL_ROOT)
+    reg = json.loads((REAL_ROOT / ".github/release/artifacts.json").read_text(encoding="utf-8"))
+    wave3_kinds = {"python", "native", "crate"}
+    want = {
+        n
+        for n, c in reg["components"].items()
+        if not c.get("dispatch_only") and set(c["kinds"]) <= wave3_kinds
+    }
+    assert live == want
+    assert not any(n.endswith("-js") for n in live)
 
 
 UV_LOCK = """version = 1

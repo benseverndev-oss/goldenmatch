@@ -82,10 +82,10 @@ pure Python (no cheap canonical check).
 `1` native-everywhere bench/parity lane (no nanp_only — **can** diverge on int'l).
 
 ## Distribution + CI
-- **Publish:** `.github/workflows/publish-goldenflow-native.yml` (mirrors
-  `publish-goldenmatch-native.yml`) — abi3 wheels for linux x86_64/aarch64,
-  windows x64, macOS x86_64+aarch64 (both on `macos-14`), + sdist, on a
-  `goldenflow-native-v*` release tag. Version lives in THREE lockstep spots
+- **Publish:** `release.yml` (since 2026-12-08; it was
+  `publish-goldenflow-native.yml`), via `_build-native.yml` — abi3 wheels for
+  linux x86_64/aarch64, windows x64, macOS x86_64+aarch64, + sdist, when its
+  release-please PR merges. Version lives in THREE lockstep spots
   (Cargo.toml, pyproject.toml, the `__init__.py` fallback — maturin reads
   pyproject).
 - **CI:** two lanes gated by a `native_flow` paths-filter (mirror
