@@ -414,7 +414,10 @@ def test_jobs_holding_a_registry_identity_never_run_on_a_dry_run():
     # finalize and the post-release jobs hang off publish-pypi's success.
     assert "needs.publish-pypi.result == 'success'" in str(jobs["finalize"]["if"])
     assert "needs.finalize.result == 'success'" in str(jobs["floor-bump"]["if"])
-    assert "mode == 'release'" in str(jobs["floor-bump"]["if"])
+    floor = str(jobs["floor-bump"]["if"])
+    # A republish finishes a release whose finalize failed, so it bumps floors too.
+    assert "mode == 'release'" in floor and "mode == 'republish'" in floor
+    assert "dry-run" not in floor
 
 
 def test_publish_refuses_after_any_failed_build():
