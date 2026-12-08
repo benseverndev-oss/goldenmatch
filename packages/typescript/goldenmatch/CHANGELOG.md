@@ -4,6 +4,13 @@ All notable changes to goldenmatch-js are documented in this file.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follows [Semantic Versioning](https://semver.org/) (strict after v1.0.0).
 
+## [1.29.1](https://github.com/benseverndev-oss/goldenmatch/compare/goldenmatch-js-v1.29.0...goldenmatch-js-v1.29.1) (2026-12-08)
+
+
+### Bug fixes
+
+* **npm:** ship LICENSE, README and CHANGELOG in every package tarball ([#3310](https://github.com/benseverndev-oss/goldenmatch/issues/3310)) ([28845f9](https://github.com/benseverndev-oss/goldenmatch/commit/28845f92a6a05ce805c85abe944131ad95cc06dc))
+
 ## [Unreleased]
 
 ### Changed
