@@ -92,10 +92,6 @@ NPM_PACKAGES = [
     # npm-only: the goldengraph KG-engine TS/WASM surface (release.yml,
     # wired; first release pending, stats 404 until then — tolerated).
     "goldengraph",
-    # Shared WASM scorer runtime the other TS packages consume; gained its npm
-    # publisher in release.yml. First release pending,
-    # 404 tolerated until then.
-    "goldenmatch-wasm-runtime",
 ]
 
 # pypistats.org rate-limits unauthenticated callers; a short sleep between

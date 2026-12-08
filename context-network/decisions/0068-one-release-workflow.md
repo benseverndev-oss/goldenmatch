@@ -68,12 +68,15 @@ happens at publish time.
 
 The trusted publishers were registered on 2026-12-08: 21 PyPI projects and 2 crates.
 
-npm entries lapse if unused for 2 days, so each npm package's publisher is
-registered just before that package's first release.
+npm entries lapse if unused for 2 days. All 9 npm publishers were registered
+the same day and validated by a release of every npm package that evening
+(#3310, #3320; #3321 fixed the publish step).
 
-`goldenmatch-wasm-runtime` has never been published, so its first release goes
-through the fallback list. After that, delete each token and turn on crates.io's
-"require trusted publishing".
+`goldenmatch-wasm-runtime` is a private workspace package, not a release
+component: tsup inlines it (`noExternal`) into every package that uses it, so
+no published package imports it. Once every registry has published through
+its trusted publisher, delete each token and turn on crates.io's "require
+trusted publishing".
 
 ## Consequences
 - `.github/workflows` shrank from 133 files to 55 across #3304–#3308. Every stream

@@ -1,5 +1,6 @@
 {
   "name": "goldenmatch-wasm-runtime",
+  "private": true,
   "version": "0.1.0",
   "description": "Shared opt-in WASM plumbing (byte loader, enable skeleton, backend registry) for the Golden Suite TypeScript packages",
   "type": "module",

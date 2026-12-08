@@ -304,16 +304,6 @@
         "expected_assets": 2
       }
     },
-    "goldenmatch-wasm-runtime-js": {
-      "path": "packages/typescript/goldenmatch-wasm-runtime",
-      "tag_prefix": "goldenmatch-wasm-runtime-js-v",
-      "kinds": [
-        "js"
-      ],
-      "build": {
-        "build_deps": false
-      }
-    },
     "goldenphonetic": {
       "path": "packages/rust/extensions/goldenphonetic-py",
       "tag_prefix": "goldenphonetic-v",

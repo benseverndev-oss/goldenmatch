@@ -24,8 +24,6 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = "docs/release/prerequisites.md"
 OWNER, REPO, WORKFLOW = "benseverndev-oss", "goldenmatch", "release.yml"
 REGISTRY_OF = {"python": "pypi", "native": "pypi", "js": "npm", "crate": "crates"}
-# Never published, so there is no package page to attach a publisher to yet.
-NOT_YET_PUBLISHED = {"goldenmatch-wasm-runtime-js"}
 
 
 def _npm_name(root: pathlib.Path, comp: dict) -> str:
@@ -54,12 +52,7 @@ def render(registry: dict, root: pathlib.Path) -> str:
             )
         elif reg == "npm":
             n = _npm_name(root, comp)
-            link = (
-                "none yet: needs one manual first publish"
-                if name in NOT_YET_PUBLISHED
-                else f"[settings](https://www.npmjs.com/package/{n}/access)"
-            )
-            npm.append((name, n, link))
+            npm.append((name, n, f"[settings](https://www.npmjs.com/package/{n}/access)"))
         elif reg == "crates":
             crates.append((name, name, f"[settings](https://crates.io/crates/{name}/settings)"))
 
@@ -153,14 +146,9 @@ Project, Manage, Publishing, GitHub Actions. Environment `pypi`.
 
 Package, Settings, Trusted publishing, GitHub Actions. Environment `npm`. Allow
 `npm publish`. Requirements: npm CLI 11.5.1+ and Node 22.14+ in the job, and
-`repository.url` in `package.json` matching the repo (all 10 do today).
+`repository.url` in `package.json` matching the repo (all {len(npm)} do today).
 
 {_table(npm)}
-
-`goldenmatch-wasm-runtime` has never been published, and npm can't attach a
-publisher to a package that doesn't exist. Publish its first version manually
-(`pnpm publish --access public` from `packages/typescript/goldenmatch-wasm-runtime`
-with an npm token), then add its publisher.
 
 ### crates.io ({len(crates)} crates)
 

@@ -74,7 +74,6 @@ patterns:
 - `goldenmatch-native-v*`
 - `goldenmatch-pg-v*`
 - `goldenmatch-spark-v*`
-- `goldenmatch-wasm-runtime-js-v*`
 - `goldenphonetic-core-v*`
 - `goldenphonetic-v*`
 - `goldenpipe-js-v*`
@@ -144,11 +143,11 @@ Project, Manage, Publishing, GitHub Actions. Environment `pypi`.
 | `infermap` | `infermap` | [settings](https://pypi.org/manage/project/infermap/settings/publishing/) |
 | `infermap-native` | `infermap-native` | [settings](https://pypi.org/manage/project/infermap-native/settings/publishing/) |
 
-### npm (10 packages)
+### npm (9 packages)
 
 Package, Settings, Trusted publishing, GitHub Actions. Environment `npm`. Allow
 `npm publish`. Requirements: npm CLI 11.5.1+ and Node 22.14+ in the job, and
-`repository.url` in `package.json` matching the repo (all 10 do today).
+`repository.url` in `package.json` matching the repo (all 9 do today).
 
 | Component | Registry name | Settings page |
 | --- | --- | --- |
@@ -158,15 +157,9 @@ Package, Settings, Trusted publishing, GitHub Actions. Environment `npm`. Allow
 | `goldenflow-js` | `goldenflow` | [settings](https://www.npmjs.com/package/goldenflow/access) |
 | `goldengraph-js` | `goldengraph` | [settings](https://www.npmjs.com/package/goldengraph/access) |
 | `goldenmatch-js` | `goldenmatch` | [settings](https://www.npmjs.com/package/goldenmatch/access) |
-| `goldenmatch-wasm-runtime-js` | `goldenmatch-wasm-runtime` | none yet: needs one manual first publish |
 | `goldenpipe-js` | `goldenpipe` | [settings](https://www.npmjs.com/package/goldenpipe/access) |
 | `goldenprofile-js` | `goldenprofile` | [settings](https://www.npmjs.com/package/goldenprofile/access) |
 | `infermap-js` | `infermap` | [settings](https://www.npmjs.com/package/infermap/access) |
-
-`goldenmatch-wasm-runtime` has never been published, and npm can't attach a
-publisher to a package that doesn't exist. Publish its first version manually
-(`pnpm publish --access public` from `packages/typescript/goldenmatch-wasm-runtime`
-with an npm token), then add its publisher.
 
 ### crates.io (2 crates)
 
@@ -181,7 +174,7 @@ exist; crates.io requires a manual first publish for new ones.
 ## 4. Cutover
 
 Components published by `release.yml` today (in `release-please-config.json`):
-`golden-suite`, `goldenanalysis`, `goldenanalysis-js`, `goldenanalysis-native`, `goldencheck`, `goldencheck-js`, `goldencheck-native`, `goldencheck-types`, `goldencheck-types-js`, `goldenflow`, `goldenflow-duckdb`, `goldenflow-js`, `goldenflow-native`, `goldenfuzz`, `goldenfuzz-core`, `goldengraph`, `goldengraph-js`, `goldengraph-native`, `goldenmatch`, `goldenmatch-duckdb`, `goldenmatch-embed`, `goldenmatch-hnsw`, `goldenmatch-js`, `goldenmatch-kg`, `goldenmatch-native`, `goldenmatch-spark`, `goldenmatch-wasm-runtime-js`, `goldenphonetic`, `goldenphonetic-core`, `goldenpipe`, `goldenpipe-js`, `goldenpipe-native`, `goldenprofile-js`, `goldenprofile-native`, `goldensuite-mcp`, `infermap`, `infermap-js`, `infermap-native`. Everything else is in
+`golden-suite`, `goldenanalysis`, `goldenanalysis-js`, `goldenanalysis-native`, `goldencheck`, `goldencheck-js`, `goldencheck-native`, `goldencheck-types`, `goldencheck-types-js`, `goldenflow`, `goldenflow-duckdb`, `goldenflow-js`, `goldenflow-native`, `goldenfuzz`, `goldenfuzz-core`, `goldengraph`, `goldengraph-js`, `goldengraph-native`, `goldenmatch`, `goldenmatch-duckdb`, `goldenmatch-embed`, `goldenmatch-hnsw`, `goldenmatch-js`, `goldenmatch-kg`, `goldenmatch-native`, `goldenmatch-spark`, `goldenphonetic`, `goldenphonetic-core`, `goldenpipe`, `goldenpipe-js`, `goldenpipe-native`, `goldenprofile-js`, `goldenprofile-native`, `goldensuite-mcp`, `infermap`, `infermap-js`, `infermap-native`. Everything else is in
 `release-please-config.pending.json` and still publishes through its old
 workflow.
 
