@@ -6,6 +6,7 @@
 #                   and the lists the publish and post-release jobs iterate over
 #   build-<kind>    builds each artifact via .github/workflows/_build-<kind>.yml
 #   publish-pypi    attests and uploads to PyPI by trusted publishing (OIDC)
+#   publish-crates  attests and publishes to crates.io by trusted publishing (OIDC)
 #   finalize        SBOM, attaches assets to the draft release, publishes it
 #   mcp-sync        MCP Registry + Smithery listings for `mcp: true` components
 #   floor-bump      `fix(<dependent>): require <member> >= <version>` PRs
@@ -161,6 +162,10 @@ jobs:
       has_components: ${{ steps.plan.outputs.has_components }}
       pypi: ${{ steps.plan.outputs.pypi }}
       has_pypi: ${{ steps.plan.outputs.has_pypi }}
+      crates: ${{ steps.plan.outputs.crates }}
+      has_crates: ${{ steps.plan.outputs.has_crates }}
+      published: ${{ steps.plan.outputs.published }}
+      has_published: ${{ steps.plan.outputs.has_published }}
       mcp: ${{ steps.plan.outputs.mcp }}
       has_mcp: ${{ steps.plan.outputs.has_mcp }}
       floors: ${{ steps.plan.outputs.floors }}
@@ -370,11 +375,115 @@ jobs:
           skip-existing: ${{ needs.plan.outputs.mode == 'republish' }}
           verify-metadata: false
 
-  finalize:
-    needs: [plan, publish-pypi]
+  publish-crates:
+    needs: [plan, build-python, build-native, build-js, build-crate]
     if: >-
       !cancelled() && needs.plan.result == 'success' &&
-      needs.publish-pypi.result == 'success'
+      (needs.plan.outputs.mode == 'release' || needs.plan.outputs.mode == 'republish') &&
+      needs.plan.outputs.has_crates == 'true' &&
+      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Trusted publisher on each crate: this repo, release.yml, environment crates.
+    environment: crates
+    permissions:
+      contents: read
+      id-token: write       # crates.io trusted publishing + attestations
+      attestations: write   # build provenance
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.crates) }}
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
+        with:
+          pattern: ${{ matrix.artifact_pattern }}
+          path: dist
+          merge-multiple: true
+      - name: The only file is this crate at the planned version
+        env:
+          COMPONENT: ${{ matrix.component }}
+          VERSION: ${{ matrix.version }}
+        run: |
+          set -euo pipefail
+          ls -l dist
+          if [ "$(ls dist)" != "$COMPONENT-$VERSION.crate" ]; then
+            echo "::error::expected exactly $COMPONENT-$VERSION.crate in dist"
+            exit 1
+          fi
+      # cargo publishes from source, not from a .crate file. Repackage the tag and
+      # require the same files as the .crate the build job produced (and that gets
+      # attested). Contents, not bytes: the tarball records checkout mtimes.
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6
+        with:
+          ref: ${{ matrix.tag }}
+          path: src
+          persist-credentials: false
+      - name: The tag repackages to the attested contents
+        env:
+          COMPONENT: ${{ matrix.component }}
+          VERSION: ${{ matrix.version }}
+          CRATE_PATH: ${{ matrix.path }}
+        run: |
+          set -euo pipefail
+          cargo package --manifest-path "src/$CRATE_PATH/Cargo.toml"
+          target=$(cargo metadata --no-deps --format-version 1 --manifest-path "src/$CRATE_PATH/Cargo.toml" | jq -r .target_directory)
+          mkdir -p "$RUNNER_TEMP/built" "$RUNNER_TEMP/repacked"
+          tar xzf "dist/$COMPONENT-$VERSION.crate" -C "$RUNNER_TEMP/built"
+          tar xzf "$target/package/$COMPONENT-$VERSION.crate" -C "$RUNNER_TEMP/repacked"
+          if ! diff -r "$RUNNER_TEMP/built" "$RUNNER_TEMP/repacked"; then
+            echo "::error::repackaging $COMPONENT $VERSION from its tag gave different files from the build"
+            exit 1
+          fi
+      - name: Attest build provenance
+        id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6  # v4.2.2
+        with:
+          subject-path: dist/*.crate
+      - name: Keep the provenance bundle for the release
+        env:
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+          COMPONENT: ${{ matrix.component }}
+          VERSION: ${{ matrix.version }}
+        run: |
+          mkdir -p attest
+          cp "$BUNDLE" "attest/$COMPONENT-$VERSION.provenance.sigstore.json"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v4
+        with:
+          name: release-attest-${{ matrix.component }}
+          path: attest
+          if-no-files-found: error
+      # A crate listed in RELEASE_TOKEN_FALLBACK uses the old token until its
+      # trusted publisher is registered.
+      - name: Exchange the OIDC token for a crates.io token
+        id: auth
+        if: ${{ !contains(fromJSON(vars.RELEASE_TOKEN_FALLBACK || '[]'), matrix.component) }}
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9  # v1.0.6
+      - name: cargo publish
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token || secrets.CRATES_IO_TOKEN }}
+          CRATE_PATH: ${{ matrix.path }}
+          MODE: ${{ needs.plan.outputs.mode }}
+        run: |
+          set +e
+          out=$(cargo publish --manifest-path "src/$CRATE_PATH/Cargo.toml" 2>&1); code=$?
+          echo "$out"
+          if [ "$code" -eq 0 ]; then exit 0; fi
+          # A republish finishes a partial run; only there is "already uploaded" fine.
+          if [ "$MODE" = "republish" ] && echo "$out" | grep -q "already exists"; then
+            echo "::notice::this version is already on crates.io"
+            exit 0
+          fi
+          exit "$code"
+
+  finalize:
+    needs: [plan, publish-pypi, publish-crates]
+    # Each publish job is skipped when the run has nothing for its registry.
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      needs.plan.outputs.has_published == 'true' &&
+      (needs.publish-pypi.result == 'success' || needs.publish-crates.result == 'success') &&
+      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: github-release
@@ -385,7 +494,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.plan.outputs.pypi) }}
+        include: ${{ fromJSON(needs.plan.outputs.published) }}
     steps:
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
         with:
@@ -396,12 +505,16 @@ jobs:
         with:
           name: release-attest-${{ matrix.component }}
           path: attest
-      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405  # v6.2.0
+      # A crate is source code with no dependencies (cargo package checks that it
+      # builds alone), so the SBOM steps cover the wheels only.
+      - if: matrix.registry == 'pypi'
+        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405  # v6.2.0
         with:
           python-version: "3.12"
       # The SBOM describes what `pip install <component>` puts on a machine: the
       # pure or linux-x86_64 wheel plus its resolved dependencies.
       - name: Install the wheel for the SBOM
+        if: matrix.registry == 'pypi'
         run: |
           set -euo pipefail
           whl=$(ls dist/*.whl | grep -E -- '-none-any\.whl$|manylinux[^/]*x86_64\.whl$' | head -1)
@@ -411,6 +524,7 @@ jobs:
           # (3.23.1's first finalize failed on ENOENT here).
           mkdir -p sbom
       - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56  # v0.24.4
+        if: matrix.registry == 'pypi'
         with:
           path: ${{ runner.temp }}/sbom-root
           format: spdx-json
@@ -419,6 +533,7 @@ jobs:
           upload-release-assets: false
       - name: Attest the SBOM
         id: attest-sbom
+        if: matrix.registry == 'pypi'
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6  # v4.2.2
         with:
           subject-path: dist/*
@@ -434,6 +549,7 @@ jobs:
           VERSION: ${{ matrix.version }}
           LATEST: ${{ matrix.latest }}
           MODE: ${{ needs.plan.outputs.mode }}
+          REGISTRY: ${{ matrix.registry }}
           SBOM_BUNDLE: ${{ steps.attest-sbom.outputs.bundle-path }}
         run: |
           set -euo pipefail
@@ -446,16 +562,20 @@ jobs:
             echo "::error::$TAG is not a draft. release-please creates releases as drafts; something else published it."
             exit 1
           fi
-          cp "$SBOM_BUNDLE" "attest/$COMPONENT-$VERSION.sbom.sigstore.json"
+          if [ "$REGISTRY" = "crates" ]; then
+            files=(dist/*.crate attest/*.json)
+          else
+            cp "$SBOM_BUNDLE" "attest/$COMPONENT-$VERSION.sbom.sigstore.json"
+            files=(dist/*.whl dist/*.tar.gz sbom/*.spdx.json attest/*.json)
+          fi
           clobber=()
           if [ "$MODE" = "republish" ]; then clobber=(--clobber); fi
-          gh release upload "$TAG" dist/*.whl dist/*.tar.gz sbom/*.spdx.json attest/*.json "${clobber[@]}"
+          gh release upload "$TAG" "${files[@]}" "${clobber[@]}"
           latest=--latest=false
           if [ "$LATEST" = "true" ]; then latest=--latest; fi
           gh release edit "$TAG" --draft=false "$latest"
 
-  # Carried over from publish-mcp.yml, which still syncs the MCP packages that
-  # haven't cut over yet.
+  # Carried over from the retired publish-mcp.yml.
   mcp-sync:
     needs: [plan, finalize]
     if: >-

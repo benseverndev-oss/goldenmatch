@@ -118,9 +118,9 @@ patterns:
 
 {chr(10).join(f"- `{p}`" for p in tag_patterns)}
 
-`pypi` waited for the first PyPI cutover (wave 2). The old `publish-*.yml` workflows
-still use it, but they run on a release tag (every prefix above is listed) or
-are dispatched from `main`, and the policy allows both. Only a dispatch from a
+The remaining old `publish-*.yml` workflows (npm and the bespoke streams) use
+these environments too, but they run on a release tag (every prefix above is
+listed) or are dispatched from `main`, and the policy allows both. Only a dispatch from a
 feature branch is blocked, which is the point.
 
 ## 3. Trusted publishers
@@ -134,7 +134,7 @@ Every entry uses the same identity:
 | Workflow filename | `{WORKFLOW}` |
 | Environment | `pypi`, `npm` or `crates` (per registry) |
 
-**Timing.** Register each publisher when its component is cut over in wave 2, not
+**Timing.** Register each publisher when its component is cut over (its wave), not
 before:
 - **npm** drops a trusted-publisher entry that sees no publish within 2 days.
 - On **PyPI and crates.io** an early entry is harmless, but release.yml can't

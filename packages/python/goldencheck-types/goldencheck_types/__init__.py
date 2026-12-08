@@ -26,7 +26,7 @@ from goldencheck_types.types import (
     unmapped_cols,
 )
 
-__version__ = "0.3.0"
+__version__ = "0.3.0"  # x-release-please-version
 __all__ = [
     "DetectionResult",
     "DomainPack",

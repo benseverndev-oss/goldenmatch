@@ -69,8 +69,8 @@ Whole-ROW fuzzy matching is deliberately **not** here — that's entity resoluti
 ## CI
 `goldencheck_native` lane (mirrors goldenmatch's `native`): clippy both crates,
 build the in-tree `.so`, run the parity suite with the ext present + a
-`GOLDENCHECK_NATIVE=1` required-mode run. Publish via `publish-goldencheck-native.yml`
-on a `goldencheck-native-v*` tag.
+`GOLDENCHECK_NATIVE=1` required-mode run. Publish by merging its release-please PR
+(`release.yml`; `publish-goldencheck-native.yml` until 2026-12-08).
 
 ---
 **Classification:** architecture/shipped • **Last updated:** 2026-06-07
