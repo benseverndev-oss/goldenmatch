@@ -1,5 +1,5 @@
 {
-  "packages/python/golden-suite": "0.5.11",
+  "packages/python/golden-suite": "0.5.12",
   "packages/python/goldenanalysis": "0.5.0",
   "packages/typescript/goldenanalysis": "0.5.0",
   "packages/rust/extensions/analysis-native": "0.2.0",
