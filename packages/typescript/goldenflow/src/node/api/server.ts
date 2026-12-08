@@ -23,7 +23,7 @@ function sanitizePath(raw: string): string {
   return resolved;
 }
 
-const VERSION = "0.20.0"; // x-release-please-version
+const VERSION = "0.20.1"; // x-release-please-version
 
 /** Strip stack / errno / syscall fields from objects + Error instances so
  *  unauthenticated callers don't see internal paths / library versions. */

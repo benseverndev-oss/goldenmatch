@@ -657,7 +657,9 @@ jobs:
             echo "::error::the tarball's package.json says $got, but the plan expects $VERSION"
             exit 1
           fi
-          echo "file=${files[0]}" >> "$GITHUB_OUTPUT"
+          # The ./ matters: npm reads a bare "dist/x.tgz" as a GitHub user/repo
+          # shorthand and tries to clone it over SSH.
+          echo "file=./${files[0]}" >> "$GITHUB_OUTPUT"
       - name: Attest build provenance
         id: attest
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6  # v4.2.2

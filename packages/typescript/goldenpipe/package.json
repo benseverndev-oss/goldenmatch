@@ -1,6 +1,6 @@
 {
   "name": "goldenpipe",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Golden Suite orchestrator — chains GoldenCheck, GoldenFlow, and GoldenMatch into one adaptive pipeline. TypeScript port of the goldenpipe Python library.",
   "keywords": [
     "pipeline",
@@ -80,7 +80,9 @@
     "yaml": "*"
   },
   "peerDependenciesMeta": {
-    "yaml": { "optional": true }
+    "yaml": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@types/node": "^25.9.12",
