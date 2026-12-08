@@ -24,7 +24,7 @@ import { resolve, isAbsolute, relative, sep } from "node:path";
 import { handleTool } from "../mcp/server.js";
 import { run } from "../run.js";
 
-const VERSION = "0.5.0"; // x-release-please-version
+const VERSION = "0.5.1"; // x-release-please-version
 
 /** Resolve a path relative to cwd and reject traversal outside it. */
 function sanitizePath(raw: string): string {
