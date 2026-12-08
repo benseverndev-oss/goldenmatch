@@ -52,6 +52,7 @@
     "dist",
     "README.md",
     "LICENSE",
+    "CHANGELOG.md",
     "llms.txt"
   ],
   "engines": {

@@ -13,7 +13,7 @@
       "require": "./dist/index.cjs"
     }
   },
-  "files": ["dist", "domains", "llms.txt"],
+  "files": ["dist", "domains", "CHANGELOG.md", "llms.txt"],
   "engines": { "node": ">=20" },
   "scripts": {
     "build": "tsup",
