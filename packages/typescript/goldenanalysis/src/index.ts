@@ -10,6 +10,6 @@
  *   console.log(toMarkdown(report));
  */
 
-export const VERSION = "0.5.0"; // x-release-please-version
+export const VERSION = "0.5.1"; // x-release-please-version
 
 export * from "./core/index.js";
