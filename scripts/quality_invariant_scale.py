@@ -20,9 +20,10 @@ Per-rung output (JSON), so future rungs slot in:
 Run a single rung locally:
     python scripts/quality_invariant_scale.py --rows 10000 --out out.json
 
-Run the ladder via the bench-gen Railway service (large rungs): wire a Railway
-one-shot job modelled on `Dockerfile.embprov` that invokes this script per N.
+Large rungs run on CI (`bench-ray-cluster.yml`). The old Railway one-shot
+image (`Dockerfile.qis`) was removed on 2026-12-08.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -57,12 +58,52 @@ _NAME_WIDTH = 8
 _ADDR_DIGITS = 8
 
 
-_SYL = ["an", "be", "ca", "da", "el", "fi", "ga", "ha", "in", "jo", "ka", "la",
-        "ma", "na", "or", "pa", "ri", "sa", "ta", "va", "wo", "xe", "yu", "ze"]
-_STREETS = ["main st", "oak ave", "pine rd", "maple dr", "cedar ln",
-            "elm st", "washington ave", "park blvd"]
-_CITIES = ["springfield", "franklin", "clinton", "georgetown",
-           "salem", "fairview", "madison", "bristol"]
+_SYL = [
+    "an",
+    "be",
+    "ca",
+    "da",
+    "el",
+    "fi",
+    "ga",
+    "ha",
+    "in",
+    "jo",
+    "ka",
+    "la",
+    "ma",
+    "na",
+    "or",
+    "pa",
+    "ri",
+    "sa",
+    "ta",
+    "va",
+    "wo",
+    "xe",
+    "yu",
+    "ze",
+]
+_STREETS = [
+    "main st",
+    "oak ave",
+    "pine rd",
+    "maple dr",
+    "cedar ln",
+    "elm st",
+    "washington ave",
+    "park blvd",
+]
+_CITIES = [
+    "springfield",
+    "franklin",
+    "clinton",
+    "georgetown",
+    "salem",
+    "fairview",
+    "madison",
+    "bristol",
+]
 
 
 @dataclass(frozen=True)
@@ -80,6 +121,7 @@ class CorruptionConfig:
     so corruption for row i never depends on n_rows. Every smaller rung is an
     EXACT prefix of every larger one -- the precondition for attributing cross-rung
     F1 deltas to scale rather than data shape."""
+
     first_name: float = 0.0
     last_name: float = 0.0
     address: float = 0.0
@@ -112,10 +154,12 @@ CORRUPTION_LEVELS: dict[str, CorruptionConfig] = {
     #   (.18,.12,.18,.04,sev2,amb.10) -> 0.9374  [chosen]
     #   (.25,.18,.25,.06,sev3,amb.15) -> 0.8770 (p .852/r .904)
     #   (.35,.25,.35,.10,sev3,amb.25) -> 0.8259
-    "moderate": CorruptionConfig(first_name=0.18, last_name=0.12, address=0.18,
-                                 email=0.04, severity=2, ambiguous_frac=0.10),
-    "hard": CorruptionConfig(first_name=0.30, last_name=0.22, address=0.30,
-                             email=0.08, severity=3, ambiguous_frac=0.20),
+    "moderate": CorruptionConfig(
+        first_name=0.18, last_name=0.12, address=0.18, email=0.04, severity=2, ambiguous_frac=0.10
+    ),
+    "hard": CorruptionConfig(
+        first_name=0.30, last_name=0.22, address=0.30, email=0.08, severity=3, ambiguous_frac=0.20
+    ),
 }
 
 
@@ -131,28 +175,29 @@ def _corrupt_cell(s: str, type_sel: float, pos_sel: float) -> str:
     single token, anything on a <2-char string) falls back to delete or a no-op."""
     if len(s) < 2:
         return s
-    if type_sel < 1.0 / 3.0:                            # transpose adjacent chars
+    if type_sel < 1.0 / 3.0:  # transpose adjacent chars
         i = min(int(pos_sel * (len(s) - 1)), len(s) - 2)
-        return s[:i] + s[i + 1] + s[i] + s[i + 2:]
-    if type_sel < 2.0 / 3.0:                            # delete one char
+        return s[:i] + s[i + 1] + s[i] + s[i + 2 :]
+    if type_sel < 2.0 / 3.0:  # delete one char
         i = min(int(pos_sel * len(s)), len(s) - 1)
-        return s[:i] + s[i + 1:]
+        return s[:i] + s[i + 1 :]
     # drop one whitespace token; single-token strings fall back to a char delete
     # (never null).
     if " " in s:
         toks = s.split(" ")
         if len(toks) >= 2:
             j = min(int(pos_sel * len(toks)), len(toks) - 1)
-            return " ".join(toks[:j] + toks[j + 1:])
+            return " ".join(toks[:j] + toks[j + 1 :])
     i = min(int(pos_sel * len(s)), len(s) - 1)
-    return s[:i] + s[i + 1:]
+    return s[:i] + s[i + 1 :]
 
 
 _MAX_SEVERITY = 4  # upper bound on edits/cell; sizes the fixed per-row draw block
 
 
-def _apply_field_corruption(values: list[str], rate: float, field_rng,
-                            severity: int = 1) -> list[str]:
+def _apply_field_corruption(
+    values: list[str], rate: float, field_rng, severity: int = 1
+) -> list[str]:
     """Corrupt a column of strings in place; returns the SAME list (mutated), so
     callers must use the return value. `field_rng` is this field's own numpy
     Generator. Draws a fixed (n, 1 + 2*_MAX_SEVERITY) block per row — col 0 is the
@@ -189,9 +234,9 @@ def _bijective_int(cid: int, mult: int, off: int, modulus: int) -> int:
 # divisible by 3 or 5. Distinct per field so first/last/address pools are
 # uncorrelated. Verified coprimality: all are odd, end in 1/3/7/9, digit sums
 # not divisible by 3.
-_MULT_FIRST = 2654435761   # Knuth; odd, digitsum 43, ends in 1
-_MULT_LAST = 2246822519    # odd, digitsum 41, ends in 9
-_MULT_ADDR = 3266489917    # odd, digitsum 58, ends in 7
+_MULT_FIRST = 2654435761  # Knuth; odd, digitsum 43, ends in 1
+_MULT_LAST = 2246822519  # odd, digitsum 41, ends in 9
+_MULT_ADDR = 3266489917  # odd, digitsum 58, ends in 7
 
 
 def _hash_name(salt: str, seed: int, cid: int, width: int = _NAME_WIDTH) -> str:
@@ -216,14 +261,13 @@ def _bijective_int_vec(cids: np.ndarray, mult: int, off: int, modulus: int) -> n
     return (cids.astype(np.int64) * np.int64(mult) + np.int64(off)) % np.int64(modulus)
 
 
-def _hash_names_vec(salt: str, seed: int, cids: np.ndarray,
-                    width: int = _NAME_WIDTH) -> np.ndarray:
+def _hash_names_vec(salt: str, seed: int, cids: np.ndarray, width: int = _NAME_WIDTH) -> np.ndarray:
     """Vectorized ``_hash_name`` over an int64 array of cids -> '<U' name array.
     Bit-identical to the scalar version: same bijection, same base-24 digit order
     (digit 0 first), same syllable table."""
     base = len(_SYL)
     mult = _MULT_FIRST if salt == "F" else _MULT_LAST
-    modulus = base ** width
+    modulus = base**width
     off = (seed * 2654435761 + (0 if salt == "F" else 7)) % modulus
     m = _bijective_int_vec(cids, mult, off, modulus)
     syl = np.array(_SYL)
@@ -236,11 +280,9 @@ def _hash_names_vec(salt: str, seed: int, cids: np.ndarray,
     return out
 
 
-
-
-def generate_with_gt(n_rows: int, seed: int = 0, shape: str = "realistic",
-                     corruption: str = "light"
-                     ) -> tuple[pa.Table, np.ndarray]:
+def generate_with_gt(
+    n_rows: int, seed: int = 0, shape: str = "realistic", corruption: str = "light"
+) -> tuple[pa.Table, np.ndarray]:
     """Generate a synthetic person dedupe dataset + ground-truth cluster ids.
 
     shape="phase5"   — the in-process replica of the Phase 5 generator (literal
@@ -260,12 +302,16 @@ def generate_with_gt(n_rows: int, seed: int = 0, shape: str = "realistic",
                  field values change.
     """
     if corruption not in CORRUPTION_LEVELS:
-        raise ValueError(f"unknown corruption {corruption!r}; expected one of "
-                         f"{sorted(CORRUPTION_LEVELS)}")
+        raise ValueError(
+            f"unknown corruption {corruption!r}; expected one of {sorted(CORRUPTION_LEVELS)}"
+        )
     if shape == "phase5":
         if corruption != "light":
-            print(f"[qis] WARNING: corruption={corruption!r} ignored for shape "
-                  f"'phase5' (corruption knob applies to 'realistic' only)", flush=True)
+            print(
+                f"[qis] WARNING: corruption={corruption!r} ignored for shape "
+                f"'phase5' (corruption knob applies to 'realistic' only)",
+                flush=True,
+            )
         return _generate_phase5(n_rows, seed)
     if shape == "realistic":
         return _generate_realistic(n_rows, seed, corruption=corruption)
@@ -289,8 +335,7 @@ def _large_str(t: pa.Table) -> pa.Table:
     test_realistic_gen_schema_is_large_string.
     """
     fields = [
-        pa.field(f.name, pa.large_string()) if pa.types.is_string(f.type) else f
-        for f in t.schema
+        pa.field(f.name, pa.large_string()) if pa.types.is_string(f.type) else f for f in t.schema
     ]
     return t.cast(pa.schema(fields))
 
@@ -309,26 +354,27 @@ def _generate_phase5(n_rows: int, seed: int = 0) -> tuple[pa.Table, np.ndarray]:
     first_canon = np.char.add("name_", cid_str)
     last_name = np.char.add("sur_", cid_str)
     # `.str.replace_all("a", "@", literal=True)` on the typo rows only.
-    first_name = np.where(
-        typo, np.char.replace(first_canon, "a", "@"), first_canon
-    )
-    email = np.char.add(
-        np.char.add(np.char.add(first_name, "."), last_name), "@example.com"
-    )
+    first_name = np.where(typo, np.char.replace(first_canon, "a", "@"), first_canon)
+    email = np.char.add(np.char.add(np.char.add(first_name, "."), last_name), "@example.com")
     # `(__cid__ % 100000).cast(Utf8).str.zfill(5)`
     zip_col = np.char.zfill((cids % 100000).astype("U"), 5)
-    df = _large_str(pa.table({
-        "id": pa.array(np.arange(n_rows, dtype=np.int64).astype("U")),
-        "first_name": pa.array(first_name),
-        "last_name": pa.array(last_name),
-        "email": pa.array(email),
-        "zip": pa.array(zip_col),
-    }))
+    df = _large_str(
+        pa.table(
+            {
+                "id": pa.array(np.arange(n_rows, dtype=np.int64).astype("U")),
+                "first_name": pa.array(first_name),
+                "last_name": pa.array(last_name),
+                "email": pa.array(email),
+                "zip": pa.array(zip_col),
+            }
+        )
+    )
     return df, cids
 
 
-def _generate_realistic(n_rows: int, seed: int = 0, corruption: str = "light"
-                        ) -> tuple[pa.Table, np.ndarray]:
+def _generate_realistic(
+    n_rows: int, seed: int = 0, corruption: str = "light"
+) -> tuple[pa.Table, np.ndarray]:
     n_rows = (n_rows // ROWS_PER_CLUSTER) * ROWS_PER_CLUSTER
     n_clusters = n_rows // ROWS_PER_CLUSTER
 
@@ -373,10 +419,11 @@ def _generate_realistic(n_rows: int, seed: int = 0, corruption: str = "light"
     # past ~80K clusters. street name stays random (it doesn't need to be unique;
     # the number distinguishes clusters). Both are pure functions of (seed, cid),
     # so still prefix-stable.
-    _addr_mod = 10 ** _ADDR_DIGITS
+    _addr_mod = 10**_ADDR_DIGITS
     _addr_off = (seed * _MULT_ADDR + 1) % _addr_mod
-    street_num = [_bijective_int(c, _MULT_ADDR, _addr_off, _addr_mod) + 1
-                  for c in range(n_clusters)]
+    street_num = [
+        _bijective_int(c, _MULT_ADDR, _addr_off, _addr_mod) + 1 for c in range(n_clusters)
+    ]
     street_idx = _field_rng(1).integers(0, len(_STREETS), n_clusters)
     address_canon = [f"{street_num[c]} {_STREETS[street_idx[c]]}" for c in range(n_clusters)]
     city_canon = [_CITIES[i] for i in _field_rng(2).integers(0, len(_CITIES), n_clusters)]
@@ -405,33 +452,46 @@ def _generate_realistic(n_rows: int, seed: int = 0, corruption: str = "light"
         ss = np.random.SeedSequence([seed, 0xC0FFEE, _CORRUPT_LEVEL_INT[corruption]])
         streams = dict(zip(_CORRUPT_FIELDS, ss.spawn(len(_CORRUPT_FIELDS))))
         first_with_typo = _apply_field_corruption(
-            first_with_typo, corr.first_name, np.random.default_rng(streams["first_name"]),
-            severity=corr.severity)
+            first_with_typo,
+            corr.first_name,
+            np.random.default_rng(streams["first_name"]),
+            severity=corr.severity,
+        )
         last_rows = _apply_field_corruption(
-            last_rows, corr.last_name, np.random.default_rng(streams["last_name"]),
-            severity=corr.severity)
+            last_rows,
+            corr.last_name,
+            np.random.default_rng(streams["last_name"]),
+            severity=corr.severity,
+        )
         addr_rows = _apply_field_corruption(
-            addr_rows, corr.address, np.random.default_rng(streams["address"]),
-            severity=corr.severity)
+            addr_rows,
+            corr.address,
+            np.random.default_rng(streams["address"]),
+            severity=corr.severity,
+        )
         # Email inherits the corrupted name (realistic), THEN gets its own low-rate
         # pass — kept low so it stays a strong independent recall path.
         email_rows = [f"{f}.{l}@example.com" for f, l in zip(first_with_typo, last_rows)]
         email_rows = _apply_field_corruption(
-            email_rows, corr.email, np.random.default_rng(streams["email"]),
-            severity=corr.severity)
+            email_rows, corr.email, np.random.default_rng(streams["email"]), severity=corr.severity
+        )
     else:
         email_rows = [f"{f}.{l}@example.com" for f, l in zip(first_with_typo, last_rows)]
 
-    df = _large_str(pa.table({
-        "id": [f"r{i}" for i in range(n_rows)],
-        "first_name": first_with_typo,
-        "last_name": last_rows,
-        "address": addr_rows,
-        "city": city_rows,
-        "zip": zip_rows,
-        "birth_year": year_rows,
-        "email": email_rows,
-    }))
+    df = _large_str(
+        pa.table(
+            {
+                "id": [f"r{i}" for i in range(n_rows)],
+                "first_name": first_with_typo,
+                "last_name": last_rows,
+                "address": addr_rows,
+                "city": city_rows,
+                "zip": zip_rows,
+                "birth_year": year_rows,
+                "email": email_rows,
+            }
+        )
+    )
     return df, cids
 
 
@@ -445,9 +505,7 @@ def _pairs_from_clusters(cluster_members: dict[int, list[int]]) -> set[tuple[int
     return out
 
 
-def score_quality(
-    predicted_members: dict[int, list[int]], gt_cids: np.ndarray
-) -> dict[str, dict]:
+def score_quality(predicted_members: dict[int, list[int]], gt_cids: np.ndarray) -> dict[str, dict]:
     """O(N) streaming Pairwise + B-cubed + Cluster F1 vs the gt_cids array.
 
     Never materializes the GT pair set (which is ~16 GB at 100 M rows / 20 M
@@ -531,10 +589,23 @@ def score_quality(
     cr = exact_cluster_matches / gt_multi_total if gt_multi_total else 0.0
     cf1 = (2 * cp * cr / (cp + cr)) if (cp + cr) else 0.0
     return {
-        "pairwise": {"f1": pf1, "p": pp, "r": pr, "tp": int(pred_tp), "fp": int(fp_pairs), "fn": int(fn_pairs)},
-        "b_cubed":  {"f1": bf1, "p": bp, "r": br},
-        "cluster":  {"f1": cf1, "p": cp, "r": cr, "exact": exact_cluster_matches,
-                     "gt_total": gt_multi_total, "pred_total": pred_multi_total},
+        "pairwise": {
+            "f1": pf1,
+            "p": pp,
+            "r": pr,
+            "tp": int(pred_tp),
+            "fp": int(fp_pairs),
+            "fn": int(fn_pairs),
+        },
+        "b_cubed": {"f1": bf1, "p": bp, "r": br},
+        "cluster": {
+            "f1": cf1,
+            "p": cp,
+            "r": cr,
+            "exact": exact_cluster_matches,
+            "gt_total": gt_multi_total,
+            "pred_total": pred_multi_total,
+        },
     }
 
 
@@ -595,8 +666,7 @@ def _clusters_signature(predicted_members: dict[int, list[int]]) -> str:
     """sha256 over the sorted set of sorted member tuples — label-independent
     cluster-membership identity (cluster_id values can differ; the partition
     can't)."""
-    canon = sorted(tuple(sorted(int(m) for m in members))
-                   for members in predicted_members.values())
+    canon = sorted(tuple(sorted(int(m) for m in members)) for members in predicted_members.values())
     return hashlib.sha256(repr(canon).encode("utf-8")).hexdigest()
 
 
@@ -613,9 +683,7 @@ _FROZEN_CONFIG_PATH = Path(__file__).resolve().parent / "qis_realistic_frozen_co
 # Embedded copy of qis_realistic_frozen_config.json so the config travels with
 # the script under `ray submit` (which ships only this .py file). The committed
 # JSON stays the source of truth; test_qis_gen_parity asserts they match.
-_FROZEN_CONFIG_JSON = (
-    "{\"input\":null,\"output\":{\"path\":null,\"format\":null,\"directory\":null,\"run_name\":null,\"lineage_provenance\":false},\"match_settings\":null,\"matchkeys\":[{\"name\":\"exact_email\",\"type\":\"exact\",\"comparison\":null,\"fields\":[{\"field\":\"email\",\"column\":null,\"transforms\":[\"lowercase\",\"strip\"],\"scorer\":null,\"weight\":null,\"model\":null,\"columns\":null,\"column_weights\":null,\"levels\":2,\"partial_threshold\":0.8,\"tf_adjustment\":false,\"type\":null,\"em_iterations\":null}],\"threshold\":0.5,\"auto_threshold\":false,\"rerank\":false,\"rerank_model\":\"cross-encoder/ms-marco-MiniLM-L-6-v2\",\"rerank_band\":0.1,\"negative_evidence\":[],\"em_iterations\":20,\"convergence_threshold\":0.001,\"link_threshold\":null,\"review_threshold\":null,\"model_path\":null},{\"name\":\"exact_identity\",\"type\":\"exact\",\"comparison\":null,\"fields\":[{\"field\":\"first_name\",\"column\":null,\"transforms\":[\"lowercase\",\"strip\"],\"scorer\":null,\"weight\":null,\"model\":null,\"columns\":null,\"column_weights\":null,\"levels\":2,\"partial_threshold\":0.8,\"tf_adjustment\":false,\"type\":null,\"em_iterations\":null},{\"field\":\"last_name\",\"column\":null,\"transforms\":[\"lowercase\",\"strip\"],\"scorer\":null,\"weight\":null,\"model\":null,\"columns\":null,\"column_weights\":null,\"levels\":2,\"partial_threshold\":0.8,\"tf_adjustment\":false,\"type\":null,\"em_iterations\":null},{\"field\":\"birth_year\",\"column\":null,\"transforms\":[\"lowercase\",\"strip\"],\"scorer\":null,\"weight\":null,\"model\":null,\"columns\":null,\"column_weights\":null,\"levels\":2,\"partial_threshold\":0.8,\"tf_adjustment\":false,\"type\":null,\"em_iterations\":null}],\"threshold\":0.5,\"auto_threshold\":false,\"rerank\":false,\"rerank_model\":\"cross-encoder/ms-marco-MiniLM-L-6-v2\",\"rerank_band\":0.1,\"negative_evidence\":[],\"em_iterations\":20,\"convergence_threshold\":0.001,\"link_threshold\":null,\"review_threshold\":null,\"model_path\":null},{\"name\":\"fuzzy_match\",\"type\":\"weighted\",\"comparison\":null,\"fields\":[{\"field\":\"first_name\",\"column\":null,\"transforms\":[\"lowercase\",\"strip\"],\"scorer\":\"jaro_winkler\",\"weight\":1.0,\"model\":null,\"columns\":null,\"column_weights\":null,\"levels\":2,\"partial_threshold\":0.8,\"tf_adjustment\":false,\"type\":null,\"em_iterations\":null},{\"field\":\"last_name\",\"column\":null,\"transforms\":[\"lowercase\",\"strip\"],\"scorer\":\"jaro_winkler\",\"weight\":1.0,\"model\":null,\"columns\":null,\"column_weights\":null,\"levels\":2,\"partial_threshold\":0.8,\"tf_adjustment\":false,\"type\":null,\"em_iterations\":null},{\"field\":\"address\",\"column\":null,\"transforms\":[\"address_normalize\",\"lowercase\",\"strip\"],\"scorer\":\"jaro_winkler\",\"weight\":0.8,\"model\":null,\"columns\":null,\"column_weights\":null,\"levels\":2,\"partial_threshold\":0.8,\"tf_adjustment\":false,\"type\":null,\"em_iterations\":null}],\"threshold\":0.8,\"auto_threshold\":false,\"rerank\":false,\"rerank_model\":\"cross-encoder/ms-marco-MiniLM-L-6-v2\",\"rerank_band\":0.1,\"negative_evidence\":[{\"field\":\"email\",\"transforms\":[],\"scorer\":\"token_sort\",\"threshold\":0.4,\"penalty\":0.3}],\"em_iterations\":20,\"convergence_threshold\":0.001,\"link_threshold\":null,\"review_threshold\":null,\"model_path\":null}],\"blocking\":{\"keys\":[{\"fields\":[\"zip\",\"birth_year\"],\"transforms\":[\"lowercase\",\"strip\"]}],\"max_block_size\":5000,\"skip_oversized\":true,\"strategy\":\"learned\",\"learned_sample_size\":5000,\"learned_min_recall\":0.95,\"learned_min_reduction\":0.9,\"learned_predicate_depth\":2,\"learned_cache_path\":null,\"auto_suggest\":false,\"auto_select\":false,\"sub_block_keys\":null,\"window_size\":20,\"sort_key\":null,\"passes\":[],\"union_mode\":true,\"max_total_comparisons\":null,\"ann_column\":null,\"ann_model\":\"all-MiniLM-L6-v2\",\"ann_top_k\":20,\"canopy\":null},\"golden_rules\":{\"default_strategy\":\"most_complete\",\"default\":null,\"field_rules\":{},\"max_cluster_size\":100,\"auto_split\":true,\"quality_weighting\":true,\"weak_cluster_threshold\":0.3,\"split_edge_budget\":null,\"adaptive\":false,\"use_llm_for_ambiguous\":false,\"cluster_overrides\":null},\"standardization\":{\"rules\":{\"first_name\":[\"name_proper\"],\"last_name\":[\"name_proper\"],\"address\":[\"address\"],\"zip\":[\"zip5\"],\"email\":[\"email\"]}},\"validation\":null,\"quality\":null,\"transform\":null,\"llm_boost\":false,\"llm_scorer\":null,\"llm_auto\":false,\"domain\":null,\"backend\":null,\"mode\":\"standard\",\"planning_effort\":\"normal\",\"memory\":null,\"identity\":null,\"exclude_columns\":[],\"prepared_record_store\":false,\"partitioned_block_scoring\":false,\"n_buckets\":null}"
-)
+_FROZEN_CONFIG_JSON = '{"input":null,"output":{"path":null,"format":null,"directory":null,"run_name":null,"lineage_provenance":false},"match_settings":null,"matchkeys":[{"name":"exact_email","type":"exact","comparison":null,"fields":[{"field":"email","column":null,"transforms":["lowercase","strip"],"scorer":null,"weight":null,"model":null,"columns":null,"column_weights":null,"levels":2,"partial_threshold":0.8,"tf_adjustment":false,"type":null,"em_iterations":null}],"threshold":0.5,"auto_threshold":false,"rerank":false,"rerank_model":"cross-encoder/ms-marco-MiniLM-L-6-v2","rerank_band":0.1,"negative_evidence":[],"em_iterations":20,"convergence_threshold":0.001,"link_threshold":null,"review_threshold":null,"model_path":null},{"name":"exact_identity","type":"exact","comparison":null,"fields":[{"field":"first_name","column":null,"transforms":["lowercase","strip"],"scorer":null,"weight":null,"model":null,"columns":null,"column_weights":null,"levels":2,"partial_threshold":0.8,"tf_adjustment":false,"type":null,"em_iterations":null},{"field":"last_name","column":null,"transforms":["lowercase","strip"],"scorer":null,"weight":null,"model":null,"columns":null,"column_weights":null,"levels":2,"partial_threshold":0.8,"tf_adjustment":false,"type":null,"em_iterations":null},{"field":"birth_year","column":null,"transforms":["lowercase","strip"],"scorer":null,"weight":null,"model":null,"columns":null,"column_weights":null,"levels":2,"partial_threshold":0.8,"tf_adjustment":false,"type":null,"em_iterations":null}],"threshold":0.5,"auto_threshold":false,"rerank":false,"rerank_model":"cross-encoder/ms-marco-MiniLM-L-6-v2","rerank_band":0.1,"negative_evidence":[],"em_iterations":20,"convergence_threshold":0.001,"link_threshold":null,"review_threshold":null,"model_path":null},{"name":"fuzzy_match","type":"weighted","comparison":null,"fields":[{"field":"first_name","column":null,"transforms":["lowercase","strip"],"scorer":"jaro_winkler","weight":1.0,"model":null,"columns":null,"column_weights":null,"levels":2,"partial_threshold":0.8,"tf_adjustment":false,"type":null,"em_iterations":null},{"field":"last_name","column":null,"transforms":["lowercase","strip"],"scorer":"jaro_winkler","weight":1.0,"model":null,"columns":null,"column_weights":null,"levels":2,"partial_threshold":0.8,"tf_adjustment":false,"type":null,"em_iterations":null},{"field":"address","column":null,"transforms":["address_normalize","lowercase","strip"],"scorer":"jaro_winkler","weight":0.8,"model":null,"columns":null,"column_weights":null,"levels":2,"partial_threshold":0.8,"tf_adjustment":false,"type":null,"em_iterations":null}],"threshold":0.8,"auto_threshold":false,"rerank":false,"rerank_model":"cross-encoder/ms-marco-MiniLM-L-6-v2","rerank_band":0.1,"negative_evidence":[{"field":"email","transforms":[],"scorer":"token_sort","threshold":0.4,"penalty":0.3}],"em_iterations":20,"convergence_threshold":0.001,"link_threshold":null,"review_threshold":null,"model_path":null}],"blocking":{"keys":[{"fields":["zip","birth_year"],"transforms":["lowercase","strip"]}],"max_block_size":5000,"skip_oversized":true,"strategy":"learned","learned_sample_size":5000,"learned_min_recall":0.95,"learned_min_reduction":0.9,"learned_predicate_depth":2,"learned_cache_path":null,"auto_suggest":false,"auto_select":false,"sub_block_keys":null,"window_size":20,"sort_key":null,"passes":[],"union_mode":true,"max_total_comparisons":null,"ann_column":null,"ann_model":"all-MiniLM-L6-v2","ann_top_k":20,"canopy":null},"golden_rules":{"default_strategy":"most_complete","default":null,"field_rules":{},"max_cluster_size":100,"auto_split":true,"quality_weighting":true,"weak_cluster_threshold":0.3,"split_edge_budget":null,"adaptive":false,"use_llm_for_ambiguous":false,"cluster_overrides":null},"standardization":{"rules":{"first_name":["name_proper"],"last_name":["name_proper"],"address":["address"],"zip":["zip5"],"email":["email"]}},"validation":null,"quality":null,"transform":null,"llm_boost":false,"llm_scorer":null,"llm_auto":false,"domain":null,"backend":null,"mode":"standard","planning_effort":"normal","memory":null,"identity":null,"exclude_columns":[],"prepared_record_store":false,"partitioned_block_scoring":false,"n_buckets":null}'
 
 
 def load_frozen_config():
@@ -624,8 +692,12 @@ def load_frozen_config():
     copy when the file is absent (e.g. on a `ray submit` head, which ships only
     the .py)."""
     from goldenmatch.config.schemas import GoldenMatchConfig
-    text = (_FROZEN_CONFIG_PATH.read_text(encoding="utf-8")
-            if _FROZEN_CONFIG_PATH.exists() else _FROZEN_CONFIG_JSON)
+
+    text = (
+        _FROZEN_CONFIG_PATH.read_text(encoding="utf-8")
+        if _FROZEN_CONFIG_PATH.exists()
+        else _FROZEN_CONFIG_JSON
+    )
     return GoldenMatchConfig.model_validate_json(text)
 
 
@@ -636,8 +708,12 @@ def load_frozen_config():
 _FROZEN_TARGET_N_ROWS = 200_000_000
 
 
-def build_frozen_config(seed: int = 0, corruption: str = "moderate", n_rows: int = 1000,
-                        n_rows_full: int = _FROZEN_TARGET_N_ROWS):
+def build_frozen_config(
+    seed: int = 0,
+    corruption: str = "moderate",
+    n_rows: int = 1000,
+    n_rows_full: int = _FROZEN_TARGET_N_ROWS,
+):
     """Rebuild the frozen config from a fresh auto-config run at the oracle and
     write it to ``_FROZEN_CONFIG_PATH``. Run this ONLY when the fixture or the
     moderate corruption level changes (the committed config is derived from
@@ -646,10 +722,15 @@ def build_frozen_config(seed: int = 0, corruption: str = "moderate", n_rows: int
     run_rung's rerank/NE strip so the saved config is exactly what the ladder
     applies."""
     import goldenmatch
+
     df, _gt = generate_with_gt(n_rows, seed=seed, shape="realistic", corruption=corruption)
     cfg = goldenmatch.auto_configure_df(
-        df, confidence_required=False, allow_red_config=True, _skip_finalize=True,
-        n_rows_full=n_rows_full)
+        df,
+        confidence_required=False,
+        allow_red_config=True,
+        _skip_finalize=True,
+        n_rows_full=n_rows_full,
+    )
     # Refdata name scorers (#857) -> native jaro_winkler. Since main merged #857,
     # auto-config defaults the name fields to `given_name_aliased_jw` /
     # `name_freq_weighted_jw`. Those are Python-only (goldenmatch/refdata/scorer.py,
@@ -661,7 +742,7 @@ def build_frozen_config(seed: int = 0, corruption: str = "moderate", n_rows: int
     # not quality. Pin jaro_winkler so the ladder runs on the native Rust path
     # (the engine at its best, which is what the scale audit should measure).
     _NON_NATIVE_NAME_SCORERS = {"given_name_aliased_jw", "name_freq_weighted_jw"}
-    for mk in (cfg.matchkeys or []):  # type: ignore[attr-defined]
+    for mk in cfg.matchkeys or []:  # type: ignore[attr-defined]
         if getattr(mk, "type", None) == "weighted" and getattr(mk, "rerank", False):
             mk.rerank = False  # type: ignore[attr-defined]
         if getattr(mk, "type", None) == "exact" and getattr(mk, "negative_evidence", None):
@@ -675,10 +756,16 @@ def build_frozen_config(seed: int = 0, corruption: str = "moderate", n_rows: int
     return cfg
 
 
-def run_rung(n_rows: int, seed: int = 0, shape: str = "realistic",
-             backend: str | None = None, corruption: str = "light",
-             frozen: bool = False) -> dict:
+def run_rung(
+    n_rows: int,
+    seed: int = 0,
+    shape: str = "realistic",
+    backend: str | None = None,
+    corruption: str = "light",
+    frozen: bool = False,
+) -> dict:
     import goldenmatch
+
     os.environ.setdefault("GOLDENMATCH_AUTOCONFIG_MEMORY", "0")
     if sys.platform == "win32":
         tracemalloc.start()
@@ -701,6 +788,7 @@ def run_rung(n_rows: int, seed: int = 0, shape: str = "realistic",
     # contribution to the peak — the input we need to pick the right RSS
     # optimization target for #510. See PR #548.
     from goldenmatch.core.bench import bench_capture, stage
+
     bench_dict: dict = {}
     t1 = time.time()
     with bench_capture() as bench_rec:
@@ -767,7 +855,7 @@ def run_rung(n_rows: int, seed: int = 0, shape: str = "realistic",
                 # AND matches CLAUDE.md's bench pattern. F1 has been locked
                 # at 0.9886 across v6-v11 (all slow path); rerank wasn't
                 # firing anyway, so stripping is a pure perf unlock.
-                for mk in (cfg.matchkeys or []):  # type: ignore[attr-defined]
+                for mk in cfg.matchkeys or []:  # type: ignore[attr-defined]
                     if getattr(mk, "type", None) == "weighted" and getattr(mk, "rerank", False):
                         mk.rerank = False  # type: ignore[attr-defined]
                         print(
@@ -787,7 +875,9 @@ def run_rung(n_rows: int, seed: int = 0, shape: str = "realistic",
                     # (PR #557) declines because mk.negative_evidence is truthy.
                     # Stripping here unblocks the numpy fast path without
                     # changing accuracy (broken NE was a no-op anyway).
-                    if getattr(mk, "type", None) == "exact" and getattr(mk, "negative_evidence", None):
+                    if getattr(mk, "type", None) == "exact" and getattr(
+                        mk, "negative_evidence", None
+                    ):
                         n_ne = len(mk.negative_evidence)
                         mk.negative_evidence = []  # type: ignore[attr-defined]
                         print(
@@ -831,6 +921,7 @@ def run_rung(n_rows: int, seed: int = 0, shape: str = "realistic",
         committed_cfg = {"mode": "frozen", "source": _FROZEN_CONFIG_PATH.name}
     try:
         from goldenmatch.core.autoconfig import _LAST_CONTROLLER_RUN
+
         state = None if frozen else _LAST_CONTROLLER_RUN.get()
         if state is not None:
             profile, history = state
@@ -870,9 +961,7 @@ def run_rung(n_rows: int, seed: int = 0, shape: str = "realistic",
                     entry_dict["decision"] = {
                         "rule_name": ent.decision.rule_name,
                         "rationale": ent.decision.rationale[:300],
-                        "config_diff_keys": sorted(
-                            list((ent.decision.config_diff or {}).keys())
-                        ),
+                        "config_diff_keys": sorted(list((ent.decision.config_diff or {}).keys())),
                         "expand_sample": ent.decision.expand_sample,
                     }
                 if ent.error is not None:
@@ -904,6 +993,7 @@ def run_rung(n_rows: int, seed: int = 0, shape: str = "realistic",
             native_available,
             native_dispatch_report,
         )
+
         # #884: report which stages ACTUALLY ran native on this run, not just
         # that the wheel is importable. `available: true` does not mean your
         # hot loop dispatched to the kernel (off-allowlist under `auto`, or the
@@ -928,7 +1018,11 @@ def run_rung(n_rows: int, seed: int = 0, shape: str = "realistic",
         "corruption": corruption,
         "config_mode": "frozen" if frozen else "autoconfig",
         "clusters_gt": int(len(set(gt.tolist()))),
-        "wall_s": {"generate": round(t_gen, 2), "dedupe": round(t_dedupe, 2), "total": round(t_gen + t_dedupe, 2)},
+        "wall_s": {
+            "generate": round(t_gen, 2),
+            "dedupe": round(t_dedupe, 2),
+            "total": round(t_gen + t_dedupe, 2),
+        },
         "rss_mb_peak": _peak_rss_mb(),
         **metrics,
         "predicted_clusters": len(predicted) + (len(df) - sum(len(v) for v in predicted.values())),
@@ -943,7 +1037,8 @@ def run_rung(n_rows: int, seed: int = 0, shape: str = "realistic",
 
 
 def _run_phase5_and_collect(
-    df: pa.Table, n_partitions: int = 64,
+    df: pa.Table,
+    n_partitions: int = 64,
     pairs_cache: str | None = None,
 ) -> tuple[dict[int, list[int]], float]:
     """Run the REAL Phase-5 distributed engine; return (predicted_members,
@@ -964,7 +1059,8 @@ def _run_phase5_and_collect(
     # oracle ``cids[member]`` aligns (row i's identity is gt cids[i]).
     if "__row_id__" not in df.column_names:
         df = df.add_column(
-            0, "__row_id__",
+            0,
+            "__row_id__",
             pa.array(np.arange(df.num_rows, dtype=np.uint32)),
         )
 
@@ -1024,18 +1120,21 @@ def _run_phase5_and_collect(
     pairs_in = pairs_out = None
     if pairs_cache:
         import subprocess
-        exists = subprocess.run(
-            ["gcloud", "storage", "ls", pairs_cache],
-            capture_output=True, text=True,
-        ).returncode == 0
+
+        exists = (
+            subprocess.run(
+                ["gcloud", "storage", "ls", pairs_cache],
+                capture_output=True,
+                text=True,
+            ).returncode
+            == 0
+        )
         if exists:
             pairs_in = pairs_cache
-            print(f"pairs cache HIT  {pairs_cache} -- skipping the scoring stage",
-                  flush=True)
+            print(f"pairs cache HIT  {pairs_cache} -- skipping the scoring stage", flush=True)
         else:
             pairs_out = pairs_cache
-            print(f"pairs cache MISS {pairs_cache} -- scoring, then writing it",
-                  flush=True)
+            print(f"pairs cache MISS {pairs_cache} -- scoring, then writing it", flush=True)
 
     cfg = load_frozen_config()
 
@@ -1065,10 +1164,9 @@ def _run_phase5_and_collect(
     # does not ship (pandas is not a goldenmatch dependency at all; polars is an
     # optional extra). `to_arrow_refs` + `concat_tables` keeps it in the format
     # Ray already holds, and pyarrow's own group_by does the aggregation.
-    assign_tbl = pa.concat_tables([
-        ray.get(ref) for ref in
-        ray.data.read_parquet(assignments_path).to_arrow_refs()
-    ]).select(["member_id", "cluster_id"])
+    assign_tbl = pa.concat_tables(
+        [ray.get(ref) for ref in ray.data.read_parquet(assignments_path).to_arrow_refs()]
+    ).select(["member_id", "cluster_id"])
     grouped = assign_tbl.group_by("cluster_id").aggregate([("member_id", "list")])
     predicted: dict[int, list[int]] = {}
     for cid, members in zip(
@@ -1088,11 +1186,19 @@ def _score_knob_provenance() -> dict:
     """
     try:
         from goldenmatch.distributed.scoring import effective_score_knobs
+
         return effective_score_knobs()
     except Exception:
-        return {k: os.environ.get(f"GOLDENMATCH_DISTRIBUTED_{k.upper()}")
-                for k in ("score_num_cpus", "score_project", "score_concurrency",
-                          "op_reservation", "shuffle_parts")}
+        return {
+            k: os.environ.get(f"GOLDENMATCH_DISTRIBUTED_{k.upper()}")
+            for k in (
+                "score_num_cpus",
+                "score_project",
+                "score_concurrency",
+                "op_reservation",
+                "shuffle_parts",
+            )
+        }
 
 
 def _apply_score_knob_flags(args) -> None:
@@ -1116,14 +1222,15 @@ def _apply_score_knob_flags(args) -> None:
     if args.clustering_threshold is not None:
         # Set in main() so it wins over the `setdefault` in
         # _run_phase5_and_collect -- setdefault only fills an UNSET var.
-        os.environ["GOLDENMATCH_DISTRIBUTED_CLUSTERING_THRESHOLD"] = str(
-            args.clustering_threshold
-        )
+        os.environ["GOLDENMATCH_DISTRIBUTED_CLUSTERING_THRESHOLD"] = str(args.clustering_threshold)
 
 
 def run_distributed_rung(
-    n_rows: int, seed: int = 0, shape: str = "realistic",
-    corruption: str = "moderate", n_partitions: int = 64,
+    n_rows: int,
+    seed: int = 0,
+    shape: str = "realistic",
+    corruption: str = "moderate",
+    n_partitions: int = 64,
     pairs_cache: str | None = None,
 ) -> dict:
     """A QIS rung run through the REAL Phase-5 distributed engine, oracle-scored.
@@ -1139,7 +1246,9 @@ def run_distributed_rung(
     t_gen = time.time() - t0
 
     predicted, t_dedupe = _run_phase5_and_collect(
-        df, n_partitions=n_partitions, pairs_cache=pairs_cache,
+        df,
+        n_partitions=n_partitions,
+        pairs_cache=pairs_cache,
     )
     metrics = score_quality(predicted, cids)
     multi = sum(1 for v in predicted.values() if len(v) > 1)
@@ -1152,8 +1261,11 @@ def run_distributed_rung(
         "backend": "ray-phase5",
         "n_partitions": n_partitions,
         "clusters_gt": int(np.unique(cids).size),
-        "wall_s": {"generate": round(t_gen, 2), "dedupe": round(t_dedupe, 2),
-                   "total": round(t_gen + t_dedupe, 2)},
+        "wall_s": {
+            "generate": round(t_gen, 2),
+            "dedupe": round(t_dedupe, 2),
+            "total": round(t_gen + t_dedupe, 2),
+        },
         "rss_mb_peak": _peak_rss_mb(),
         **metrics,
         "multi_member_clusters": multi,
@@ -1173,87 +1285,142 @@ def _build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--rows", type=int, default=1000)
     ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--shape", choices=("realistic", "phase5"), default="realistic",
-                    help="realistic = varied syllable vocab (default, the fair fixture); "
-                         "phase5 = the in-process Phase-5 replica (throughput-shaped, "
-                         "pathological for ER quality)")
-    ap.add_argument("--backend", default=None,
-                    choices=(None, "polars", "bucket", "chunked", "duckdb", "ray"),
-                    help="override the v3 planner's backend pick. Recommended ladder: "
-                         "polars <500K, bucket 500K-25M (>=32GB RAM), duckdb 25M-100M "
-                         "(out-of-core, no OOM on smaller boxes), ray 50M+ "
-                         "(distributed; needs the ray extra installed).")
-    ap.add_argument("--corruption", choices=("light", "moderate", "hard"),
-                    default="light",
-                    help="realistic-shape corruption level. light = today's baseline "
-                         "(10%% a->@ typo only); moderate ~ F1 0.90-0.95 (drift-sensitive, "
-                         "the published ladder default); hard = stress. Ignored for --shape phase5.")
-    ap.add_argument("--frozen", action="store_true",
-                    help="apply the committed frozen config (the #510 published-ladder "
-                         "default methodology) instead of running per-rung auto-config. "
-                         "Isolates engine scale-invariance and runs fast at every N.")
-    ap.add_argument("--rebuild-frozen-config", action="store_true",
-                    help="rebuild + save the frozen config from a fresh 1K auto-config "
-                         "run (do this only when the fixture/moderate level changes), "
-                         "then exit.")
-    ap.add_argument("--distributed", action="store_true",
-                    help="run the rung through the REAL Phase-5 distributed engine "
-                         "(GOLDENMATCH_DISTRIBUTED_PIPELINE=2: block-shuffle + "
-                         "randomized-contraction WCC) on a Ray cluster, then oracle-score "
-                         "the cluster assignments. Always uses the frozen config. Needs the "
-                         "[ray] extra + a multi-node cluster + a shared gs:// "
-                         "GOLDENMATCH_DISTRIBUTED_WCC_SCRATCH. This is the distributed "
-                         "counterpart to --backend ray, which is only the in-memory cheat-line.")
-    ap.add_argument("--partitions", type=int, default=64,
-                    help="Ray Dataset partition count for --distributed (default 64).")
-    ap.add_argument("--wcc-scratch", type=str, default=None,
-                    help="shared gs:// scratch dir for the distributed WCC + assignments "
-                         "(--distributed only). Sets GOLDENMATCH_DISTRIBUTED_WCC_SCRATCH so "
-                         "the head process has it (env vars don't propagate through ray submit). "
-                         "MUST be gs:// on multi-node.")
+    ap.add_argument(
+        "--shape",
+        choices=("realistic", "phase5"),
+        default="realistic",
+        help="realistic = varied syllable vocab (default, the fair fixture); "
+        "phase5 = the in-process Phase-5 replica (throughput-shaped, "
+        "pathological for ER quality)",
+    )
+    ap.add_argument(
+        "--backend",
+        default=None,
+        choices=(None, "polars", "bucket", "chunked", "duckdb", "ray"),
+        help="override the v3 planner's backend pick. Recommended ladder: "
+        "polars <500K, bucket 500K-25M (>=32GB RAM), duckdb 25M-100M "
+        "(out-of-core, no OOM on smaller boxes), ray 50M+ "
+        "(distributed; needs the ray extra installed).",
+    )
+    ap.add_argument(
+        "--corruption",
+        choices=("light", "moderate", "hard"),
+        default="light",
+        help="realistic-shape corruption level. light = today's baseline "
+        "(10%% a->@ typo only); moderate ~ F1 0.90-0.95 (drift-sensitive, "
+        "the published ladder default); hard = stress. Ignored for --shape phase5.",
+    )
+    ap.add_argument(
+        "--frozen",
+        action="store_true",
+        help="apply the committed frozen config (the #510 published-ladder "
+        "default methodology) instead of running per-rung auto-config. "
+        "Isolates engine scale-invariance and runs fast at every N.",
+    )
+    ap.add_argument(
+        "--rebuild-frozen-config",
+        action="store_true",
+        help="rebuild + save the frozen config from a fresh 1K auto-config "
+        "run (do this only when the fixture/moderate level changes), "
+        "then exit.",
+    )
+    ap.add_argument(
+        "--distributed",
+        action="store_true",
+        help="run the rung through the REAL Phase-5 distributed engine "
+        "(GOLDENMATCH_DISTRIBUTED_PIPELINE=2: block-shuffle + "
+        "randomized-contraction WCC) on a Ray cluster, then oracle-score "
+        "the cluster assignments. Always uses the frozen config. Needs the "
+        "[ray] extra + a multi-node cluster + a shared gs:// "
+        "GOLDENMATCH_DISTRIBUTED_WCC_SCRATCH. This is the distributed "
+        "counterpart to --backend ray, which is only the in-memory cheat-line.",
+    )
+    ap.add_argument(
+        "--partitions",
+        type=int,
+        default=64,
+        help="Ray Dataset partition count for --distributed (default 64).",
+    )
+    ap.add_argument(
+        "--wcc-scratch",
+        type=str,
+        default=None,
+        help="shared gs:// scratch dir for the distributed WCC + assignments "
+        "(--distributed only). Sets GOLDENMATCH_DISTRIBUTED_WCC_SCRATCH so "
+        "the head process has it (env vars don't propagate through ray submit). "
+        "MUST be gs:// on multi-node.",
+    )
     # --- #957 distributed score-tuning knobs -----------------------------
     # Flags, not env vars, because `ray submit` hands the driver a fresh shell
     # (same reason --wcc-scratch above is a flag). Each maps to the
     # GOLDENMATCH_DISTRIBUTED_* var the scoring engine reads; unset = leave the
     # engine's own default alone. The effective values are recorded in the
     # output JSON under "score_knobs".
-    ap.add_argument("--score-num-cpus", type=int, default=None,
-                    help="CPUs reserved per distributed scoring task "
-                         "(GOLDENMATCH_DISTRIBUTED_SCORE_NUM_CPUS; engine default 2).")
-    ap.add_argument("--score-concurrency", type=int, default=None,
-                    help="explicit concurrency= on the _score map_batches "
-                         "(GOLDENMATCH_DISTRIBUTED_SCORE_CONCURRENCY; default: let Ray decide).")
-    ap.add_argument("--score-project", dest="score_project", default=None,
-                    action=argparse.BooleanOptionalAction,
-                    help="project to scoring-relevant columns before the block-shuffle "
-                         "(GOLDENMATCH_DISTRIBUTED_SCORE_PROJECT; engine default on). "
-                         "--no-score-project restores the full-record shuffle.")
-    ap.add_argument("--op-reservation", type=float, default=None,
-                    help="Ray Data per-op object-store reservation ratio "
-                         "(GOLDENMATCH_DISTRIBUTED_OP_RESERVATION). Lower (~0.2) when "
-                         "_score is [backpressured:tasks(ResourceBudget)] below CPU capacity.")
-    ap.add_argument("--pairs-cache", type=str, default=None,
-                    help="gs:// path for the scored-pair set. First run WRITES it; "
-                         "later runs with the same path READ it and skip scoring "
-                         "entirely. Scoring is 38-44 min of a ~50 min 100M run and is "
-                         "deterministic given the frame and config, so any experiment "
-                         "downstream of it re-pays that for nothing. NOTHING validates "
-                         "that cached pairs match the current config -- point two "
-                         "different configs at one path and you get a clean-looking "
-                         "wrong answer. A cached run's dedupe wall is not comparable "
-                         "to a full one.")
-    ap.add_argument("--clustering-threshold", type=int, default=None,
-                    help="pair-count threshold above which clustering DISTRIBUTES "
-                         "(GOLDENMATCH_DISTRIBUTED_CLUSTERING_THRESHOLD). Unset by "
-                         "default so the shipped memory-aware route decides; this "
-                         "harness no longer pins it. Pass a value only to force one "
-                         "route for an A/B: 0 always distributes, a value above the "
-                         "pair count never does. Measured at 100M: in-memory 3284s / "
-                         "132.0 GB driver peak, distributed 3686s / 50.9 GB, output "
-                         "identical.")
-    ap.add_argument("--shuffle-parts", type=int, default=None,
-                    help="block-shuffle partition count "
-                         "(GOLDENMATCH_DISTRIBUTED_SHUFFLE_PARTS; --distributed default 512).")
+    ap.add_argument(
+        "--score-num-cpus",
+        type=int,
+        default=None,
+        help="CPUs reserved per distributed scoring task "
+        "(GOLDENMATCH_DISTRIBUTED_SCORE_NUM_CPUS; engine default 2).",
+    )
+    ap.add_argument(
+        "--score-concurrency",
+        type=int,
+        default=None,
+        help="explicit concurrency= on the _score map_batches "
+        "(GOLDENMATCH_DISTRIBUTED_SCORE_CONCURRENCY; default: let Ray decide).",
+    )
+    ap.add_argument(
+        "--score-project",
+        dest="score_project",
+        default=None,
+        action=argparse.BooleanOptionalAction,
+        help="project to scoring-relevant columns before the block-shuffle "
+        "(GOLDENMATCH_DISTRIBUTED_SCORE_PROJECT; engine default on). "
+        "--no-score-project restores the full-record shuffle.",
+    )
+    ap.add_argument(
+        "--op-reservation",
+        type=float,
+        default=None,
+        help="Ray Data per-op object-store reservation ratio "
+        "(GOLDENMATCH_DISTRIBUTED_OP_RESERVATION). Lower (~0.2) when "
+        "_score is [backpressured:tasks(ResourceBudget)] below CPU capacity.",
+    )
+    ap.add_argument(
+        "--pairs-cache",
+        type=str,
+        default=None,
+        help="gs:// path for the scored-pair set. First run WRITES it; "
+        "later runs with the same path READ it and skip scoring "
+        "entirely. Scoring is 38-44 min of a ~50 min 100M run and is "
+        "deterministic given the frame and config, so any experiment "
+        "downstream of it re-pays that for nothing. NOTHING validates "
+        "that cached pairs match the current config -- point two "
+        "different configs at one path and you get a clean-looking "
+        "wrong answer. A cached run's dedupe wall is not comparable "
+        "to a full one.",
+    )
+    ap.add_argument(
+        "--clustering-threshold",
+        type=int,
+        default=None,
+        help="pair-count threshold above which clustering DISTRIBUTES "
+        "(GOLDENMATCH_DISTRIBUTED_CLUSTERING_THRESHOLD). Unset by "
+        "default so the shipped memory-aware route decides; this "
+        "harness no longer pins it. Pass a value only to force one "
+        "route for an A/B: 0 always distributes, a value above the "
+        "pair count never does. Measured at 100M: in-memory 3284s / "
+        "132.0 GB driver peak, distributed 3686s / 50.9 GB, output "
+        "identical.",
+    )
+    ap.add_argument(
+        "--shuffle-parts",
+        type=int,
+        default=None,
+        help="block-shuffle partition count "
+        "(GOLDENMATCH_DISTRIBUTED_SHUFFLE_PARTS; --distributed default 512).",
+    )
     ap.add_argument("--out", type=Path, default=None, help="write per-rung JSON here")
     return ap
 
@@ -1272,8 +1439,11 @@ def main(argv=None) -> int:
 
     if args.distributed:
         res = run_distributed_rung(
-            args.rows, seed=args.seed, shape=args.shape,
-            corruption=args.corruption, n_partitions=args.partitions,
+            args.rows,
+            seed=args.seed,
+            shape=args.shape,
+            corruption=args.corruption,
+            n_partitions=args.partitions,
             pairs_cache=args.pairs_cache,
         )
         res["shape"] = args.shape
@@ -1282,8 +1452,14 @@ def main(argv=None) -> int:
             args.out.write_text(json.dumps(res, indent=2, default=str), encoding="utf-8")
         return 0
 
-    res = run_rung(args.rows, seed=args.seed, shape=args.shape, backend=args.backend,
-                   corruption=args.corruption, frozen=args.frozen)
+    res = run_rung(
+        args.rows,
+        seed=args.seed,
+        shape=args.shape,
+        backend=args.backend,
+        corruption=args.corruption,
+        frozen=args.frozen,
+    )
     # shape/backend are not in run_rung's return dict, so set them here;
     # "corruption" is already in the dict (run_rung received it) -- don't
     # re-write it, that would silently shadow a future rename of the key.

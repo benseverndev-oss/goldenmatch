@@ -11,7 +11,7 @@ It does the following (see ``.claude/doc-surfaces.md`` for the surface inventory
    the version lockstep, so a ``--check`` is the only way to run it. (The
    readme-callouts and native-docs subgates that used to live here are gone:
    ``regen_docs.py`` WRITES both, so checking them here asked a human to fix by
-   hand what ``make docs`` repairs.)
+   hand what ``just docs`` repairs.)
 
 2. roster-matrix: derive the canonical published-package roster from the
    ``publish-<pkg>.yml`` (PyPI) and ``publish-<pkg>-js.yml`` (npm) workflow
@@ -755,7 +755,7 @@ def main(argv: list[str] | None = None) -> int:
 
     # version_consistency stays: nothing GENERATES it, so a --check here is the
     # only way to run it. The readme_callouts and native_docs subgates are gone --
-    # `regen_docs.py` now WRITES both, so a --check for something `make docs`
+    # `regen_docs.py` now WRITES both, so a --check for something `just docs`
     # repairs told you to fix by hand what a generator owns. Their CI coverage is
     # unchanged (the standalone `readme_callouts` job plus `docs_regen`).
     run_subgate(res, "version_consistency (subprocess)",

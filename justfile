@@ -5,22 +5,22 @@ default:
 
 install:
     uv sync
-    for d in packages/typescript/*; do npm --prefix "$d" install; done
+    pnpm install
     cd packages/rust/extensions && cargo fetch
 
 test:
     uv run pytest packages/python
-    for d in packages/typescript/*; do npm --prefix "$d" test; done
+    pnpm turbo run test
     cd packages/rust/extensions && cargo test --workspace
 
 lint:
     uv run ruff check packages/python
-    for d in packages/typescript/*; do npm --prefix "$d" run lint --if-present; done
+    pnpm turbo run typecheck
     cd packages/rust/extensions && cargo clippy --workspace -- -D warnings
 
 build:
     uv build
-    for d in packages/typescript/*; do npm --prefix "$d" run build --if-present; done
+    pnpm turbo run build
     cd packages/rust/extensions && cargo build --workspace --release
 
 # Regenerate every derived doc (config matrices, agent manifest + codemap, api

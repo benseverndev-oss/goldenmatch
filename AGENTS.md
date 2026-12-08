@@ -41,10 +41,10 @@ Canonical recipes are in the `justfile`:
 
 | Task    | Command      | Under the hood                                                    |
 | ------- | ------------ | ---------------------------------------------------------------- |
-| install | `just install` | `uv sync`; `npm install` per TS pkg; `cargo fetch`             |
-| test    | `just test`    | `uv run pytest packages/python`; `npm test` per TS pkg; `cargo test --workspace` |
-| lint    | `just lint`    | `ruff check`; TS lint; `cargo clippy --workspace -- -D warnings` |
-| build   | `just build`   | `uv build`; TS build; `cargo build --workspace --release`       |
+| install | `just install` | `uv sync`; `pnpm install`; `cargo fetch`                         |
+| test    | `just test`    | `uv run pytest packages/python`; `pnpm turbo run test`; `cargo test --workspace` |
+| lint    | `just lint`    | `ruff check`; `pnpm turbo run typecheck`; `cargo clippy --workspace -- -D warnings` |
+| build   | `just build`   | `uv build`; `pnpm turbo run build`; `cargo build --workspace --release`       |
 
 Scope work to one package where possible: `uv run pytest packages/python/<pkg>`.
 

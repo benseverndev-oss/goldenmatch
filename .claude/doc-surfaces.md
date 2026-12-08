@@ -108,7 +108,7 @@ All scripts are stdlib-only and anchored to the repo root via `Path(__file__)`.
   it would reshuffle published pages on an unrelated registry edit. Pure stdlib on
   purpose -- the gates that consume it run on a bare `setup-python` runner.
 
-- **Tier 0 - `scripts/regen_docs.py`** (`make docs` / `just docs`; the
+- **Tier 0 - `scripts/regen_docs.py`** (`just docs`; the
   `docs_regen` REQUIRED CI job runs `--check`; the former 6-leg `config_matrix`
   job is merged into it). The single command that
   REGENERATES every derived artifact: the six config matrices, the agent manifest
@@ -151,7 +151,7 @@ All scripts are stdlib-only and anchored to the repo root via `Path(__file__)`.
 
   It no longer subgates `sync_readme_callouts --check` or `gen_native_docs
   --check`: `regen_docs.py` WRITES both, so checking them here asked a human to
-  fix by hand what `make docs` repairs. CI coverage is unchanged (the standalone
+  fix by hand what `just docs` repairs. CI coverage is unchanged (the standalone
   `readme_callouts` job plus `docs_regen`).
 
 - **Tier 1 - `scripts/check_docs_sections.py`** (REQUIRED CI gate, a step in the
