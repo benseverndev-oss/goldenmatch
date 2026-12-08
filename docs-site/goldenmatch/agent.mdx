@@ -86,7 +86,7 @@ does not -- so A2A is documented for parity, not CI-gated (MCP tools + CLI are).
 | `compare_strategies` | Run multiple approaches, report metrics |
 | `pprl` | Privacy-preserving mode for sensitive data |
 | `quality` | Scan and fix data quality issues (encoding, Unicode, format violations) using GoldenCheck |
-| `transform` | Normalize data formats (phone E.164, dates ISO, categorical spelling) using GoldenFlow |
+| `transform` | Normalize data formats (phone E.164, dates ISO, categorical spelling) using GoldenFlow. Key columns are left as-is: GoldenMatch's `__*__` columns, the identity `source_pk_column` and every `deterministic_merge_keys` field |
 
 ### Analysis & operations
 
