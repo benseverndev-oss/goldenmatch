@@ -76,10 +76,11 @@ you touch that area; do not read it by default.
   republish the wheel in the same change — otherwise every `pip install` env
   silently keeps taking the slow path.
   → [context-network/operations/native-runtime.md](context-network/operations/native-runtime.md)
-- **Cutting a release.** Push the tag only (or use `cut-goldenmatch-release.yml`);
-  the workflow owns the GitHub Release. NEVER `gh release create` a `v*` tag —
-  immutable releases permanently tombstone the name. A member release drags
-  `golden-suite`: bump its floor and cut it too, member-to-PyPI first.
+- **Cutting a release.** goldenmatch, golden-suite and goldenmatch-native release
+  by merging their release-please PR (`release.yml`); the rest still push a tag
+  until their wave. NEVER `gh release create` a release tag — immutable releases
+  permanently tombstone the name. A member release drags `golden-suite`: bump its
+  floor and cut it too, member-to-PyPI first.
   → [context-network/operations/release-and-registries.md](context-network/operations/release-and-registries.md)
 - **Every distributable ships an `llms.txt` inside the installed artifact**, plus
   `Documentation` + `AI agents (llms.txt)` URLs. A new package with neither a

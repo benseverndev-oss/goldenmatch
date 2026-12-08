@@ -19,6 +19,12 @@ WHAT IT ASSERTS
 1. Every non-dispatch registry component is a release-please package at the same
    path with the same component name, and vice versa. `dispatch_only`
    components (versions not derived from commits) must NOT be in the config.
+   During the migration the packages are split across two files: the live
+   `release-please-config.json` (components cut over to release.yml, which
+   release-please acts on) and `release-please-config.pending.json` (components
+   still published by their old workflows, which release-please never reads).
+   The two must be disjoint, and the pending file holds `packages` only:
+   top-level options there would be silently ignored.
 2. Each registry `tag_prefix` equals the tag release-please will create
    (`<component>-v`, or bare `v` when `include-component-in-tag` is false), and
    no prefix is a prefix of another (the router could mis-resolve a tag).
@@ -27,6 +33,11 @@ WHAT IT ASSERTS
 4. Every `floor_dependents` entry names a known component, and every Python
    package that pins `<x>-native>=` is listed in `<x>-native`'s
    `floor_dependents`, so a native release always bumps its host's floor.
+
+5. Every live package that is an editable uv workspace member updates its
+   version in `uv.lock` through a TOML `extra-files` entry. uv.lock records a
+   workspace member's version, so a release PR that bumps pyproject alone fails
+   the required `uv lock --check` job and can never merge.
 
 It does NOT compare against git tags: a 2026-12-07 audit found 23 published
 versions with no tag (manual-dispatch releases never tagged).
@@ -47,6 +58,7 @@ import tomllib
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 REGISTRY = ".github/release/artifacts.json"
 CONFIG = "release-please-config.json"
+PENDING = "release-please-config.pending.json"
 MANIFEST = ".release-please-manifest.json"
 
 # The scan must find at least this many components, or it is broken, not clean.
@@ -112,6 +124,30 @@ def python_pins(path: pathlib.Path) -> set[str]:
     return pins
 
 
+def _packages(root: pathlib.Path) -> tuple[dict, dict, dict, list[str]]:
+    """(live config, live packages, pending packages, problems with the split)."""
+    config = _load_json(root, CONFIG)
+    live: dict[str, dict] = config.get("packages", {})
+    pending_file = root / PENDING
+    pending_cfg = _load_json(root, PENDING) if pending_file.exists() else {}
+    pending: dict[str, dict] = pending_cfg.get("packages", {})
+    problems = [
+        f"{PENDING}: top-level option {k!r} is ignored there; set it in {CONFIG}"
+        for k in pending_cfg
+        if k not in ("packages", "$comment")
+    ]
+    problems += [
+        f"{path}: listed in both {CONFIG} and {PENDING}" for path in sorted(live.keys() & pending)
+    ]
+    return config, live, pending, problems
+
+
+def live_components(root: pathlib.Path = ROOT) -> set[str]:
+    """Components cut over to release.yml: the ones release-please acts on."""
+    _, live, _, _ = _packages(root)
+    return {p.get("component") for p in live.values()}
+
+
 def expected_tag_prefix(name: str, pkg: dict, config: dict) -> str:
     include = pkg.get("include-component-in-tag", config.get("include-component-in-tag", False))
     return f"{name}-v" if include else "v"
@@ -120,12 +156,10 @@ def expected_tag_prefix(name: str, pkg: dict, config: dict) -> str:
 def check(root: pathlib.Path) -> tuple[list[str], int]:
     """Return (problems, components_scanned)."""
     registry = _load_json(root, REGISTRY)["components"]
-    config = _load_json(root, CONFIG)
+    config, live, pending, problems = _packages(root)
     manifest = _load_json(root, MANIFEST)
-    packages: dict[str, dict] = config.get("packages", {})
+    packages: dict[str, dict] = {**pending, **live}
     by_component = {p.get("component"): (path, p) for path, p in packages.items()}
-
-    problems: list[str] = []
 
     for name, comp in registry.items():
         if comp.get("dispatch_only"):
@@ -137,7 +171,7 @@ def check(root: pathlib.Path) -> tuple[list[str], int]:
             continue
         path = comp.get("path")
         if name not in by_component:
-            problems.append(f"{name}: in {REGISTRY} but not a package in {CONFIG}")
+            problems.append(f"{name}: in {REGISTRY} but not a package in {CONFIG} or {PENDING}")
             continue
         cfg_path, pkg = by_component[name]
         if cfg_path != path:
@@ -171,7 +205,9 @@ def check(root: pathlib.Path) -> tuple[list[str], int]:
 
     for name, (_, pkg) in by_component.items():
         if name not in registry:
-            problems.append(f"{name}: a package in {CONFIG} but missing from {REGISTRY}")
+            problems.append(
+                f"{name}: a package in {CONFIG} or {PENDING} but missing from {REGISTRY}"
+            )
         elif name == "goldenmatch" or registry[name].get("tag_prefix") == "v":
             if pkg.get("include-component-in-tag", config.get("include-component-in-tag", False)):
                 problems.append(
@@ -217,6 +253,33 @@ def check(root: pathlib.Path) -> tuple[list[str], int]:
                 problems.append(
                     f"{native}: {host} pins {native}>= but {host} is not in "
                     f"{native}'s floor_dependents, so a native release won't bump it"
+                )
+
+    lock_file = root / "uv.lock"
+    if lock_file.exists():
+        lock = tomllib.loads(lock_file.read_text(encoding="utf-8"))
+        editable = {
+            pkg["source"]["editable"]: pkg["name"]
+            for pkg in lock.get("package", [])
+            if isinstance(pkg.get("source"), dict) and "editable" in pkg["source"]
+        }
+        for path, pkg in live.items():
+            lock_name = editable.get(path)
+            if lock_name is None:
+                continue
+            want = f"$.package[?(@.name=='{lock_name}')].version"
+            has = any(
+                isinstance(e, dict)
+                and e.get("type") == "toml"
+                and e.get("path") == "/uv.lock"
+                and e.get("jsonpath") == want
+                for e in pkg.get("extra-files", [])
+            )
+            if not has:
+                problems.append(
+                    f"{pkg.get('component')}: is a uv workspace member, so its release PR must "
+                    f"update uv.lock; add extra-files "
+                    f'{{"type": "toml", "path": "/uv.lock", "jsonpath": "{want}"}} in {CONFIG}'
                 )
 
     return problems, len(registry)

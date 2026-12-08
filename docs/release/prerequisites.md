@@ -7,7 +7,7 @@ in `.github/workflows/release.yml`. Spec:
 
 Sections 1 and 2 are done, except the `pypi` policy. Do section 3 per
 component, at the moment that component is cut over (see the timing note
-there).
+there). Section 4 tracks the cutover.
 
 ## 1. The release GitHub App (done 2026-12-07)
 
@@ -39,7 +39,7 @@ publisher names it.
 
 | Environment | Deployment policy | Used by |
 | --- | --- | --- |
-| `pypi` | **none yet**: add it at the PyPI cutover | PyPI publish |
+| `pypi` | **not yet**: add it now (wave 2) | PyPI publish |
 | `npm` | set 2026-12-07 | npm publish |
 | `crates` | set 2026-12-07 | crates.io publish |
 | `ghcr` | set 2026-12-07 | container push |
@@ -88,10 +88,10 @@ patterns:
 - `infermap-v*`
 - `v*`
 
-`pypi` is left without one until PyPI cuts over: the old `publish-*.yml`
-workflows also use it, and they can be dispatched from any branch, which this
-policy would block. Add the same policy to `pypi` when its last old workflow
-is retired.
+`pypi` waited for the first PyPI cutover. The old `publish-*.yml` workflows
+still use it, but they run on a release tag (every prefix above is listed) or
+are dispatched from `main`, and the policy allows both. Only a dispatch from a
+feature branch is blocked, which is the point.
 
 ## 3. Trusted publishers
 
@@ -178,7 +178,22 @@ exist; crates.io requires a manual first publish for new ones.
 | `goldenfuzz-core` | `goldenfuzz-core` | [settings](https://crates.io/crates/goldenfuzz-core/settings) |
 | `goldenphonetic-core` | `goldenphonetic-core` | [settings](https://crates.io/crates/goldenphonetic-core/settings) |
 
-## 4. After every component has released once through OIDC
+## 4. Cutover
+
+Components published by `release.yml` today (in `release-please-config.json`):
+`golden-suite`, `goldenmatch`, `goldenmatch-native`. Everything else is in
+`release-please-config.pending.json` and still publishes through its old
+workflow.
+
+Before a newly cut-over component's first release, register its trusted
+publisher (section 3), or add it to `RELEASE_TOKEN_FALLBACK` (a JSON list, e.g.
+`["golden-suite"]`).
+
+release-please runs only once the repository variable `RELEASE_PLEASE_ENABLED`
+is `true`. Set it once, after wave 2 merges and the three wave-2 publishers are
+registered. It then opens one standing release PR per cut-over component.
+
+## 5. After every component has released once through OIDC
 
 Empty `RELEASE_TOKEN_FALLBACK`, then delete the `PYPI_TOKEN`, `NPM_TOKEN` and
 `CRATES_IO_TOKEN` repository secrets.

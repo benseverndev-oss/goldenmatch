@@ -3,14 +3,23 @@
 #   release-please  opens a release PR per component from conventional commits;
 #                   merging one creates a draft release + tag (force-tag-creation)
 #   plan            turns that (or a manual dispatch) into per-kind build matrices
+#                   and the lists the publish and post-release jobs iterate over
 #   build-<kind>    builds each artifact via .github/workflows/_build-<kind>.yml
-#   publish ...     (wave 2) attest, upload to the registry, seal the release
+#   publish-pypi    attests and uploads to PyPI by trusted publishing (OIDC)
+#   finalize        SBOM, attaches assets to the draft release, publishes it
+#   mcp-sync        MCP Registry + Smithery listings for `mcp: true` components
+#   floor-bump      `fix(<dependent>): require <member> >= <version>` PRs
 #
-# WAVE 1 STATE: nothing publishes. release-please runs only when the repository
-# variable RELEASE_PLEASE_ENABLED is 'true' (unset), and every job after build is
-# `if: false`. The only live path is workflow_dispatch with mode=dry-run, which
-# builds a component at the dispatched commit and uploads its artifacts. The old
-# publish-*.yml workflows keep releasing until wave 2 cuts each component over.
+# Only components in release-please-config.json are cut over. Everything in
+# release-please-config.pending.json is still published by its old workflow, and
+# release_plan.py refuses to release or republish it from here.
+#
+# release-please runs only when the repository variable RELEASE_PLEASE_ENABLED is
+# 'true'. Manual paths (workflow_dispatch):
+#   dry-run    build one component at the dispatched commit; never publishes
+#   republish  rebuild and publish an existing tag whose release is still a draft
+#              (a partial failure); the only mode where uploads skip existing files
+#   mcp-sync   re-sync MCP listings at their current versions (`component` or all)
 #
 # Spec: docs/superpowers/specs/2026-12-07-release-pipeline-rebuild-design.md
 # Registry: .github/release/artifacts.json (checked by scripts/check_release_registry.py)
@@ -22,20 +31,24 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "dry-run builds the artifacts and stops (the only mode in wave 1)"
+        description: "dry-run builds and stops; republish re-publishes a draft tag; mcp-sync re-syncs MCP listings"
         type: choice
-        options: [dry-run]
+        options: [dry-run, republish, mcp-sync]
         default: dry-run
       component:
-        description: "Component from .github/release/artifacts.json, e.g. goldenmatch-native"
-        required: true
+        description: "dry-run: a component from .github/release/artifacts.json. mcp-sync: an MCP component, or all"
+        required: false
+        type: string
+      tag:
+        description: "republish: the existing tag, e.g. v3.24.0"
+        required: false
         type: string
 
 permissions: {}
 
 # One release run per component at a time; never cancel one mid-publish.
 concurrency:
-  group: release-${{ github.event_name == 'workflow_dispatch' && inputs.component || github.ref }}
+  group: release-${{ github.event_name == 'workflow_dispatch' && format('{0}{1}', inputs.component, inputs.tag) || github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -91,6 +104,14 @@ jobs:
       has_native: ${{ steps.plan.outputs.has_native }}
       has_js: ${{ steps.plan.outputs.has_js }}
       has_crate: ${{ steps.plan.outputs.has_crate }}
+      components: ${{ steps.plan.outputs.components }}
+      has_components: ${{ steps.plan.outputs.has_components }}
+      pypi: ${{ steps.plan.outputs.pypi }}
+      has_pypi: ${{ steps.plan.outputs.has_pypi }}
+      mcp: ${{ steps.plan.outputs.mcp }}
+      has_mcp: ${{ steps.plan.outputs.has_mcp }}
+      floors: ${{ steps.plan.outputs.floors }}
+      has_floors: ${{ steps.plan.outputs.has_floors }}
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6
         with:
@@ -104,13 +125,20 @@ jobs:
           EVENT: ${{ github.event_name }}
           RP_OUTPUTS: ${{ needs.release-please.outputs.rp }}
           COMPONENT: ${{ inputs.component }}
+          TAG: ${{ inputs.tag }}
           MODE: ${{ inputs.mode }}
         run: |
-          if [ "$EVENT" = "workflow_dispatch" ]; then
-            python scripts/release_plan.py --component "$COMPONENT" --mode "$MODE"
-          else
+          set -euo pipefail
+          if [ "$EVENT" != "workflow_dispatch" ]; then
             python scripts/release_plan.py --release-please-outputs "$RP_OUTPUTS"
+            exit 0
           fi
+          case "$MODE" in
+            dry-run)   python scripts/release_plan.py --component "$COMPONENT" --mode dry-run ;;
+            republish) python scripts/release_plan.py --tag "$TAG" --mode republish ;;
+            mcp-sync)  python scripts/release_plan.py --mcp-sync "${COMPONENT:-all}" ;;
+            *) echo "::error::unknown mode $MODE"; exit 1 ;;
+          esac
 
   build-python:
     needs: plan
@@ -128,8 +156,8 @@ jobs:
       component: ${{ matrix.component }}
       path: ${{ matrix.path }}
       version: ${{ matrix.version }}
-      # A release builds its tag; a dry run builds the dispatched commit.
-      ref: ${{ needs.plan.outputs.mode == 'release' && matrix.tag || github.sha }}
+      # A release or republish builds its tag; a dry run builds the dispatched commit.
+      ref: ${{ needs.plan.outputs.mode != 'dry-run' && matrix.tag || github.sha }}
       web_frontend: ${{ matrix.web_frontend }}
 
   build-native:
@@ -148,10 +176,10 @@ jobs:
       component: ${{ matrix.component }}
       manifest: ${{ matrix.manifest }}
       version: ${{ matrix.version }}
-      ref: ${{ needs.plan.outputs.mode == 'release' && matrix.tag || github.sha }}
+      ref: ${{ needs.plan.outputs.mode != 'dry-run' && matrix.tag || github.sha }}
       mac_x86_64: ${{ matrix.mac_x86_64 }}
       linux_openssl: ${{ matrix.linux_openssl }}
-      # Off until wave 1's macos-15-intel probe shows runners pick up reliably.
+      # On since wave 1's dry runs showed macos-15-intel runners pick up reliably.
       intel_mac: ${{ vars.RELEASE_INTEL_MAC == 'true' }}
 
   build-js:
@@ -170,7 +198,7 @@ jobs:
       component: ${{ matrix.component }}
       path: ${{ matrix.path }}
       version: ${{ matrix.version }}
-      ref: ${{ needs.plan.outputs.mode == 'release' && matrix.tag || github.sha }}
+      ref: ${{ needs.plan.outputs.mode != 'dry-run' && matrix.tag || github.sha }}
       build_deps: ${{ matrix.build_deps }}
       build_wasm: ${{ matrix.build_wasm }}
 
@@ -190,38 +218,360 @@ jobs:
       component: ${{ matrix.component }}
       path: ${{ matrix.path }}
       version: ${{ matrix.version }}
-      ref: ${{ needs.plan.outputs.mode == 'release' && matrix.tag || github.sha }}
+      ref: ${{ needs.plan.outputs.mode != 'dry-run' && matrix.tag || github.sha }}
 
-  # ---- Wave 2 and later. Present so the shape is reviewable; all off. ----
-  # Each fails loudly if switched on before it is implemented.
-
-  publish:
-    # Wave 2: download dist-*, attest (actions/attest), upload to PyPI / npm /
-    # crates.io by trusted publishing, attach assets to the draft release.
+  # Publishing is all-or-nothing per run: one failed build publishes nothing, and
+  # the draft releases wait for `republish`.
+  publish-pypi:
     needs: [plan, build-python, build-native, build-js, build-crate]
-    if: false
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      (needs.plan.outputs.mode == 'release' || needs.plan.outputs.mode == 'republish') &&
+      needs.plan.outputs.has_pypi == 'true' &&
+      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions: {}
+    timeout-minutes: 20
+    # Trusted publisher on every PyPI project: this repo, release.yml, environment pypi.
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write       # PyPI trusted publishing + attestations
+      attestations: write   # build provenance
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.pypi) }}
     steps:
-      - run: echo "::error::publish is not implemented until wave 2" && exit 1
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
+        with:
+          pattern: ${{ matrix.artifact_pattern }}
+          path: dist
+          merge-multiple: true
+      - name: Every file is this component at the planned version
+        env:
+          COMPONENT: ${{ matrix.component }}
+          VERSION: ${{ matrix.version }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(dist/*)
+          norm=$(printf '%s' "$COMPONENT" | tr '-' '_')
+          wheels=0; sdists=0
+          for f in "${files[@]}"; do
+            b=$(basename "$f")
+            case "$b" in
+              "$norm-$VERSION-"*.whl) wheels=$((wheels + 1)) ;;
+              "$norm-$VERSION.tar.gz") sdists=$((sdists + 1)) ;;
+              *) echo "::error::$b is not a $COMPONENT $VERSION distribution"; exit 1 ;;
+            esac
+          done
+          if [ "$wheels" -lt 1 ] || [ "$sdists" -ne 1 ]; then
+            echo "::error::expected wheels and one sdist for $COMPONENT $VERSION, got $wheels wheel(s) and $sdists sdist(s)"
+            exit 1
+          fi
+          ls -l dist
+      # A current twine, not the one bundled in the publish action: that one
+      # rejects Metadata-Version 2.5, which PyPI accepts (run 32507401780).
+      - name: Validate distribution metadata
+        run: pipx run twine check --strict dist/*
+      - name: Attest build provenance
+        id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6  # v4.2.2
+        with:
+          subject-path: dist/*
+      - name: Keep the provenance bundle for the release
+        env:
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+          COMPONENT: ${{ matrix.component }}
+          VERSION: ${{ matrix.version }}
+        run: |
+          mkdir -p attest
+          cp "$BUNDLE" "attest/$COMPONENT-$VERSION.provenance.sigstore.json"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v4
+        with:
+          name: release-attest-${{ matrix.component }}
+          path: attest
+          if-no-files-found: error
+      # No password: trusted publishing, with PEP 740 attestations. A component
+      # listed in the RELEASE_TOKEN_FALLBACK variable (a JSON list) uses the old
+      # token until its trusted publisher is registered.
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
+        with:
+          packages-dir: dist/
+          password: ${{ contains(fromJSON(vars.RELEASE_TOKEN_FALLBACK || '[]'), matrix.component) && secrets.PYPI_TOKEN || '' }}
+          # A normal release treats a file already on PyPI as a failure.
+          skip-existing: ${{ needs.plan.outputs.mode == 'republish' }}
+          verify-metadata: false
 
   finalize:
-    # Wave 2: publish the draft release, which seals it immutable.
-    needs: publish
-    if: false
+    needs: [plan, publish-pypi]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      needs.publish-pypi.result == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions: {}
+    timeout-minutes: 20
+    environment: github-release
+    permissions:
+      contents: write       # upload to and publish the draft release
+      id-token: write       # SBOM attestation
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.pypi) }}
     steps:
-      - run: echo "::error::finalize is not implemented until wave 2" && exit 1
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
+        with:
+          pattern: ${{ matrix.artifact_pattern }}
+          path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
+        with:
+          name: release-attest-${{ matrix.component }}
+          path: attest
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405  # v6.2.0
+        with:
+          python-version: "3.12"
+      # The SBOM describes what `pip install <component>` puts on a machine: the
+      # pure or linux-x86_64 wheel plus its resolved dependencies.
+      - name: Install the wheel for the SBOM
+        run: |
+          set -euo pipefail
+          whl=$(ls dist/*.whl | grep -E -- '-none-any\.whl$|manylinux[^/]*x86_64\.whl$' | head -1)
+          echo "SBOM source: $whl"
+          python -m pip install --quiet --target "$RUNNER_TEMP/sbom-root" "$whl"
+      - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56  # v0.24.4
+        with:
+          path: ${{ runner.temp }}/sbom-root
+          format: spdx-json
+          output-file: sbom/${{ matrix.component }}-${{ matrix.version }}.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - name: Attest the SBOM
+        id: attest-sbom
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6  # v4.2.2
+        with:
+          subject-path: dist/*
+          sbom-path: sbom/${{ matrix.component }}-${{ matrix.version }}.spdx.json
+      # Assets go on while the release is a draft; publishing it seals it
+      # (immutable releases, ADR 0019).
+      - name: Attach assets and publish the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ matrix.tag }}
+          COMPONENT: ${{ matrix.component }}
+          VERSION: ${{ matrix.version }}
+          LATEST: ${{ matrix.latest }}
+          MODE: ${{ needs.plan.outputs.mode }}
+          SBOM_BUNDLE: ${{ steps.attest-sbom.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          draft=$(gh release view "$TAG" --json isDraft --jq .isDraft)
+          if [ "$draft" != "true" ]; then
+            if [ "$MODE" = "republish" ]; then
+              echo "::notice::$TAG is already published and sealed; nothing to attach."
+              exit 0
+            fi
+            echo "::error::$TAG is not a draft. release-please creates releases as drafts; something else published it."
+            exit 1
+          fi
+          cp "$SBOM_BUNDLE" "attest/$COMPONENT-$VERSION.sbom.sigstore.json"
+          clobber=()
+          if [ "$MODE" = "republish" ]; then clobber=(--clobber); fi
+          gh release upload "$TAG" dist/*.whl dist/*.tar.gz sbom/*.spdx.json attest/*.json "${clobber[@]}"
+          latest=--latest=false
+          if [ "$LATEST" = "true" ]; then latest=--latest; fi
+          gh release edit "$TAG" --draft=false "$latest"
 
-  post-release:
-    # Wave 3: MCP Registry + Smithery sync, floor-bump PRs on floor_dependents.
-    needs: finalize
-    if: false
+  # Carried over from publish-mcp.yml, which still syncs the MCP packages that
+  # haven't cut over yet.
+  mcp-sync:
+    needs: [plan, finalize]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      needs.plan.outputs.has_mcp == 'true' &&
+      (needs.plan.outputs.mode == 'mcp-sync' || needs.finalize.result == 'success')
     runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions: {}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write   # mcp-publisher login github-oidc
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.mcp) }}
+    env:
+      PKG: ${{ matrix.component }}
+      PKG_PATH: ${{ matrix.path }}
+      V: ${{ matrix.version }}
     steps:
-      - run: echo "::error::post-release is not implemented until wave 3" && exit 1
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6
+        with:
+          persist-credentials: false
+      - name: Install mcp-publisher (pinned, checksum-verified)
+        env:
+          MCP_PUBLISHER_VERSION: v1.8.23
+          MCP_PUBLISHER_SHA256: d338561760933e87af6dfce4673b0b9e76d2bb7b954f8d090a9285a77a2d449c
+        run: |
+          set -euo pipefail
+          curl -fsSL -o mcp-publisher.tar.gz \
+            "https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}/mcp-publisher_linux_amd64.tar.gz"
+          echo "${MCP_PUBLISHER_SHA256}  mcp-publisher.tar.gz" | sha256sum -c -
+          tar xzf mcp-publisher.tar.gz mcp-publisher
+          chmod +x mcp-publisher
+          ./mcp-publisher --help >/dev/null
+      # The registry version fields follow the released version; every other
+      # server.json field is publisher-curated.
+      - name: Inject version into server.json
+        run: |
+          set -euo pipefail
+          f="$PKG_PATH/server.json"
+          jq --arg v "$V" '
+            .version = $v
+            | .packages |= map(if .registryType == "pypi" then .version = $v else . end)
+          ' "$f" > "$f.tmp"
+          mv "$f.tmp" "$f"
+          cat "$f"
+      # The registry checks server-side that the PyPI version exists.
+      - name: Wait for the version to be live on PyPI
+        run: |
+          set -euo pipefail
+          name=$(jq -r '.packages[] | select(.registryType == "pypi") | .identifier' "$PKG_PATH/server.json" | head -1)
+          if [ -z "$name" ] || [ "$name" = "null" ]; then
+            echo "::error::no pypi identifier in $PKG_PATH/server.json"
+            exit 1
+          fi
+          url="https://pypi.org/pypi/${name}/${V}/json"
+          for i in $(seq 1 40); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "$url" || echo 000)
+            if [ "$code" = "200" ]; then echo "${name}==${V} is live (attempt $i)"; exit 0; fi
+            echo "attempt $i/40: HTTP $code; sleeping 15s"
+            sleep 15
+          done
+          echo "::error::${name}==${V} did not appear on PyPI within ~10 min"
+          exit 1
+      - name: Authenticate to the MCP Registry (GitHub OIDC)
+        run: cd "$PKG_PATH" && "$GITHUB_WORKSPACE/mcp-publisher" login github-oidc
+      - name: Validate server.json
+        run: cd "$PKG_PATH" && "$GITHUB_WORKSPACE/mcp-publisher" validate
+      # The registry is immutable per version; a duplicate is already in sync.
+      - name: Publish to the MCP Registry
+        run: |
+          set +e
+          cd "$PKG_PATH"
+          out=$("$GITHUB_WORKSPACE/mcp-publisher" publish 2>&1); code=$?
+          echo "$out"
+          if [ "$code" -eq 0 ]; then exit 0; fi
+          if echo "$out" | grep -q "cannot publish duplicate version"; then
+            echo "::notice::${PKG} ${V} is already on the registry."
+            exit 0
+          fi
+          echo "::error::mcp-publisher publish failed for ${PKG} (exit ${code})"
+          exit "$code"
+      # Smithery reads nothing from the repo; mirror server.json's description.
+      # Never fails the job: no key, no description, or an unlisted server skip.
+      - name: Sync description to Smithery
+        if: ${{ !cancelled() }}
+        env:
+          SMITHERY_API_KEY: ${{ secrets.SMITHERY_API_KEY }}
+          SMITHERY_NAMESPACE: benzsevern
+        run: |
+          set -uo pipefail
+          if [ -z "${SMITHERY_API_KEY:-}" ]; then
+            echo "::notice::SMITHERY_API_KEY not set; skipping Smithery sync for ${PKG}"
+            exit 0
+          fi
+          desc=$(jq -r '.description // empty' "$PKG_PATH/server.json")
+          if [ -z "$desc" ]; then
+            echo "::notice::no description in $PKG_PATH/server.json; skipping Smithery sync"
+            exit 0
+          fi
+          body=$(jq -nc --arg d "$desc" '{description: $d}')
+          code=$(curl -sS -o "$RUNNER_TEMP/smithery_resp" -w '%{http_code}' \
+            -X PATCH "https://api.smithery.ai/servers/${SMITHERY_NAMESPACE}%2F${PKG}" \
+            -H "Authorization: Bearer ${SMITHERY_API_KEY}" \
+            -H "Content-Type: application/json" \
+            -d "$body" || echo 000)
+          case "$code" in
+            200|204) echo "::notice::Smithery description synced for ${SMITHERY_NAMESPACE}/${PKG}" ;;
+            404) echo "::notice::${SMITHERY_NAMESPACE}/${PKG} is not listed on Smithery; skipping." ;;
+            *) echo "::warning::Smithery sync for ${PKG} returned HTTP ${code}"; cat "$RUNNER_TEMP/smithery_resp" || true ;;
+          esac
+
+  # One PR per (dependent, member). The commit is a `fix`, so release-please folds
+  # it into the dependent's standing release PR as a patch. The member is on PyPI
+  # before the PR exists, so "member first" holds by construction.
+  floor-bump:
+    needs: [plan, finalize]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      needs.plan.outputs.mode == 'release' &&
+      needs.finalize.result == 'success' &&
+      needs.plan.outputs.has_floors == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.floors) }}
+    env:
+      MEMBER: ${{ matrix.member }}
+      VERSION: ${{ matrix.version }}
+      DEPENDENT: ${{ matrix.dependent }}
+      DEPENDENT_PATH: ${{ matrix.dependent_path }}
+    steps:
+      # The App token, so the PR runs CI (GITHUB_TOKEN-made PRs start no workflows).
+      - id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        with:
+          app-id: ${{ secrets.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@caf0cab7a618c569241d31dcd442f54681755d39  # v3
+      - name: Raise the floor
+        id: bump
+        run: |
+          set -euo pipefail
+          n=$(python3 scripts/release_floor_bump.py --member "$MEMBER" --version "$VERSION" \
+                --pyproject "$DEPENDENT_PATH/pyproject.toml")
+          echo "raised $n pin(s)"
+          if [ "$n" = "0" ]; then
+            echo "::notice::$DEPENDENT already requires $MEMBER >= $VERSION"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # A workspace member's requirements are recorded in uv.lock, which the
+          # required uv_lock check compares.
+          uv lock
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+      - name: Open or update the floor-bump PR
+        if: steps.bump.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          branch="release-floor/${DEPENDENT}-${MEMBER}"
+          title="fix(${DEPENDENT}): require ${MEMBER} >= ${VERSION}"
+          git config user.name "goldenmatch-release[bot]"
+          git config user.email "goldenmatch-release[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git add "$DEPENDENT_PATH/pyproject.toml" uv.lock
+          git commit -m "$title"
+          git push --force "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" "HEAD:refs/heads/${branch}"
+          body="${MEMBER} ${VERSION} is on PyPI. Raises ${DEPENDENT}'s floor so the next ${DEPENDENT} release requires it. Opened by release.yml's floor-bump job."
+          existing=$(gh pr list --head "$branch" --state open --json number --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            gh pr edit "$existing" --title "$title" --body "$body"
+          else
+            gh pr create --base main --head "$branch" --title "$title" --body "$body"
+          fi

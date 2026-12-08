@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fnmatch
 import json
 import pathlib
 import sys
@@ -165,11 +166,16 @@ def test_real_registry_every_built_kind_is_known():
 def test_every_entry_carries_explicit_build_flags():
     # GitHub expressions coerce null and false alike: an absent mac_x86_64 must
     # arrive as True, not be left for YAML to default (it would read as false).
-    p = plan.from_release_please(rp_outputs(**{
-        "packages/rust/extensions/native": "0.2.4",
-        "packages/typescript/goldenflow": "0.21.0",
-        "packages/python/goldencheck": "3.7.0",
-    }), REG)
+    p = plan.from_release_please(
+        rp_outputs(
+            **{
+                "packages/rust/extensions/native": "0.2.4",
+                "packages/typescript/goldenflow": "0.21.0",
+                "packages/python/goldencheck": "3.7.0",
+            }
+        ),
+        REG,
+    )
     assert p["native"][0]["mac_x86_64"] is True and p["native"][0]["linux_openssl"] is False
     assert p["js"][0]["build_deps"] is True and p["js"][0]["build_wasm"] is True
     assert p["python"][0]["web_frontend"] is False
@@ -177,8 +183,10 @@ def test_every_entry_carries_explicit_build_flags():
 
 def test_registry_build_flag_overrides_default():
     reg = dict(REG)
-    reg["goldenmatch-native"] = {**REG["goldenmatch-native"],
-                                 "build": {"manifest": "m/Cargo.toml", "mac_x86_64": False}}
+    reg["goldenmatch-native"] = {
+        **REG["goldenmatch-native"],
+        "build": {"manifest": "m/Cargo.toml", "mac_x86_64": False},
+    }
     p = plan.from_release_please(rp_outputs(**{"packages/rust/extensions/native": "0.2.4"}), reg)
     assert p["native"][0]["mac_x86_64"] is False
 
@@ -228,3 +236,206 @@ def test_build_jobs_require_a_successful_plan():
     for name, job in _release_jobs().items():
         if name.startswith("build-"):
             assert "needs.plan.result == 'success'" in str(job["if"]), name
+
+
+# ---- wave 2: what publish, finalize and post-release consume ----
+
+REG_W2 = {
+    **REG,
+    "goldenmatch": {**REG["goldenmatch"], "mcp": True, "floor_dependents": ["golden-suite"]},
+    "golden-suite": {
+        "path": "packages/python/golden-suite",
+        "tag_prefix": "golden-suite-v",
+        "kinds": ["python"],
+    },
+}
+LIVE = {"goldenmatch", "golden-suite", "goldenmatch-native"}
+
+
+def test_components_output_carries_what_publish_needs():
+    p = plan.from_release_please(
+        rp_outputs(
+            **{"packages/python/goldenmatch": "3.24.0", "packages/rust/extensions/native": "0.2.4"}
+        ),
+        REG_W2,
+        live=LIVE,
+    )
+    by = {c["component"]: c for c in p["components"]}
+    gm, nat = by["goldenmatch"], by["goldenmatch-native"]
+    assert gm == {
+        "component": "goldenmatch",
+        "path": "packages/python/goldenmatch",
+        "version": "3.24.0",
+        "tag": "v3.24.0",
+        "registry": "pypi",
+        "artifact_pattern": "dist-goldenmatch",
+        "mcp": True,
+        "floor_dependents": ["golden-suite"],
+        "latest": True,
+    }
+    assert nat["artifact_pattern"] == "dist-goldenmatch-native-{linux,windows,macos,sdist}*"
+    assert nat["latest"] is False and nat["mcp"] is False
+    assert "has_components=true" in plan.github_output(p)
+
+
+def test_release_of_a_component_not_cut_over_is_refused():
+    out = rp_outputs(**{"packages/python/goldencheck": "3.7.0"})
+    with pytest.raises(plan.PlanError, match="goldencheck.*old workflow"):
+        plan.from_release_please(out, REG, live=LIVE)
+
+
+def test_republish_of_a_component_not_cut_over_is_refused():
+    with pytest.raises(plan.PlanError, match="goldencheck.*old workflow"):
+        plan.from_tag("goldencheck-v3.6.0", "republish", REG, live=LIVE)
+    p = plan.from_tag("v3.23.0", "republish", REG_W2, live=LIVE)
+    assert p["mode"] == "republish" and p["components"][0]["tag"] == "v3.23.0"
+
+
+def test_dry_run_is_allowed_for_any_component(tmp_path):
+    d = tmp_path / "packages/python/goldencheck"
+    d.mkdir(parents=True)
+    (d / "pyproject.toml").write_text('[project]\nname="goldencheck"\nversion="3.6.0"\n')
+    assert plan.from_dispatch("goldencheck", "dry-run", REG, tmp_path, live=LIVE)["python"]
+
+
+def test_release_of_a_kind_with_no_publisher_is_refused():
+    out = rp_outputs(**{"packages/typescript/goldenflow": "0.21.0"})
+    with pytest.raises(plan.PlanError, match="no publisher"):
+        plan.from_release_please(out, REG, live=LIVE | {"goldenflow-js"})
+
+
+def test_mcp_sync_plan(tmp_path):
+    d = tmp_path / "packages/python/goldenmatch"
+    d.mkdir(parents=True)
+    (d / "pyproject.toml").write_text('[project]\nname="goldenmatch"\nversion="3.23.0"\n')
+    p = plan.mcp_sync("all", REG_W2, tmp_path, live=LIVE)
+    assert p["mode"] == "mcp-sync"
+    assert [(c["component"], c["version"], c["mcp"]) for c in p["components"]] == [
+        ("goldenmatch", "3.23.0", True)
+    ]
+    with pytest.raises(plan.PlanError, match="goldencheck"):
+        plan.mcp_sync("goldencheck", REG_W2, tmp_path, live=LIVE)
+
+
+def _artifact_names(name: str, comp: dict) -> list[str]:
+    """Names the builders upload for a component (see _build-*.yml)."""
+    out = []
+    for kind in comp.get("kinds", []):
+        if kind == "native":
+            out += [
+                f"dist-{name}-{s}"
+                for s in ("linux-x86_64", "windows-x64", "macos-aarch64", "sdist")
+            ]
+        else:
+            out.append(f"dist-{name}")
+    return out
+
+
+def _matches(name: str, pattern: str) -> bool:
+    """fnmatch plus the one minimatch brace set artifact_pattern uses."""
+    if "{" not in pattern:
+        return fnmatch.fnmatchcase(name, pattern)
+    head, rest = pattern.split("{", 1)
+    alts, tail = rest.split("}", 1)
+    return any(fnmatch.fnmatchcase(name, head + a + tail) for a in alts.split(","))
+
+
+def test_real_registry_artifact_patterns_never_cross_components():
+    """`dist-goldenmatch*` would also pull goldenmatch-native's wheels."""
+    reg = json.loads((plan.ROOT / ".github/release/artifacts.json").read_text(encoding="utf-8"))
+    comps = {n: c for n, c in reg["components"].items() if not c.get("dispatch_only")}
+    for a, ca in comps.items():
+        pat = plan.artifact_pattern(a, ca)
+        assert all(_matches(n, pat) for n in _artifact_names(a, ca)), a
+        for b, cb in comps.items():
+            if b != a:
+                hits = [n for n in _artifact_names(b, cb) if _matches(n, pat)]
+                assert not hits, f"{a}'s pattern {pat} matches {b}'s artifacts {hits}"
+
+
+def test_per_job_lists():
+    reg = {
+        **REG_W2,
+        "golden-suite": {**REG_W2["golden-suite"]},
+        "goldenmatch-native": {
+            **REG["goldenmatch-native"],
+            "floor_dependents": ["goldenmatch", "golden-suite"],
+        },
+    }
+    p = plan.from_release_please(
+        rp_outputs(
+            **{"packages/python/goldenmatch": "3.24.0", "packages/rust/extensions/native": "0.2.4"}
+        ),
+        reg,
+        live=LIVE,
+    )
+    assert [c["component"] for c in p["pypi"]] == ["goldenmatch", "goldenmatch-native"]
+    assert [c["component"] for c in p["mcp"]] == ["goldenmatch"]
+    assert p["floors"] == [
+        {
+            "member": "goldenmatch",
+            "version": "3.24.0",
+            "dependent": "golden-suite",
+            "dependent_path": "packages/python/golden-suite",
+        },
+        {
+            "member": "goldenmatch-native",
+            "version": "0.2.4",
+            "dependent": "goldenmatch",
+            "dependent_path": "packages/python/goldenmatch",
+        },
+        {
+            "member": "goldenmatch-native",
+            "version": "0.2.4",
+            "dependent": "golden-suite",
+            "dependent_path": "packages/python/golden-suite",
+        },
+    ]
+    lines = plan.github_output(p)
+    assert "has_pypi=true" in lines and "has_mcp=true" in lines and "has_floors=true" in lines
+
+
+# ---- wave 2: the publish side of release.yml ----
+
+
+def test_every_job_has_a_timeout_and_none_is_disabled():
+    for name, job in _release_jobs().items():
+        assert job.get("if") is not False, f"{name} is still `if: false`"
+        if "uses" not in job:  # reusable-workflow callers can't set one
+            assert "timeout-minutes" in job, name
+
+
+def test_jobs_holding_a_registry_identity_never_run_on_a_dry_run():
+    jobs = _release_jobs()
+    for name in ("publish-pypi",):
+        cond = str(jobs[name]["if"])
+        assert "mode == 'release'" in cond and "mode == 'republish'" in cond, name
+        assert "dry-run" not in cond, name
+    # finalize and the post-release jobs hang off publish-pypi's success.
+    assert "needs.publish-pypi.result == 'success'" in str(jobs["finalize"]["if"])
+    assert "needs.finalize.result == 'success'" in str(jobs["floor-bump"]["if"])
+    assert "mode == 'release'" in str(jobs["floor-bump"]["if"])
+
+
+def test_publish_refuses_after_any_failed_build():
+    cond = str(_release_jobs()["publish-pypi"]["if"])
+    assert "!contains(needs.*.result, 'failure')" in cond
+    assert "!contains(needs.*.result, 'cancelled')" in cond
+
+
+def test_plan_exposes_every_list_a_job_iterates():
+    jobs = _release_jobs()
+    outputs = jobs["plan"]["outputs"]
+    for name, job in jobs.items():
+        matrix = str(job.get("strategy", {}).get("matrix", {}).get("include", ""))
+        if "needs.plan.outputs." in matrix:
+            key = matrix.split("needs.plan.outputs.")[1].split(")")[0]
+            assert key in outputs, f"{name} iterates plan output {key!r}, which plan doesn't expose"
+
+
+def test_pypi_publish_uses_the_pypi_environment_and_no_static_password():
+    job = _release_jobs()["publish-pypi"]
+    assert job["environment"] == "pypi"
+    step = next(s for s in job["steps"] if "gh-action-pypi-publish" in s.get("uses", ""))
+    pw = step["with"]["password"]
+    assert "RELEASE_TOKEN_FALLBACK" in pw and pw.rstrip().endswith("|| '' }}"), pw

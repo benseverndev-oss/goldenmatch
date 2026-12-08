@@ -108,7 +108,13 @@ def make_repo(tmp_path: pathlib.Path, *, n_filler: int = 30, mutate=None) -> pat
         if not c.get("dispatch_only"):
             manifest[c["path"]] = versions.get(name, "1.0.0")
 
-    state = {"components": components, "packages": packages, "manifest": manifest, "files": files}
+    state = {
+        "components": components,
+        "packages": packages,
+        "pending": None,
+        "manifest": manifest,
+        "files": files,
+    }
     if mutate:
         mutate(state)
 
@@ -122,8 +128,17 @@ def make_repo(tmp_path: pathlib.Path, *, n_filler: int = 30, mutate=None) -> pat
         "release-please-config.json",
         json.dumps({"include-component-in-tag": True, "packages": state["packages"]}),
     )
+    if state["pending"] is not None:
+        _write(tmp_path, "release-please-config.pending.json", json.dumps(state["pending"]))
     _write(tmp_path, ".release-please-manifest.json", json.dumps(state["manifest"]))
     return tmp_path
+
+
+def _move_to_pending(s, *paths):
+    """Move release-please packages from the live config to the pending file."""
+    s["pending"] = s["pending"] or {"packages": {}}
+    for path in paths:
+        s["pending"]["packages"][path] = s["packages"].pop(path)
 
 
 def problems_for(tmp_path, mutate=None, **kw) -> list[str]:
@@ -256,3 +271,100 @@ def test_python_package_with_tooling_package_json(tmp_path):
         )
 
     assert problems_for(tmp_path, m) == []
+
+
+# ---- wave 2: live vs pending release-please config ----
+
+
+def test_split_between_live_and_pending_passes(tmp_path):
+    def m(s):
+        _move_to_pending(s, "packages/typescript/goldenflow", "packages/python/filler0")
+
+    assert problems_for(tmp_path, m) == []
+
+
+def test_package_in_both_live_and_pending(tmp_path):
+    def m(s):
+        s["pending"] = {
+            "packages": {
+                "packages/typescript/goldenflow": s["packages"]["packages/typescript/goldenflow"]
+            }
+        }
+
+    out = problems_for(tmp_path, m)
+    assert any("goldenflow" in p and "both" in p for p in out)
+
+
+def test_pending_file_with_top_level_options(tmp_path):
+    def m(s):
+        _move_to_pending(s, "packages/typescript/goldenflow")
+        s["pending"]["draft"] = False
+
+    out = problems_for(tmp_path, m)
+    assert any("pending" in p and "draft" in p for p in out)
+
+
+def test_pending_package_still_checked_against_registry(tmp_path):
+    def m(s):
+        _move_to_pending(s, "packages/typescript/goldenflow")
+        s["pending"]["packages"]["packages/typescript/goldenflow"]["component"] = "goldenflow-ts"
+
+    out = problems_for(tmp_path, m)
+    assert any("goldenflow-js" in p for p in out)
+    assert any("goldenflow-ts" in p for p in out)
+
+
+def test_live_components(tmp_path):
+    root = make_repo(
+        tmp_path, mutate=lambda s: _move_to_pending(s, "packages/typescript/goldenflow")
+    )
+    live = gate.live_components(root)
+    assert "goldenmatch" in live and "goldenflow-js" not in live
+
+
+def test_real_repo_wave2_live_set():
+    """Wave 2 cuts over exactly these three; later waves extend the set."""
+    assert gate.live_components(REAL_ROOT) == {"goldenmatch", "golden-suite", "goldenmatch-native"}
+
+
+UV_LOCK = """version = 1
+
+[[package]]
+name = "goldenmatch"
+version = "3.23.0"
+source = { editable = "packages/python/goldenmatch" }
+
+[[package]]
+name = "goldenmatch-native"
+version = "0.2.3"
+source = { directory = "packages/rust/extensions/native" }
+"""
+UV_LOCK_EXTRA = {
+    "type": "toml",
+    "path": "/uv.lock",
+    "jsonpath": "$.package[?(@.name=='goldenmatch')].version",
+}
+
+
+def test_live_uv_workspace_member_must_update_uv_lock(tmp_path):
+    """A release PR bumps the version; uv.lock records it, so `uv lock --check` reds the PR."""
+
+    def m(s):
+        s["files"]["uv.lock"] = UV_LOCK
+
+    out = problems_for(tmp_path, m)
+    assert any("goldenmatch" in p and "uv.lock" in p for p in out)
+
+    def fixed(s):
+        m(s)
+        s["packages"]["packages/python/goldenmatch"]["extra-files"] = [UV_LOCK_EXTRA]
+
+    assert problems_for(tmp_path / "fixed", fixed) == []
+
+
+def test_pending_uv_workspace_member_is_not_required_yet(tmp_path):
+    def m(s):
+        s["files"]["uv.lock"] = UV_LOCK
+        _move_to_pending(s, "packages/python/goldenmatch")
+
+    assert not any("uv.lock" in p for p in problems_for(tmp_path, m))

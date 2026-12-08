@@ -32,11 +32,12 @@
   branch. Merge the workflow first, then dispatch from `main`.
 - Benches are `workflow_dispatch` on `large-new-64GB` (16c/64GB) — billable; smoke-green
   the harness in CI before dispatching the heavy run.
-- **Cut a goldenmatch release by pushing a bare `v*` tag** (`git push origin vX.Y.Z`) —
-  bump version in `pyproject.toml` + `__init__.py` + `server.json` and finalize the
-  CHANGELOG on `main` first. `publish-goldenmatch.yml` owns the GitHub Release (build →
-  PyPI → sign+attest → draft release with assets → publish); do NOT `gh release create`
-  by hand (immutable releases reject the post-publish asset attach). See
+- **Cut a goldenmatch release by merging its release-please PR.** release-please bumps
+  `pyproject.toml`, `__init__.py`, `server.json` and `uv.lock` and writes the CHANGELOG
+  section from conventional commits (edit it on the PR for narrative). `release.yml`
+  owns the GitHub Release (tag → draft → build → PyPI → attest + SBOM → assets → publish);
+  do NOT push a `v*` tag or `gh release create` by hand (immutable releases tombstone
+  the name). Details in `../operations/release-and-registries.md`. See
   [../decisions/0019-immutable-releases-publish-flow.md](../decisions/0019-immutable-releases-publish-flow.md).
 
 ## Memory & this network

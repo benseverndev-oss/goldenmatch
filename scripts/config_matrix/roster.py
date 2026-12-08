@@ -26,6 +26,7 @@ Three distinct notions of "the roster" -- they are not interchangeable:
 """
 from __future__ import annotations
 
+import json as _json
 from pathlib import Path
 
 from .registry import REGISTRY
@@ -57,10 +58,19 @@ NON_DIST_STEMS = frozenset({"containers", "mcp"})
 
 
 def publish_stems() -> list[str]:
-    return sorted(
+    """Every published distribution's stem: `publish-<stem>.yml` callers, plus the
+    components cut over to release.yml (the live release-please-config.json, see
+    docs/superpowers/specs/2026-12-07-release-pipeline-rebuild-design.md). Component
+    names follow the old file stems (`goldenmatch`, `goldenmatch-native`, `<pkg>-js`)."""
+    stems = {
         p.name[len("publish-"):-len(".yml")]
         for p in (ROOT / ".github" / "workflows").glob("publish-*.yml")
-    )
+    }
+    config = ROOT / "release-please-config.json"
+    if config.exists():
+        packages = _json.loads(config.read_text(encoding="utf-8")).get("packages", {})
+        stems |= {pkg["component"] for pkg in packages.values() if pkg.get("component")}
+    return sorted(stems)
 
 
 def derive_roster() -> tuple[list[str], list[str], list[str]]:

@@ -196,10 +196,11 @@ All scripts are stdlib-only and anchored to the repo root via `Path(__file__)`.
   refresh `commit`/`date`). It exists to catch "cut a release but never swept the
   prose surfaces" that the structural gates can't author.
 
-  Wired into `cut-goldenmatch-release.yml` as a step BEFORE the tag push, so a
-  failed sweep leaves the version name unburned (immutable releases tombstone a
-  name permanently). Emergency hotfix escape hatch: the workflow's
-  `skip_docs_sweep_gate` dispatch input, which annotates a `::warning::`.
+  Runs as `ci.yml`'s `docs_sweep` job on goldenmatch's release-please PR (and its
+  merge-queue entry), so the release can't merge, and the tag is never created,
+  until the sweep is recorded. Bump the marker in a normal PR on main, never on the
+  release branch (release-please force-pushes it). Emergency hotfix escape hatch:
+  the `docs-sweep: skip` label on the release PR, which annotates a `::warning::`.
 
   **History:** for a long time this script was wired into NO workflow -- it was
   referenced only by a path filter and this document, so the marker sat at 3.3.1
