@@ -530,11 +530,6 @@
         }
       ]
     },
-    "packages/typescript/goldenmatch-wasm-runtime": {
-      "component": "goldenmatch-wasm-runtime-js",
-      "release-type": "node",
-      "package-name": "goldenmatch-wasm-runtime"
-    },
     "packages/typescript/goldenpipe": {
       "component": "goldenpipe-js",
       "release-type": "node",

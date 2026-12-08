@@ -25,7 +25,6 @@
   "packages/python/goldenmatch-kg": "0.2.0",
   "packages/rust/extensions/native": "0.2.3",
   "packages/jvm/goldenmatch-spark": "0.2.1",
-  "packages/typescript/goldenmatch-wasm-runtime": "0.1.0",
   "packages/rust/extensions/goldenphonetic-py": "0.2.0",
   "packages/rust/extensions/goldenphonetic-core": "0.1.1",
   "packages/python/goldenpipe": "1.5.0",
