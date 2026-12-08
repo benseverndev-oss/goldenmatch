@@ -21,6 +21,6 @@ rejects them.
 
 - [ ] Tests added/updated and passing locally for the changed package
 - [ ] `pre-commit run --all-files` is clean (ruff, whitespace, no secrets)
-- [ ] Package `CHANGELOG.md` updated if behavior changed
+- [ ] PR title is a conventional commit that reads as a changelog line (goldenmatch, golden-suite and goldenmatch-native take their changelog from it; don't edit their `CHANGELOG.md`). Other packages: `CHANGELOG.md` updated if behavior changed
 - [ ] No secrets, tokens, or `.env` files committed
 - [ ] Docs / `CLAUDE.md` updated if a workflow or gotcha changed
