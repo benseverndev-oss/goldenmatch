@@ -76,7 +76,7 @@ PYPI_PACKAGES = [
     # pending, so pypistats 404s until then (tolerated; the badge preserves the prior value).
     "goldenmatch-kg",
 ]
-# Every TS package with a `publish-<pkg>-js.yml` → npm workflow.
+# Every TS package published to npm (release.yml's `<pkg>-js` components).
 NPM_PACKAGES = [
     "goldenmatch",
     "goldencheck",
@@ -86,14 +86,14 @@ NPM_PACKAGES = [
     "infermap",
     "goldencheck-types",
     # npm-only (no PyPI dist): the goldengraph Virtual Fingerprint resolver's
-    # TS/WASM surface. Published via publish-goldenprofile-js.yml (wired; the
+    # TS/WASM surface. Published via release.yml (wired; the
     # first release is pending, so download stats 404 until then — tolerated).
     "goldenprofile",
-    # npm-only: the goldengraph KG-engine TS/WASM surface (publish-goldengraph-js.yml,
+    # npm-only: the goldengraph KG-engine TS/WASM surface (release.yml,
     # wired; first release pending, stats 404 until then — tolerated).
     "goldengraph",
     # Shared WASM scorer runtime the other TS packages consume; gained its npm
-    # publisher in publish-goldenmatch-wasm-runtime-js.yml. First release pending,
+    # publisher in release.yml. First release pending,
     # 404 tolerated until then.
     "goldenmatch-wasm-runtime",
 ]

@@ -440,8 +440,7 @@ npm run dev                      # tsup --watch
 - **#855 parity ports (2 profilers + 4 relations).** `freshness` (`future_dated` + name-gated `stale_data`) and `fuzzy-values` (`fuzzy_duplicate_values`, trigram+prefix blocking + Levenshtein ratio ≥ 0.82, union-find clusters) join `COLUMN_PROFILERS` (now **12**, fuzzy then freshness after the base 10). `composite-key`, `approx-duplicate`, `functional-dependency`, `approx-fd` join `RELATION_PROFILERS` (now **9**, in Python order after `identity-safe-pk`). All mirror the Python **fallback** path (native kernels are Python-only by design); `composite-key`/`functional-dependency` use the new `TabularData.nUniqueTuple`. **Freshness is unit-test-only** — the CSV golden harness reads dates as `Utf8` (`pl.read_csv` `try_parse_dates=False`), so it can't exercise date-dtype-gated logic. Parity goldens for the other five + the `confidence`/`affected_rows` + fail-on-missing hardening of `tests/parity/parity.test.ts` are a **follow-up** (need a Python run of `scripts/gen_parity_goldens_js.py`, which now emits `affected_rows`).
 
 ### Publishing
-- npm publish: push tag `goldencheck-js-v*` triggers `.github/workflows/publish-goldencheck-js.yml`
-- Requires `NPM_TOKEN` GitHub secret
+- npm publish: merge the `goldencheck-js` release-please PR; `release.yml` packs and publishes it (npm trusted publishing).
 - Root `package.json` is orchestrator only (not a workspace): `npm run build:js`, `npm run test:js`
 
 ### Gotchas

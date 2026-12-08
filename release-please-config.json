@@ -443,6 +443,136 @@
           "jsonpath": "$.package[?(@.name.value=='goldenflow-native')].version"
         }
       ]
+    },
+    "packages/typescript/goldenanalysis": {
+      "component": "goldenanalysis-js",
+      "release-type": "node",
+      "package-name": "goldenanalysis",
+      "extra-files": [
+        {
+          "type": "generic",
+          "path": "src/index.ts"
+        },
+        {
+          "type": "generic",
+          "path": "src/node/mcp/server.ts"
+        }
+      ]
+    },
+    "packages/typescript/goldencheck": {
+      "component": "goldencheck-js",
+      "release-type": "node",
+      "package-name": "goldencheck",
+      "extra-files": [
+        {
+          "type": "generic",
+          "path": "src/cli.ts"
+        },
+        {
+          "type": "generic",
+          "path": "src/core/engine/notifier.ts"
+        },
+        {
+          "type": "generic",
+          "path": "src/node/a2a/server.ts"
+        },
+        {
+          "type": "generic",
+          "path": "src/node/mcp/server.ts"
+        }
+      ]
+    },
+    "packages/typescript/goldencheck-types": {
+      "component": "goldencheck-types-js",
+      "release-type": "node",
+      "package-name": "goldencheck-types"
+    },
+    "packages/typescript/goldenflow": {
+      "component": "goldenflow-js",
+      "release-type": "node",
+      "package-name": "goldenflow",
+      "extra-files": [
+        {
+          "type": "generic",
+          "path": "src/cli.ts"
+        },
+        {
+          "type": "generic",
+          "path": "src/node/a2a/server.ts"
+        },
+        {
+          "type": "generic",
+          "path": "src/node/api/server.ts"
+        },
+        {
+          "type": "generic",
+          "path": "src/node/mcp/server.ts"
+        }
+      ]
+    },
+    "packages/typescript/goldengraph": {
+      "component": "goldengraph-js",
+      "release-type": "node",
+      "package-name": "goldengraph"
+    },
+    "packages/typescript/goldenmatch": {
+      "component": "goldenmatch-js",
+      "release-type": "node",
+      "package-name": "goldenmatch",
+      "extra-files": [
+        {
+          "type": "generic",
+          "path": "src/node/a2a/server.ts"
+        },
+        {
+          "type": "generic",
+          "path": "src/node/mcp/server.ts"
+        }
+      ]
+    },
+    "packages/typescript/goldenmatch-wasm-runtime": {
+      "component": "goldenmatch-wasm-runtime-js",
+      "release-type": "node",
+      "package-name": "goldenmatch-wasm-runtime"
+    },
+    "packages/typescript/goldenpipe": {
+      "component": "goldenpipe-js",
+      "release-type": "node",
+      "package-name": "goldenpipe",
+      "extra-files": [
+        {
+          "type": "generic",
+          "path": "src/cli.ts"
+        },
+        {
+          "type": "generic",
+          "path": "src/node/a2a/server.ts"
+        },
+        {
+          "type": "generic",
+          "path": "src/node/api/server.ts"
+        },
+        {
+          "type": "generic",
+          "path": "src/node/mcp/server.ts"
+        }
+      ]
+    },
+    "packages/typescript/goldenprofile": {
+      "component": "goldenprofile-js",
+      "release-type": "node",
+      "package-name": "goldenprofile"
+    },
+    "packages/typescript/infermap": {
+      "component": "infermap-js",
+      "release-type": "node",
+      "package-name": "infermap",
+      "extra-files": [
+        {
+          "type": "generic",
+          "path": "src/node/mcp/server.ts"
+        }
+      ]
     }
   }
 }

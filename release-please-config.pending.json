@@ -1,39 +1,9 @@
 {
   "$comment": "Release-please packages for components still published by their old workflows. release-please never reads this file. Each rebuild wave moves its components into release-please-config.json and deletes their old workflows in the same PR; check_release_registry.py checks the union against .github/release/artifacts.json. Spec: docs/superpowers/specs/2026-12-07-release-pipeline-rebuild-design.md",
   "packages": {
-    "packages/typescript/goldenanalysis": {
-      "component": "goldenanalysis-js",
-      "release-type": "node",
-      "package-name": "goldenanalysis"
-    },
-    "packages/typescript/goldencheck": {
-      "component": "goldencheck-js",
-      "release-type": "node",
-      "package-name": "goldencheck"
-    },
-    "packages/typescript/goldencheck-types": {
-      "component": "goldencheck-types-js",
-      "release-type": "node",
-      "package-name": "goldencheck-types"
-    },
     "packages/rust/extensions/goldenflow-duckdb": {
       "component": "goldenflow-duckdb",
       "release-type": "rust"
-    },
-    "packages/typescript/goldenflow": {
-      "component": "goldenflow-js",
-      "release-type": "node",
-      "package-name": "goldenflow"
-    },
-    "packages/typescript/goldengraph": {
-      "component": "goldengraph-js",
-      "release-type": "node",
-      "package-name": "goldengraph"
-    },
-    "packages/typescript/goldenmatch": {
-      "component": "goldenmatch-js",
-      "release-type": "node",
-      "package-name": "goldenmatch"
     },
     "packages/rust/extensions/postgres": {
       "component": "goldenmatch-pg",
@@ -42,26 +12,6 @@
     "packages/jvm/goldenmatch-spark": {
       "component": "goldenmatch-spark",
       "release-type": "simple"
-    },
-    "packages/typescript/goldenmatch-wasm-runtime": {
-      "component": "goldenmatch-wasm-runtime-js",
-      "release-type": "node",
-      "package-name": "goldenmatch-wasm-runtime"
-    },
-    "packages/typescript/goldenpipe": {
-      "component": "goldenpipe-js",
-      "release-type": "node",
-      "package-name": "goldenpipe"
-    },
-    "packages/typescript/goldenprofile": {
-      "component": "goldenprofile-js",
-      "release-type": "node",
-      "package-name": "goldenprofile"
-    },
-    "packages/typescript/infermap": {
-      "component": "infermap-js",
-      "release-type": "node",
-      "package-name": "infermap"
     }
   }
 }

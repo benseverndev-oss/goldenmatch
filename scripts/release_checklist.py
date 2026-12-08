@@ -118,7 +118,7 @@ patterns:
 
 {chr(10).join(f"- `{p}`" for p in tag_patterns)}
 
-The remaining old `publish-*.yml` workflows (npm and the bespoke streams) use
+The remaining old `publish-*.yml` workflows (the bespoke streams) use
 these environments too, but they run on a release tag (every prefix above is
 listed) or are dispatched from `main`, and the policy allows both. Only a dispatch from a
 feature branch is blocked, which is the point.

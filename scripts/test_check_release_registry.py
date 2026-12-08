@@ -323,18 +323,18 @@ def test_live_components(tmp_path):
 
 
 def test_real_repo_live_set():
-    """Waves 2 and 3: every PyPI wheel and both crates. npm (wave 4) and the
+    """Waves 2-4: every PyPI wheel, both crates and every npm package. The
     bespoke streams (wave 5) are still pending."""
     live = gate.live_components(REAL_ROOT)
     reg = json.loads((REAL_ROOT / ".github/release/artifacts.json").read_text(encoding="utf-8"))
-    wave3_kinds = {"python", "native", "crate"}
+    cut_over_kinds = {"python", "native", "crate", "js"}
     want = {
         n
         for n, c in reg["components"].items()
-        if not c.get("dispatch_only") and set(c["kinds"]) <= wave3_kinds
+        if not c.get("dispatch_only") and set(c["kinds"]) <= cut_over_kinds
     }
     assert live == want
-    assert not any(n.endswith("-js") for n in live)
+    assert {"goldenmatch-pg", "goldenmatch-spark", "goldenflow-duckdb"}.isdisjoint(live)
 
 
 UV_LOCK = """version = 1

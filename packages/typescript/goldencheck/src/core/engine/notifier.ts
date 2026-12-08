@@ -91,7 +91,7 @@ export async function sendWebhook(
 
   const payload = {
     tool: "goldencheck-js",
-    version: "0.9.0",
+    version: "0.9.0", // x-release-please-version
     trigger,
     file,
     health_grade: grade,
