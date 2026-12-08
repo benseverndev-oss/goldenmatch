@@ -203,7 +203,7 @@ wasm-hostile deps.
    `duckdb/tests/` (incl. a byte-parity check vs the Python/kernel reference).
 2. Postgres: a `#[pg_extern]` in `postgres/src/kernels.rs` (native-direct, no
    CPython); **new** SQL version (base + migration), `.control` + Cargo bumps,
-   `cp` lines in `ci.yml` + `publish-goldenmatch-pg.yml`; a `rust_pgrx` smoke
+   `cp` lines in `ci.yml`'s `rust_pgrx` smoke (the release build, `_build-pg.yml`, globs `sql/*.sql`, so nothing to list there); a `rust_pgrx` smoke
    with a config validated against the reference. `pgrx_sql_sync` (CI) verifies
    the function is wired into the SQL.
 

@@ -80,11 +80,11 @@ executors](#what-still-needs-python-on-the-executors), which exists because
 ## Get it
 
 Download `goldenmatch-spark.jar` from a
-[`goldenmatch-spark-v*` release](https://github.com/benseverndev-oss/goldenmatch/releases?q=goldenmatch-spark).
+[`goldenmatch-spark` release](https://github.com/benseverndev-oss/goldenmatch/releases?q=goldenmatch-spark).
 Each release carries a `.sha256` beside it.
 
 ```bash
-gh release download goldenmatch-spark-v1.0.0 \
+gh release download <tag> \
   --repo benseverndev-oss/goldenmatch --pattern 'goldenmatch-spark.jar*'
 sha256sum -c goldenmatch-spark.jar.sha256
 ```
@@ -210,9 +210,10 @@ back silently, which is the exact failure this is built to prevent.
 
 ## Release
 
-Push a `goldenmatch-spark-vX.Y.Z` tag. `publish-goldenmatch-spark-jar.yml` builds
-both architectures, self-tests each on its own hardware, runs the assembled jar,
-then creates the release and attaches the jar.
+Merge the release-please PR (the version lives in `version.txt`). `release.yml`
+builds both architectures via `_build-spark-jar.yml`, self-tests each on its own
+hardware, runs the assembled jar, then attaches `goldenmatch-spark.jar` and its
+`.sha256` to the release. Never push a tag by hand.
 
 Do **not** `gh release create` the tag first. This repo has immutable releases
 enabled, which seals assets at publish time -- a pre-created release makes the
@@ -220,6 +221,6 @@ attach step fail, and a tag consumed by an immutable release is burned
 permanently (`gh release delete --cleanup-tag` does not free it). The workflow
 creates the release as a draft, attaches, then publishes. Let it own that.
 
-To exercise the whole pipeline without spending a tag, dispatch it with
-`dry_run: true`: it builds, tests, and uploads the jar as a run artifact,
-publishing nothing.
+To exercise the whole pipeline without spending a tag, dispatch `release.yml`
+with `mode=dry-run component=goldenmatch-spark`: it builds and tests, publishing
+nothing.

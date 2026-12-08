@@ -34,14 +34,14 @@ grained source of truth; this node carries the durable shape).
   access is the product for a local-first tool; containment is deploy-
   time policy via `GOLDENMATCH_ALLOWED_ROOT`).
 - **#770 — Signed-Releases (Scorecard 0->8):** `publish-goldenmatch-pg.yml`
-  now cosign-keyless-signs each tarball (`.sigstore` bundle) + attaches
+  (since folded into `release.yml` + `_build-pg.yml`) now cosign-keyless-signs each tarball (`.sigstore` bundle) + attaches
   GitHub build provenance (`.intoto.jsonl`) on release; new
   `sign-release-assets.yml` retro-signed goldenmatch-pg v0.6.0/v0.7.0
   (signature only; no retroactive provenance). Scores 10 automatically
   on the next pg release.
 - **#772 — TokenPermissions last grant (Scorecard 0->10):**
   `update-download-badges` `contents: write` and `publish-containers`
-  `packages: write` moved to job level; resolves the third dismissed
+  (now `containers.yml`) `packages: write` moved to job level; resolves the third dismissed
   finding.
 - **#778 — Fuzzing (Python, Scorecard):** hypothesis property suite
   (`tests/test_property_invariants.py`); also fixed hypothesis missing

@@ -109,7 +109,7 @@ def main() -> int:
               "base SQL (and the chained migration). If you added a NEW function, "
               "bump the extension version: new sql/goldenmatch_pg--<X.Y.Z>.sql "
               "base + --<prev>--<X.Y.Z>.sql migration + .control default_version "
-              "+ Cargo version + the cp lines in ci.yml / publish-goldenmatch-pg.yml "
+              "+ Cargo version + the cp lines in ci.yml "
               "(see packages/rust/extensions/CLAUDE.md).")
         return 1
 

@@ -782,7 +782,7 @@ jobs:
           # Rust-JNI + Scala build (`scripts/build_spark_jar.sh`), so building
           # it in this lane would add a cargo and JDK toolchain to a job whose
           # point is measuring a cluster, and would measure a DIFFERENT jar than
-          # the one that ships. `publish-goldenmatch-spark-jar.yml` already
+          # the one that ships. `_build-spark-jar.yml` already
           # produces a tested artifact; use that.
           #
           # Checksum verified. A silently truncated download would surface as a

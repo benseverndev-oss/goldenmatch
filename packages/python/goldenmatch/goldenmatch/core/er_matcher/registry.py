@@ -4,7 +4,7 @@ The repo holds ONLY the pin (URL + sha256), never the weights (spec §5). On fir
 use, ``resolve_model`` downloads the GGUF to a local cache and verifies its
 sha256 -- never-black-box: the exact bytes are pinned and checked. The URL is a
 direct-download **GitHub Release asset** in the project's own org (published by
-the ``publish-er-matcher`` workflow); ghcr/OCI is an alternative that needs an
+``release.yml``'s ``gguf`` mode); ghcr/OCI is an alternative that needs an
 OCI puller (deferred).
 
 Weights are published only after the P5 eval gate passes; until then the specs

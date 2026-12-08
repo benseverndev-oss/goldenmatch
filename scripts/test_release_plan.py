@@ -142,10 +142,11 @@ def test_dispatch_rejects_unknown_component(tmp_path):
 
 
 def test_unbuilt_kinds_are_reported_not_dropped():
-    # pg has no builder until wave 5: a plan containing it must say so, so the
-    # workflow fails instead of going green having built nothing.
-    p = plan.from_release_please(rp_outputs(**{"packages/rust/extensions/postgres": "0.6.0"}), REG)
-    assert p["unbuilt"] == ["goldenmatch-pg:pg"]
+    # A kind with no builder must say so, so the workflow fails instead of going
+    # green having built nothing. (`container` images are pushed after finalize,
+    # from the component's `images`, never as a build kind.)
+    p = plan.from_release_please(rp_outputs(**{"packages/x/two": "1.0.0"}), REG)
+    assert p["unbuilt"] == ["two-kind:container"]
 
 
 def test_github_output_lines():
@@ -272,6 +273,8 @@ def test_components_output_carries_what_publish_needs():
         "mcp": True,
         "floor_dependents": ["golden-suite"],
         "latest": True,
+        "images": [],
+        "expected_assets": 0,
     }
     assert nat["artifact_pattern"] == "dist-goldenmatch-native-{linux,windows,macos,sdist}*"
     assert nat["latest"] is False and nat["mcp"] is False
@@ -299,9 +302,9 @@ def test_dry_run_is_allowed_for_any_component(tmp_path):
 
 
 def test_release_of_a_kind_with_no_publisher_is_refused():
-    out = rp_outputs(**{"packages/rust/extensions/postgres": "0.21.0"})
+    out = rp_outputs(**{"packages/x/two": "1.0.0"})
     with pytest.raises(plan.PlanError, match="no publisher"):
-        plan.from_release_please(out, REG, live=LIVE | {"goldenmatch-pg"})
+        plan.from_release_please(out, REG, live=LIVE | {"two-kind"})
 
 
 def test_mcp_sync_plan(tmp_path):
@@ -411,8 +414,15 @@ def test_jobs_holding_a_registry_identity_never_run_on_a_dry_run():
         cond = str(jobs[name]["if"])
         assert "mode == 'release'" in cond and "mode == 'republish'" in cond, name
         assert "dry-run" not in cond, name
-    # finalize and the post-release jobs hang off publish-pypi's success.
-    assert "needs.publish-pypi.result == 'success'" in str(jobs["finalize"]["if"])
+    # finalize publishes releases: never on a dry run, and never past a failed
+    # build or publish (all of which it needs).
+    fin = str(jobs["finalize"]["if"])
+    assert "dry-run" not in fin and "mode == 'release'" in fin and "mode == 'cut'" in fin
+    assert "!contains(needs.*.result, 'failure')" in fin
+    assert {"publish-pypi", "publish-crates", "publish-npm"} <= set(jobs["finalize"]["needs"])
+    for name in ("cut", "gguf"):
+        cond = str(jobs[name]["if"])
+        assert "mode == 'cut'" in cond or "mode == 'gguf'" in cond, name
     assert "needs.finalize.result == 'success'" in str(jobs["floor-bump"]["if"])
     floor = str(jobs["floor-bump"]["if"])
     # A republish finishes a release whose finalize failed, so it bumps floors too.
@@ -508,3 +518,93 @@ def test_pypi_publish_uses_the_pypi_environment_and_no_static_password():
     step = next(s for s in job["steps"] if "gh-action-pypi-publish" in s.get("uses", ""))
     pw = step["with"]["password"]
     assert "RELEASE_TOKEN_FALLBACK" in pw and pw.rstrip().endswith("|| '' }}"), pw
+
+
+# ---- wave 5: GitHub-Release-only streams, cut, containers ----
+
+PG = {
+    "goldenmatch-pg": {
+        "path": "packages/rust/extensions/postgres",
+        "tag_prefix": "goldenmatch-pg-v",
+        "kinds": ["pg"],
+        "dispatch_only": True,
+        "images": ["goldenmatch-extensions"],
+        "build": {"expected_assets": 3},
+    }
+}
+
+
+def _pg_repo(tmp_path, version="0.21.0"):
+    d = tmp_path / "packages/rust/extensions/postgres"
+    d.mkdir(parents=True)
+    (d / "Cargo.toml").write_text(
+        "\n".join(["[package]", 'name="goldenmatch_pg"', f'version="{version}"', ""])
+    )
+    return tmp_path
+
+
+def test_cut_releases_a_dispatch_only_component_at_its_declared_version(tmp_path):
+    p = plan.from_dispatch("goldenmatch-pg", "cut", {**REG, **PG}, _pg_repo(tmp_path), live=LIVE)
+    assert p["mode"] == "cut"
+    (c,) = p["published"]
+    assert (c["component"], c["registry"], c["tag"]) == (
+        "goldenmatch-pg",
+        "github",
+        "goldenmatch-pg-v0.21.0",
+    )
+    assert c["expected_assets"] == 3
+    assert p["pg"][0]["version"] == "0.21.0" and not p["unbuilt"]
+    assert p["containers"] == [
+        {
+            "component": "goldenmatch-pg",
+            "image": "goldenmatch-extensions",
+            "version": "0.21.0",
+            "tag": "goldenmatch-pg-v0.21.0",
+        }
+    ]
+
+
+def test_cut_is_refused_for_a_release_please_component(tmp_path):
+    d = tmp_path / "packages/python/goldenmatch"
+    d.mkdir(parents=True)
+    (d / "pyproject.toml").write_text(
+        "\n".join(["[project]", 'name="goldenmatch"', 'version="3.24.0"', ""])
+    )
+    with pytest.raises(plan.PlanError, match="cut is only for"):
+        plan.from_dispatch("goldenmatch", "cut", REG, tmp_path, live=LIVE)
+
+
+def test_a_dispatch_only_component_can_be_republished():
+    p = plan.from_tag("goldenmatch-pg-v0.21.0", "republish", {**REG, **PG}, live=LIVE)
+    assert [c["component"] for c in p["published"]] == ["goldenmatch-pg"]
+
+
+def test_github_assets_streams_publish_to_the_release_only():
+    reg = {
+        **REG,
+        "goldenmatch-spark": {
+            "path": "packages/jvm/goldenmatch-spark",
+            "tag_prefix": "goldenmatch-spark-v",
+            "kinds": ["spark-jar"],
+        },
+    }
+    out = {
+        "releases_created": "true",
+        "paths_released": json.dumps(["packages/jvm/goldenmatch-spark"]),
+        "packages/jvm/goldenmatch-spark--version": "0.3.0",
+        "packages/jvm/goldenmatch-spark--tag_name": "goldenmatch-spark-v0.3.0",
+    }
+    p = plan.from_release_please(out, reg, live={"goldenmatch-spark"})
+    assert [c["registry"] for c in p["published"]] == ["github"]
+    assert not p["pypi"] and not p["npm"] and not p["crates"]
+    assert "has_spark-jar=true" in plan.github_output(p)
+
+
+def test_finalize_waits_for_every_builder_and_cut():
+    needs = set(_release_jobs()["finalize"]["needs"])
+    assert {"build-pg", "build-spark-jar", "build-duckdb-ext", "cut"} <= needs
+
+
+def test_no_job_deletes_or_hand_creates_a_published_release():
+    text = (plan.ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+    assert "--cleanup-tag" not in text and "gh release delete" not in text

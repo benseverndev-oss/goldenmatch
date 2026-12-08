@@ -6,7 +6,7 @@ Motivation
 Only `ci-required` gates PRs. The suite also carries ~90 *separate* workflows
 (`push` / `schedule` triggered) that are NOT in `ci-required` -- so when one of
 them goes red on `main` (e.g. `goldengraph-pipeline`,
-`publish-containers`), nothing surfaces it: PRs stay green,
+`containers`), nothing surfaces it: PRs stay green,
 the merge queue is unaffected, and the red rots for days. This closes that gap.
 
 What it does

@@ -73,7 +73,7 @@ Specific traps in this package that have each cost real time, with the incident 
 - DuckDB `.pl()` (Polars conversion) requires `pyarrow` as a dependency
 - Rust `cargo` defaults `CARGO_HOME` to the drive root on Windows when CWD is D: -- always set `CARGO_HOME="C:/Users/bsevern/.cargo"` explicitly
 - `winget install Rustlang.Rustup` fails silently on Windows without Developer Mode -- use `rustup-init.exe -y` with `RUSTUP_WINDOWS_PATH_TYPE=hardlink`
-- SQL-extension CI is IN this monorepo: `ci.yml`'s `rust_pgrx` lane (ci-required, PG 15/16/17, `cargo pgrx install` + psql smoke) builds/tests the Postgres extension; `publish-goldenmatch-pg.yml` and `release.yml` (goldenmatch-duckdb) cut the releases (tags `goldenmatch-pg-v*` / `goldenmatch-duckdb-v*`). No separate extensions-repo CI.
+- SQL-extension CI is IN this monorepo: `ci.yml`'s `rust_pgrx` lane (ci-required, PG 15/16/17, `cargo pgrx install` + psql smoke) builds/tests the Postgres extension; `release.yml` cuts the releases (goldenmatch-duckdb on its release-please PR; goldenmatch-pg by `mode=cut component=goldenmatch-pg` dispatch; tags `goldenmatch-pg-v*` / `goldenmatch-duckdb-v*`). No separate extensions-repo CI.
 - Trunk (pgt.dev) shut down July 2025 -- do not reference it for Postgres extension distribution
 - dbdev (database.dev) only supports SQL/PL/pgSQL extensions (TLE) -- compiled C extensions not eligible
 - `typing_extensions` on Ubuntu CI: system package at `/usr/lib/python3/dist-packages/` overrides pip install -- must `sudo rm -f` the system file first
