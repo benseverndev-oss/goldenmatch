@@ -255,6 +255,22 @@ def check(root: pathlib.Path) -> tuple[list[str], int]:
                     f"{native}'s floor_dependents, so a native release won't bump it"
                 )
 
+    # release-please parses a toml extra-file with a tagging parser that wraps every scalar as
+    # {value, start, end}, so a filter must compare `@.<key>.value`. `@.name=='x'` compares the
+    # wrapper object, matches nothing, and release-please only logs "No entries modified": the
+    # release PR silently skips the file (goldenmatch 3.23.1's PR left uv.lock stale).
+    for path, pkg in packages.items():
+        for e in pkg.get("extra-files", []):
+            if not isinstance(e, dict) or e.get("type") != "toml":
+                continue
+            for key in re.findall(
+                r"@\.([A-Za-z_][\w-]*)(?!\.value)\s*[=!<>]", e.get("jsonpath", "")
+            ):
+                problems.append(
+                    f"{pkg.get('component')}: toml extra-file {e.get('path')} filters on "
+                    f"@.{key}, which release-please never matches; use @.{key}.value"
+                )
+
     lock_file = root / "uv.lock"
     if lock_file.exists():
         lock = tomllib.loads(lock_file.read_text(encoding="utf-8"))
@@ -267,7 +283,7 @@ def check(root: pathlib.Path) -> tuple[list[str], int]:
             lock_name = editable.get(path)
             if lock_name is None:
                 continue
-            want = f"$.package[?(@.name=='{lock_name}')].version"
+            want = f"$.package[?(@.name.value=='{lock_name}')].version"
             has = any(
                 isinstance(e, dict)
                 and e.get("type") == "toml"
