@@ -80,6 +80,59 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
+  # A release PR bumps versions that generated docs print (api-surface.mdx's
+  # version table, llms.txt counts...). The old cut-*-release workflows ran
+  # regen_docs.py; release-please doesn't, so docs_regen reds every release PR.
+  # Regenerate on each release PR branch release-please created or rewrote, and
+  # push the result with the App token so the PR's CI reruns on it.
+  release-pr-docs:
+    needs: release-please
+    if: "!cancelled() && needs.release-please.result == 'success' && fromJSON(needs.release-please.outputs.rp).prs_created == 'true'"
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        branch: ${{ fromJSON(fromJSON(needs.release-please.outputs.rp).prs).*.headBranchName }}
+    steps:
+      - id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        with:
+          app-id: ${{ secrets.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6
+        with:
+          ref: ${{ matrix.branch }}
+          token: ${{ steps.app.outputs.token }}
+          persist-credentials: true  # zizmor: ignore[artipacked] the push below needs it; no artifact is uploaded
+      - uses: astral-sh/setup-uv@caf0cab7a618c569241d31dcd442f54681755d39  # v3
+        with:
+          enable-cache: false
+      - run: uv sync --all-packages --no-install-package goldenmatch-native --no-install-package goldenflow-native
+      - name: Regenerate derived docs
+        run: uv run python scripts/regen_docs.py
+        env:
+          POLARS_SKIP_CPU_CHECK: "1"
+          GOLDENMATCH_NATIVE: "0"
+      - name: Commit and push any drift
+        env:
+          BRANCH: ${{ matrix.branch }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet; then echo "generated docs already current on $BRANCH"; exit 0; fi
+          git status --short
+          bot="${APP_SLUG}[bot]"
+          id=$(gh api "/users/${bot}" --jq .id)
+          git config user.name "$bot"
+          git config user.email "${id}+${bot}@users.noreply.github.com"
+          git commit -am "docs: regenerate derived docs for the release"
+          git push origin "HEAD:refs/heads/${BRANCH}"
+
   plan:
     needs: release-please
     # Runs after a release-please run, or straight away on a dispatch (where
