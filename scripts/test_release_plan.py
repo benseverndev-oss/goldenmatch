@@ -460,6 +460,14 @@ def test_npm_publish_uses_the_npm_environment_and_oidc_by_default():
     assert "RELEASE_TOKEN_FALLBACK" in token and token.rstrip().endswith("|| '' }}"), token
 
 
+def test_npm_publish_passes_the_tarball_as_a_local_path():
+    # npm reads a bare "dist/x.tgz" as a GitHub user/repo shorthand and tries to
+    # clone it over SSH; every wave-4 npm publish failed that way.
+    job = _release_jobs()["publish-npm"]
+    tgz = next(s for s in job["steps"] if s.get("id") == "tgz")
+    assert 'echo "file=./${files[0]}"' in tgz["run"]
+
+
 def test_a_js_release_publishes_to_npm():
     out = rp_outputs(**{"packages/typescript/goldenflow": "0.21.0"})
     p = plan.from_release_please(out, REG, live={"goldenflow-js"})
