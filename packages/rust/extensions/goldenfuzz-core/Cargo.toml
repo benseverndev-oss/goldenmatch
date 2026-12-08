@@ -20,6 +20,9 @@ documentation = "https://docs.rs/goldenfuzz-core"
 # crates.io renders this; without it the package page is a one-line
 # description, which is exactly the "reverse-engineer it" situation.
 readme = "README.md"
+# The Python parity/bench/table-generation helpers are for working on the
+# crate, not for using it.
+exclude = ["scripts/"]
 keywords = ["fuzzy", "string-matching", "levenshtein", "jaro-winkler", "rapidfuzz"]
 categories = ["text-processing", "algorithms"]
 
