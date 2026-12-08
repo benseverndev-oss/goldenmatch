@@ -5,7 +5,7 @@ Settings only a repository or registry admin can enter, for the release pipeline
 in `.github/workflows/release.yml`. Spec:
 `docs/superpowers/specs/2026-12-07-release-pipeline-rebuild-design.md`.
 
-Sections 1 and 2 are done, except the `pypi` policy. Do section 3 per
+Sections 1 and 2 are done. Do section 3 per
 component, at the moment that component is cut over (see the timing note
 there). Section 4 tracks the cutover.
 
@@ -39,7 +39,7 @@ publisher names it.
 
 | Environment | Deployment policy | Used by |
 | --- | --- | --- |
-| `pypi` | **not yet**: add it now (wave 2) | PyPI publish |
+| `pypi` | set 2026-12-08 | PyPI publish |
 | `npm` | set 2026-12-07 | npm publish |
 | `crates` | set 2026-12-07 | crates.io publish |
 | `ghcr` | set 2026-12-07 | container push |
@@ -88,7 +88,7 @@ patterns:
 - `infermap-v*`
 - `v*`
 
-`pypi` waited for the first PyPI cutover. The old `publish-*.yml` workflows
+`pypi` waited for the first PyPI cutover (wave 2). The old `publish-*.yml` workflows
 still use it, but they run on a release tag (every prefix above is listed) or
 are dispatched from `main`, and the policy allows both. Only a dispatch from a
 feature branch is blocked, which is the point.
@@ -190,8 +190,9 @@ publisher (section 3), or add it to `RELEASE_TOKEN_FALLBACK` (a JSON list, e.g.
 `["golden-suite"]`).
 
 release-please runs only once the repository variable `RELEASE_PLEASE_ENABLED`
-is `true`. Set it once, after wave 2 merges and the three wave-2 publishers are
-registered. It then opens one standing release PR per cut-over component.
+is `true`. It was set 2026-12-08, once wave 2 merged and the three wave-2
+PyPI publishers were registered. It opens one standing release PR per cut-over
+component.
 
 ## 5. After every component has released once through OIDC
 
