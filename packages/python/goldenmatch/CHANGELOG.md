@@ -4,6 +4,19 @@ All notable changes to GoldenMatch are documented in this file.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follows [Semantic Versioning](https://semver.org/) (strict after v1.0.0).
 
+## [3.23.1](https://github.com/benseverndev-oss/goldenmatch/compare/v3.23.0...v3.23.1) (2026-12-08)
+
+
+### Bug fixes
+
+* **goldenflow,goldenmatch:** stop rewriting id columns as phone numbers ([#3238](https://github.com/benseverndev-oss/goldenmatch/issues/3238)) ([cf40dfe](https://github.com/benseverndev-oss/goldenmatch/commit/cf40dfe09760b3ab119d87c038a56d1dab35a819))
+
+
+### Performance
+
+* **identity:** halve the 14M identity resolve (bulk weak clusters, COPY relationship reconcile) ([#3239](https://github.com/benseverndev-oss/goldenmatch/issues/3239)) ([dc66e7e](https://github.com/benseverndev-oss/goldenmatch/commit/dc66e7e4f47f81db3d9fa3b36f7908728018ae21))
+* **pipeline:** convert a polars input to Arrow once at ingest ([#3231](https://github.com/benseverndev-oss/goldenmatch/issues/3231)) ([f71af09](https://github.com/benseverndev-oss/goldenmatch/commit/f71af09fa19e90c8a6fe34741fc8654e1af182b2))
+
 ## [3.23.0] - 2026-11-20
 
 <!-- README-callout
