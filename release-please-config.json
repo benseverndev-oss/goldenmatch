@@ -565,7 +565,6 @@
     },
     "packages/typescript/infermap": {
       "component": "infermap-js",
-      "release-as": "0.8.1",
       "release-type": "node",
       "package-name": "infermap",
       "extra-files": [
