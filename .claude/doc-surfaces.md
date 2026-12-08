@@ -40,6 +40,11 @@ thing to grep for.
 
 - **`packages/python/<pkg>/CHANGELOG.md`** (Keep-a-Changelog). The release section
   is the source of truth; the homepage callout + version-consistency gate read it.
+- **Components on `release.yml` (goldenmatch, golden-suite, goldenmatch-native):**
+  release-please writes the changelog from conventional commit titles (the squashed
+  PR title). Don't edit their `CHANGELOG.md` or add an `[Unreleased]` section; write
+  the PR title as the changelog line. A README callout goes under the version
+  heading on the release PR.
 - The `version_consistency` CI gate requires `pyproject.toml` == `<pkg>/__init__.py`
   == `server.json` (`.version` + `packages[].version`) in lockstep. Bump all three.
 
