@@ -88,7 +88,7 @@ patterns:
 - `infermap-v*`
 - `v*`
 
-The remaining old `publish-*.yml` workflows (npm and the bespoke streams) use
+The remaining old `publish-*.yml` workflows (the bespoke streams) use
 these environments too, but they run on a release tag (every prefix above is
 listed) or are dispatched from `main`, and the policy allows both. Only a dispatch from a
 feature branch is blocked, which is the point.
@@ -181,7 +181,7 @@ exist; crates.io requires a manual first publish for new ones.
 ## 4. Cutover
 
 Components published by `release.yml` today (in `release-please-config.json`):
-`golden-suite`, `goldenanalysis`, `goldenanalysis-native`, `goldencheck`, `goldencheck-native`, `goldencheck-types`, `goldenflow`, `goldenflow-native`, `goldenfuzz`, `goldenfuzz-core`, `goldengraph`, `goldengraph-native`, `goldenmatch`, `goldenmatch-duckdb`, `goldenmatch-embed`, `goldenmatch-hnsw`, `goldenmatch-kg`, `goldenmatch-native`, `goldenphonetic`, `goldenphonetic-core`, `goldenpipe`, `goldenpipe-native`, `goldenprofile-native`, `goldensuite-mcp`, `infermap`, `infermap-native`. Everything else is in
+`golden-suite`, `goldenanalysis`, `goldenanalysis-js`, `goldenanalysis-native`, `goldencheck`, `goldencheck-js`, `goldencheck-native`, `goldencheck-types`, `goldencheck-types-js`, `goldenflow`, `goldenflow-js`, `goldenflow-native`, `goldenfuzz`, `goldenfuzz-core`, `goldengraph`, `goldengraph-js`, `goldengraph-native`, `goldenmatch`, `goldenmatch-duckdb`, `goldenmatch-embed`, `goldenmatch-hnsw`, `goldenmatch-js`, `goldenmatch-kg`, `goldenmatch-native`, `goldenmatch-wasm-runtime-js`, `goldenphonetic`, `goldenphonetic-core`, `goldenpipe`, `goldenpipe-js`, `goldenpipe-native`, `goldenprofile-js`, `goldenprofile-native`, `goldensuite-mcp`, `infermap`, `infermap-js`, `infermap-native`. Everything else is in
 `release-please-config.pending.json` and still publishes through its old
 workflow.
 

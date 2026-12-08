@@ -430,7 +430,6 @@ The bare `goldenmatch` root (`src/index.ts`) is **batteries-included**: it re-ex
 - Default timeout 5s. Heavier integration tests (PPRL multi-level, postflight end-to-end) need `{ timeout: 15000 }`. CI concurrent load has bitten this (cost a release: v0.3.0 → v0.3.1).
 
 ## Publish workflow
-- `.github/workflows/publish-goldenmatch-js.yml` at monorepo root. Triggers on `goldenmatch-js-v*` tag or `workflow_dispatch` with `ref` input.
-- Tag MUST point at a commit that has the workflow file, otherwise the trigger doesn't fire (root CLAUDE.md "Workflow trigger ordering" gotcha).
-- Uses `NPM_TOKEN` secret. Trusted publishing not configured.
-- The tag-version-must-match-package.json check (in the workflow) means you cannot tag multiple versions at the same commit. Each release commit has its own version bump and tag.
+- `release.yml` publishes it when the `goldenmatch-js` release-please PR merges: `_build-js.yml` typechecks, tests, builds and `pnpm pack`s the tag, and `publish-npm` publishes that tarball by npm trusted publishing.
+- The release PR bumps `package.json` and every `// x-release-please-version` literal in `src/`; don't hand-bump them.
+- A partial failure while the release is still a draft: `gh workflow run release.yml -f mode=republish -f tag=goldenmatch-js-v<version>`.

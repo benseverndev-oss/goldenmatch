@@ -56,8 +56,8 @@ ALL_KINDS = (
 BUILT_KINDS = ("python", "native", "js", "crate")
 MODES = ("release", "dry-run", "republish", "mcp-sync")
 # Registry each first kind publishes to from release.yml. Kinds missing here have
-# no publish job yet (npm arrives in wave 4, the bespoke streams in wave 5).
-PUBLISHERS = {"python": "pypi", "native": "pypi", "crate": "crates"}
+# no publish job yet (the bespoke streams arrive in wave 5).
+PUBLISHERS = {"python": "pypi", "native": "pypi", "crate": "crates", "js": "npm"}
 # _build-native.yml uploads dist-<c>-linux-<target>, -windows-x64, -macos-<target>, -sdist.
 NATIVE_ARTIFACT_SUFFIXES = ("linux", "windows", "macos", "sdist")
 # Every build flag a builder takes, with its default, so each matrix entry carries
@@ -251,8 +251,9 @@ def job_lists(p: dict, registry: dict) -> dict:
     return {
         "pypi": [c for c in comps if c["registry"] == "pypi"],
         "crates": [c for c in comps if c["registry"] == "crates"],
+        "npm": [c for c in comps if c["registry"] == "npm"],
         # finalize attaches assets and publishes the draft for every published component.
-        "published": [c for c in comps if c["registry"] in ("pypi", "crates")],
+        "published": [c for c in comps if c["registry"] in ("pypi", "crates", "npm")],
         "mcp": [c for c in comps if c["mcp"]],
         "floors": [
             {
@@ -272,7 +273,7 @@ def github_output(p: dict) -> list[str]:
     for k in ALL_KINDS:
         lines.append(f"{k}={json.dumps(p[k], separators=(',', ':'))}")
         lines.append(f"has_{k}={'true' if p[k] else 'false'}")
-    for key in ("components", "pypi", "crates", "published", "mcp", "floors"):
+    for key in ("components", "pypi", "crates", "npm", "published", "mcp", "floors"):
         lines.append(f"{key}={json.dumps(p[key], separators=(',', ':'))}")
         lines.append(f"has_{key}={'true' if p[key] else 'false'}")
     return lines

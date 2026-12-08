@@ -7,6 +7,7 @@
 #   build-<kind>    builds each artifact via .github/workflows/_build-<kind>.yml
 #   publish-pypi    attests and uploads to PyPI by trusted publishing (OIDC)
 #   publish-crates  attests and publishes to crates.io by trusted publishing (OIDC)
+#   publish-npm     attests and publishes to npm by trusted publishing (OIDC)
 #   finalize        SBOM, attaches assets to the draft release, publishes it
 #   mcp-sync        MCP Registry + Smithery listings for `mcp: true` components
 #   floor-bump      `fix(<dependent>): require <member> >= <version>` PRs
@@ -163,6 +164,8 @@ jobs:
       pypi: ${{ steps.plan.outputs.pypi }}
       has_pypi: ${{ steps.plan.outputs.has_pypi }}
       crates: ${{ steps.plan.outputs.crates }}
+      npm: ${{ steps.plan.outputs.npm }}
+      has_npm: ${{ steps.plan.outputs.has_npm }}
       has_crates: ${{ steps.plan.outputs.has_crates }}
       published: ${{ steps.plan.outputs.published }}
       has_published: ${{ steps.plan.outputs.has_published }}
@@ -476,13 +479,104 @@ jobs:
           fi
           exit "$code"
 
+  publish-npm:
+    needs: [plan, build-python, build-native, build-js, build-crate]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      (needs.plan.outputs.mode == 'release' || needs.plan.outputs.mode == 'republish') &&
+      needs.plan.outputs.has_npm == 'true' &&
+      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Trusted publisher on each package: this repo, release.yml, environment npm.
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write       # npm trusted publishing + provenance, attestations
+      attestations: write   # build provenance
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.npm) }}
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
+        with:
+          pattern: ${{ matrix.artifact_pattern }}
+          path: dist
+          merge-multiple: true
+      # _build-js.yml packed this tarball with pnpm (which rewrites workspace:
+      # ranges); publish exactly it, after checking it is this package at this version.
+      - name: The only file is this package at the planned version
+        id: tgz
+        env:
+          VERSION: ${{ matrix.version }}
+        run: |
+          set -euo pipefail
+          ls -l dist
+          shopt -s nullglob
+          files=(dist/*)
+          if [ "${#files[@]}" -ne 1 ] || [ "${files[0]##*.}" != "tgz" ]; then
+            echo "::error::expected exactly one .tgz in dist"
+            exit 1
+          fi
+          got=$(tar xzOf "${files[0]}" package/package.json | jq -r .version)
+          if [ "$got" != "$VERSION" ]; then
+            echo "::error::the tarball's package.json says $got, but the plan expects $VERSION"
+            exit 1
+          fi
+          echo "file=${files[0]}" >> "$GITHUB_OUTPUT"
+      - name: Attest build provenance
+        id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6  # v4.2.2
+        with:
+          subject-path: dist/*.tgz
+      - name: Keep the provenance bundle for the release
+        env:
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+          COMPONENT: ${{ matrix.component }}
+          VERSION: ${{ matrix.version }}
+        run: |
+          mkdir -p attest
+          cp "$BUNDLE" "attest/$COMPONENT-$VERSION.provenance.sigstore.json"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v4
+        with:
+          name: release-attest-${{ matrix.component }}
+          path: attest
+          if-no-files-found: error
+      # Trusted publishing needs npm >= 11.5.1; Node 22 bundles npm 10.
+      # npm 12 wants a newer Node 22 point release than the runner may carry.
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e  # v6.4.0
+        with:
+          node-version: "22"
+          registry-url: "https://registry.npmjs.org"
+      - run: npm install -g npm@11.21.3  # zizmor: ignore[adhoc-packages] npm itself, pinned exactly
+      # npm tries OIDC first. A package listed in RELEASE_TOKEN_FALLBACK also gets
+      # the old token, which npm uses when no trusted publisher answers.
+      - name: npm publish
+        env:
+          NODE_AUTH_TOKEN: ${{ contains(fromJSON(vars.RELEASE_TOKEN_FALLBACK || '[]'), matrix.component) && secrets.NPM_TOKEN || '' }}
+          TGZ: ${{ steps.tgz.outputs.file }}
+          MODE: ${{ needs.plan.outputs.mode }}
+        run: |
+          set +e
+          out=$(npm publish "$TGZ" --access public --provenance 2>&1); code=$?
+          echo "$out"
+          if [ "$code" -eq 0 ]; then exit 0; fi
+          # A republish finishes a partial run; only there is "already published" fine.
+          if [ "$MODE" = "republish" ] && echo "$out" | grep -q "cannot publish over the previously published versions"; then
+            echo "::notice::this version is already on npm"
+            exit 0
+          fi
+          exit "$code"
+
   finalize:
-    needs: [plan, publish-pypi, publish-crates]
+    needs: [plan, publish-pypi, publish-crates, publish-npm]
     # Each publish job is skipped when the run has nothing for its registry.
     if: >-
       !cancelled() && needs.plan.result == 'success' &&
       needs.plan.outputs.has_published == 'true' &&
-      (needs.publish-pypi.result == 'success' || needs.publish-crates.result == 'success') &&
+      (needs.publish-pypi.result == 'success' || needs.publish-crates.result == 'success' ||
+       needs.publish-npm.result == 'success') &&
       !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -505,8 +599,8 @@ jobs:
         with:
           name: release-attest-${{ matrix.component }}
           path: attest
-      # A crate is source code with no dependencies (cargo package checks that it
-      # builds alone), so the SBOM steps cover the wheels only.
+      # The SBOM describes an installed wheel and its resolved dependencies; a
+      # crate (dependency-free source) and an npm tarball get provenance only.
       - if: matrix.registry == 'pypi'
         uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405  # v6.2.0
         with:
@@ -564,6 +658,8 @@ jobs:
           fi
           if [ "$REGISTRY" = "crates" ]; then
             files=(dist/*.crate attest/*.json)
+          elif [ "$REGISTRY" = "npm" ]; then
+            files=(dist/*.tgz attest/*.json)
           else
             cp "$SBOM_BUNDLE" "attest/$COMPONENT-$VERSION.sbom.sigstore.json"
             files=(dist/*.whl dist/*.tar.gz sbom/*.spdx.json attest/*.json)

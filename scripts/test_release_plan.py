@@ -299,9 +299,9 @@ def test_dry_run_is_allowed_for_any_component(tmp_path):
 
 
 def test_release_of_a_kind_with_no_publisher_is_refused():
-    out = rp_outputs(**{"packages/typescript/goldenflow": "0.21.0"})
+    out = rp_outputs(**{"packages/rust/extensions/postgres": "0.21.0"})
     with pytest.raises(plan.PlanError, match="no publisher"):
-        plan.from_release_please(out, REG, live=LIVE | {"goldenflow-js"})
+        plan.from_release_please(out, REG, live=LIVE | {"goldenmatch-pg"})
 
 
 def test_mcp_sync_plan(tmp_path):
@@ -407,7 +407,7 @@ def test_every_job_has_a_timeout_and_none_is_disabled():
 
 def test_jobs_holding_a_registry_identity_never_run_on_a_dry_run():
     jobs = _release_jobs()
-    for name in ("publish-pypi", "publish-crates"):
+    for name in ("publish-pypi", "publish-crates", "publish-npm"):
         cond = str(jobs[name]["if"])
         assert "mode == 'release'" in cond and "mode == 'republish'" in cond, name
         assert "dry-run" not in cond, name
@@ -421,7 +421,7 @@ def test_jobs_holding_a_registry_identity_never_run_on_a_dry_run():
 
 
 def test_publish_refuses_after_any_failed_build():
-    for name in ("publish-pypi", "publish-crates", "finalize"):
+    for name in ("publish-pypi", "publish-crates", "publish-npm", "finalize"):
         cond = str(_release_jobs()[name]["if"])
         assert "!contains(needs.*.result, 'failure')" in cond, name
         assert "!contains(needs.*.result, 'cancelled')" in cond, name
@@ -438,10 +438,31 @@ def test_crates_publish_uses_the_crates_environment_and_oidc_by_default():
     assert pub["env"]["CARGO_REGISTRY_TOKEN"].startswith("${{ steps.auth.outputs.token ||")
 
 
+def test_npm_publish_uses_the_npm_environment_and_oidc_by_default():
+    job = _release_jobs()["publish-npm"]
+    assert job["environment"] == "npm"
+    assert job["permissions"]["id-token"] == "write"
+    install = next(s for s in job["steps"] if "npm install -g npm@" in s.get("run", ""))
+    major, minor, _ = install["run"].split("npm@")[1].split(".")
+    assert (int(major), int(minor)) >= (11, 5), "trusted publishing needs npm >= 11.5.1"
+    pub = next(s for s in job["steps"] if s.get("name") == "npm publish")
+    token = pub["env"]["NODE_AUTH_TOKEN"]
+    assert "RELEASE_TOKEN_FALLBACK" in token and token.rstrip().endswith("|| '' }}"), token
+
+
+def test_a_js_release_publishes_to_npm():
+    out = rp_outputs(**{"packages/typescript/goldenflow": "0.21.0"})
+    p = plan.from_release_please(out, REG, live={"goldenflow-js"})
+    assert [c["component"] for c in p["npm"]] == ["goldenflow-js"]
+    assert [c["component"] for c in p["published"]] == ["goldenflow-js"]
+    assert p["js"][0]["build_wasm"] is True
+    assert "has_npm=true" in plan.github_output(p)
+
+
 def test_finalize_covers_every_published_component():
     job = _release_jobs()["finalize"]
     assert "needs.plan.outputs.published" in str(job["strategy"]["matrix"]["include"])
-    assert {"publish-pypi", "publish-crates"} <= set(job["needs"])
+    assert {"publish-pypi", "publish-crates", "publish-npm"} <= set(job["needs"])
 
 
 def test_a_crate_release_publishes_to_crates_io():
