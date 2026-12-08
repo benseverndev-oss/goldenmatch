@@ -574,9 +574,12 @@ jobs:
   # before the PR exists, so "member first" holds by construction.
   floor-bump:
     needs: [plan, finalize]
+    # Republish too: a release whose finalize failed gets its floor bumps from
+    # the republish that finishes it (3.23.1 got none). Rerunning is safe: the
+    # branch is force-pushed and the PR created or edited.
     if: >-
       !cancelled() && needs.plan.result == 'success' &&
-      needs.plan.outputs.mode == 'release' &&
+      (needs.plan.outputs.mode == 'release' || needs.plan.outputs.mode == 'republish') &&
       needs.finalize.result == 'success' &&
       needs.plan.outputs.has_floors == 'true'
     runs-on: ubuntu-latest
