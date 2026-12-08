@@ -34,7 +34,7 @@
         {
           "type": "toml",
           "path": "Cargo.lock",
-          "jsonpath": "$.package[?(@.name=='analysis-native')].version"
+          "jsonpath": "$.package[?(@.name.value=='analysis-native')].version"
         }
       ]
     },
@@ -71,7 +71,7 @@
         {
           "type": "toml",
           "path": "Cargo.lock",
-          "jsonpath": "$.package[?(@.name=='goldencheck-native')].version"
+          "jsonpath": "$.package[?(@.name.value=='goldencheck-native')].version"
         }
       ]
     },
@@ -121,7 +121,7 @@
         {
           "type": "toml",
           "path": "Cargo.lock",
-          "jsonpath": "$.package[?(@.name=='goldenflow-native')].version"
+          "jsonpath": "$.package[?(@.name.value=='goldenflow-native')].version"
         }
       ]
     },
@@ -161,7 +161,7 @@
         {
           "type": "toml",
           "path": "Cargo.lock",
-          "jsonpath": "$.package[?(@.name=='goldengraph-native')].version"
+          "jsonpath": "$.package[?(@.name.value=='goldengraph-native')].version"
         }
       ]
     },

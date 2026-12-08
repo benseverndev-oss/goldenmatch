@@ -342,7 +342,7 @@ source = { directory = "packages/rust/extensions/native" }
 UV_LOCK_EXTRA = {
     "type": "toml",
     "path": "/uv.lock",
-    "jsonpath": "$.package[?(@.name=='goldenmatch')].version",
+    "jsonpath": "$.package[?(@.name.value=='goldenmatch')].version",
 }
 
 
@@ -368,3 +368,21 @@ def test_pending_uv_workspace_member_is_not_required_yet(tmp_path):
         _move_to_pending(s, "packages/python/goldenmatch")
 
     assert not any("uv.lock" in p for p in problems_for(tmp_path, m))
+
+
+def test_toml_filter_must_compare_the_tagged_value(tmp_path):
+    """release-please wraps toml scalars, so @.name=='x' matches nothing and the file is skipped."""
+    bare = {**UV_LOCK_EXTRA, "jsonpath": "$.package[?(@.name=='goldenmatch')].version"}
+
+    def m(s):
+        s["files"]["uv.lock"] = UV_LOCK
+        s["packages"]["packages/python/goldenmatch"]["extra-files"] = [bare]
+
+    out = problems_for(tmp_path, m)
+    assert any("@.name.value" in p for p in out)
+
+    def pending(s):
+        m(s)
+        _move_to_pending(s, "packages/python/goldenmatch")
+
+    assert any("@.name.value" in p for p in problems_for(tmp_path / "pending", pending))
