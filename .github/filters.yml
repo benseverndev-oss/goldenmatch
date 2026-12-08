@@ -1000,7 +1000,7 @@ spark:
   # change to it moves the reference the JVM is measured by.
   - 'packages/python/goldenmatch/goldenmatch/core/strsim.py'
   # The lane no longer contains the jar build -- it CALLS these. They are shared
-  # with publish-goldenmatch-spark-jar.yml precisely so the tested jar and the
+  # with _build-spark-jar.yml precisely so the tested jar and the
   # shipped jar cannot be built differently, which only holds while an edit to
   # either script still re-runs the lane that tests it. Same staleness class as
   # the P2 rename above, one directory over.

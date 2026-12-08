@@ -59,30 +59,16 @@ NON_DIST_STEMS = frozenset({"containers", "mcp"})
 
 
 def publish_stems() -> list[str]:
-    """Every published distribution's stem: `publish-<stem>.yml` callers, plus the
-    components cut over to release.yml (the live release-please-config.json, see
-    docs/superpowers/specs/2026-12-07-release-pipeline-rebuild-design.md). Component
-    names follow the old file stems (`goldenmatch`, `goldenmatch-native`, `<pkg>-js`)."""
-    stems = {
-        p.name[len("publish-") : -len(".yml")]
-        for p in (ROOT / ".github" / "workflows").glob("publish-*.yml")
-    }
-    config = ROOT / "release-please-config.json"
-    if config.exists():
-        packages = _json.loads(config.read_text(encoding="utf-8")).get("packages", {})
-        # crates.io-only components (goldenfuzz-core, goldenphonetic-core) are no
-        # PyPI or npm distribution; their old publish-<wheel>.yml never had a stem.
-        registry = ROOT / ".github" / "release" / "artifacts.json"
-        crates = set()
-        if registry.exists():
-            comps = _json.loads(registry.read_text(encoding="utf-8")).get("components", {})
-            crates = {n for n, c in comps.items() if c.get("kinds") == ["crate"]}
-        stems |= {
-            pkg["component"]
-            for pkg in packages.values()
-            if pkg.get("component") and pkg["component"] not in crates
-        }
-    return sorted(stems)
+    """Every published distribution's stem: the components in
+    .github/release/artifacts.json, which release.yml publishes (see
+    docs/superpowers/specs/2026-12-07-release-pipeline-rebuild-design.md).
+    Component names follow the old `publish-<stem>.yml` file stems (`goldenmatch`,
+    `goldenmatch-native`, `<pkg>-js`)."""
+    registry = ROOT / ".github" / "release" / "artifacts.json"
+    comps = _json.loads(registry.read_text(encoding="utf-8")).get("components", {})
+    # crates.io-only components (goldenfuzz-core, goldenphonetic-core) are no
+    # PyPI or npm distribution; their old publish-<wheel>.yml never had a stem.
+    return sorted(n for n, c in comps.items() if c.get("kinds") != ["crate"])
 
 
 def derive_roster() -> tuple[list[str], list[str], list[str]]:
@@ -182,12 +168,16 @@ EXT_DOCS_DEFERRED: dict[str, str] = {
         "standalone owned library (the FAISS IndexHNSWFlat replacement); package "
         "README is the doc surface, linked from 'Owned libraries'"
     ),
-    "goldenmatch-spark-jar": (
+    "goldenmatch-spark": (
         "a JVM jar published for the Spark tier, not a Python-importable surface; "
         "the Spark story lives in the goldenmatch section"
     ),
+    "goldenflow-duckdb": (
+        "a compiled DuckDB loadable extension (GitHub-release zips, zero Python); "
+        "its package README documents LOAD and the UDF list"
+    ),
     "er-matcher": (
-        "publish-er-matcher.yml releases a quantized GGUF MODEL artifact, not a "
+        "release.yml's gguf mode releases a quantized GGUF MODEL artifact, not a "
         "Python distribution -- there is no package here to document"
     ),
 }
@@ -203,9 +193,9 @@ EXT_README_DEFERRED: dict[str, str] = {
         "ships as a GitHub-release tarball, not a pip install; the SQL extensions "
         "page is where a reader would look for it"
     ),
-    "goldenmatch-spark-jar": (
-        "a JVM build artifact consumed via the Spark tier's own setup, not something "
-        "a reader installs from the README"
+    "goldenflow-duckdb": (
+        "a compiled DuckDB loadable extension shipped as per-platform GitHub-release "
+        "zips, not a pip install; its package README is the doc surface"
     ),
     "er-matcher": (
         "a GGUF model release, not an installable package; naming it in the package "

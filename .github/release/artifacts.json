@@ -58,6 +58,9 @@
       "mcp": true,
       "floor_dependents": [
         "golden-suite"
+      ],
+      "images": [
+        "goldencheck-mcp"
       ]
     },
     "goldencheck-js": {
@@ -113,6 +116,9 @@
       "mcp": true,
       "floor_dependents": [
         "golden-suite"
+      ],
+      "images": [
+        "goldenflow-mcp"
       ]
     },
     "goldenflow-duckdb": {
@@ -120,7 +126,10 @@
       "tag_prefix": "goldenflow-duckdb-v",
       "kinds": [
         "duckdb-ext"
-      ]
+      ],
+      "build": {
+        "expected_assets": 5
+      }
     },
     "goldenflow-js": {
       "path": "packages/typescript/goldenflow",
@@ -206,7 +215,10 @@
       ],
       "build": {
         "web_frontend": true
-      }
+      },
+      "images": [
+        "goldenmatch-mcp"
+      ]
     },
     "goldenmatch-duckdb": {
       "path": "packages/rust/extensions/duckdb",
@@ -275,15 +287,22 @@
         "pg"
       ],
       "build": {
-        "expected_assets": 9
-      }
+        "expected_assets": 3
+      },
+      "images": [
+        "goldenmatch-extensions"
+      ],
+      "dispatch_only": true
     },
     "goldenmatch-spark": {
       "path": "packages/jvm/goldenmatch-spark",
       "tag_prefix": "goldenmatch-spark-v",
       "kinds": [
         "spark-jar"
-      ]
+      ],
+      "build": {
+        "expected_assets": 2
+      }
     },
     "goldenmatch-wasm-runtime-js": {
       "path": "packages/typescript/goldenmatch-wasm-runtime",
@@ -321,6 +340,9 @@
       "mcp": true,
       "floor_dependents": [
         "golden-suite"
+      ],
+      "images": [
+        "goldenpipe-mcp"
       ]
     },
     "goldenpipe-js": {
@@ -368,6 +390,9 @@
       "tag_prefix": "goldensuite-mcp-v",
       "kinds": [
         "python"
+      ],
+      "images": [
+        "goldensuite-mcp"
       ]
     },
     "infermap": {
@@ -379,6 +404,9 @@
       "mcp": true,
       "floor_dependents": [
         "golden-suite"
+      ],
+      "images": [
+        "infermap-mcp"
       ]
     },
     "infermap-js": {

@@ -78,7 +78,7 @@ you touch that area; do not read it by default.
   → [context-network/operations/native-runtime.md](context-network/operations/native-runtime.md)
 - **Cutting a release.** Every PyPI, npm and crates.io package releases by
   merging its release-please PR (`release.yml`), which then opens the
-  golden-suite floor-bump PR; the bespoke streams still push a tag until wave 5.
+  golden-suite floor-bump PR; goldenmatch-pg and the GGUF are `release.yml` dispatch.
   NEVER `gh release create` a release tag — immutable releases permanently
   tombstone the name.
   → [context-network/operations/release-and-registries.md](context-network/operations/release-and-registries.md)

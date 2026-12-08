@@ -181,7 +181,7 @@ exist; crates.io requires a manual first publish for new ones.
 ## 4. Cutover
 
 Components published by `release.yml` today (in `release-please-config.json`):
-`golden-suite`, `goldenanalysis`, `goldenanalysis-js`, `goldenanalysis-native`, `goldencheck`, `goldencheck-js`, `goldencheck-native`, `goldencheck-types`, `goldencheck-types-js`, `goldenflow`, `goldenflow-js`, `goldenflow-native`, `goldenfuzz`, `goldenfuzz-core`, `goldengraph`, `goldengraph-js`, `goldengraph-native`, `goldenmatch`, `goldenmatch-duckdb`, `goldenmatch-embed`, `goldenmatch-hnsw`, `goldenmatch-js`, `goldenmatch-kg`, `goldenmatch-native`, `goldenmatch-wasm-runtime-js`, `goldenphonetic`, `goldenphonetic-core`, `goldenpipe`, `goldenpipe-js`, `goldenpipe-native`, `goldenprofile-js`, `goldenprofile-native`, `goldensuite-mcp`, `infermap`, `infermap-js`, `infermap-native`. Everything else is in
+`golden-suite`, `goldenanalysis`, `goldenanalysis-js`, `goldenanalysis-native`, `goldencheck`, `goldencheck-js`, `goldencheck-native`, `goldencheck-types`, `goldencheck-types-js`, `goldenflow`, `goldenflow-duckdb`, `goldenflow-js`, `goldenflow-native`, `goldenfuzz`, `goldenfuzz-core`, `goldengraph`, `goldengraph-js`, `goldengraph-native`, `goldenmatch`, `goldenmatch-duckdb`, `goldenmatch-embed`, `goldenmatch-hnsw`, `goldenmatch-js`, `goldenmatch-kg`, `goldenmatch-native`, `goldenmatch-spark`, `goldenmatch-wasm-runtime-js`, `goldenphonetic`, `goldenphonetic-core`, `goldenpipe`, `goldenpipe-js`, `goldenpipe-native`, `goldenprofile-js`, `goldenprofile-native`, `goldensuite-mcp`, `infermap`, `infermap-js`, `infermap-native`. Everything else is in
 `release-please-config.pending.json` and still publishes through its old
 workflow.
 

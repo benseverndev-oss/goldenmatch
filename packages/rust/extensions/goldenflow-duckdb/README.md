@@ -88,8 +88,9 @@ kernel directly. So the SQL surface is byte-identical to Python / TS / wasm by
 the corpus, not just by construction.
 
 Distribution builds + footers + LOAD-smokes the `.duckdb_extension` for five
-platforms and publishes them on a `goldenflow-duckdb-v*` tag
-(`.github/workflows/goldenflow-duckdb-dist.yml`).
+platforms (`_build-duckdb-ext.yml`). `goldenflow-duckdb-dist.yml` runs that as a
+PR check; merging the release-please PR makes `release.yml` attach per-platform
+zips `goldenflow_duckdb-<version>-<platform>.zip` to the release.
 
 **Not exposed:** `category_auto_correct` -- it builds a canonical map over an
 entire column, so it is a DuckDB aggregate/table function, not a stateless
@@ -110,5 +111,5 @@ cargo build --release
 Both run in CI as the required `goldenflow_duckdb` lane in
 `.github/workflows/ci.yml` (a `goldenflow-core` change re-gates it, and it's part
 of `ci-required` so a red blocks the merge); the `bundled` build is heavy, so CI
-is the authoritative build environment. `goldenflow-duckdb-dist.yml` handles the
-per-platform release build + LOAD smoke + version-portability sweep.
+is the authoritative build environment. `goldenflow-duckdb-dist.yml` is a PR check:
+the per-platform build + LOAD smoke + version-portability sweep (releases come from `release.yml`).

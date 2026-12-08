@@ -573,6 +573,14 @@
           "path": "src/node/mcp/server.ts"
         }
       ]
+    },
+    "packages/rust/extensions/goldenflow-duckdb": {
+      "component": "goldenflow-duckdb",
+      "release-type": "rust"
+    },
+    "packages/jvm/goldenmatch-spark": {
+      "component": "goldenmatch-spark",
+      "release-type": "simple"
     }
   }
 }

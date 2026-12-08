@@ -8,7 +8,7 @@
 #
 #   * `ci.yml`'s `spark_connect` lane, which builds the jar and then TESTS it
 #     against a real Spark session;
-#   * `publish-goldenmatch-spark-jar.yml`, which builds the jar and SHIPS it.
+#   * `_build-spark-jar.yml` (called by release.yml), which builds the jar that SHIPS.
 #
 # The lane's own comments argue at length against building the jar twice,
 # because a second build is a way for "the jar that was tested" and "the jar

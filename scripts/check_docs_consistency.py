@@ -548,22 +548,24 @@ _PEPY_RE = re.compile(r"pepy\.tech/projects\?q=(?P<q>[A-Za-z0-9+._-]+)")
 # Published distributions deliberately NOT counted in the suite download totals.
 # goldenmatch-pg ships as GitHub-release tarballs (no pypistats download API),
 # so it has a publish workflow but is excluded from PYPI_PACKAGES on purpose.
-# er-matcher's publish-er-matcher.yml uploads a quantized GGUF *model* to a
+# er-matcher (release.yml's gguf mode) uploads a quantized GGUF *model* to a
 # GitHub Release (not a PyPI/npm distribution -- no pypistats download API), so
 # like goldenmatch-pg it has a publish workflow but is excluded from the download
 # badge totals on purpose. (goldenmatch-hnsw published its first release 2026-07-29
 # and graduated into PYPI_PACKAGES + the README pepy list.)
-# goldenmatch-spark-jar publishes a JVM .jar to a GitHub Release -- there is
+# goldenmatch-spark publishes a JVM .jar to a GitHub Release -- there is
 # no PyPI dist and no pypistats download API, and it is not a compile
 # dependency anybody declares (you hand it to Spark's `addArtifact` at
 # runtime). Same shape as goldenmatch-pg and er-matcher above.
+# goldenflow-duckdb ships per-platform loadable-extension zips to a GitHub
+# Release; same shape again.
 # (infermap-native was listed here while it was unpublished. It shipped to PyPI
 # -- 0.1.0, then 0.2.0 alongside the identity-layers kernel -- so it is a real
 # wheel with a pypistats API and does NOT match the criterion the three entries
 # above share. Graduated into PYPI_PACKAGES + the README pepy list, the same
 # path goldenmatch-hnsw took.)
 _PYPI_PUBLISH_BADGE_EXCEPTIONS = {
-    "goldenmatch-pg", "er-matcher", "goldenmatch-spark-jar",
+    "goldenmatch-pg", "er-matcher", "goldenmatch-spark", "goldenflow-duckdb",
 }
 
 

@@ -1,0 +1,242 @@
+# Release pipeline: build the goldenmatch-spark JVM jar (the Spark Connect
+# `addArtifact` jar carrying four Rust kernels: scoring, fingerprints,
+# transforms, survivorship; no Python on the executors) and upload it plus its
+# sha256 as one artifact. Called by release.yml once per `spark-jar` plan entry.
+# Builds only: `contents: read`; no signing, no release creation. release.yml's
+# finalize job attests the files and attaches them to the GitHub Release.
+#
+# Not Maven Central, deliberately: the jar is not a compile dependency anybody
+# declares. It is a file you hand to `addArtifact` at runtime; a URL is the
+# whole interface.
+#
+# The tested jar and the shipped jar. ci.yml also builds this jar, so this is a
+# SECOND build. Two things keep it honest:
+#   1. Both callers run `scripts/build_spark_jar.sh`, so they cannot be built
+#      differently.
+#   2. This workflow re-runs BOTH self-tests (SelfTest and NativeSelfTest, the
+#      latter on each architecture natively) before the artifact is uploaded.
+#      Nothing ships that has not crossed the JNI boundary on the hardware it
+#      targets.
+#
+# Version: `packages/jvm/goldenmatch-spark/version.txt` (release-please `simple`
+# type writes it) must equal the planned version. That version is stamped into
+# the jar manifest as Implementation-Version, and the assembled jar is asserted
+# to report it: the jar reports it through `golden_score_impl`, and that string
+# is how an operator identifies a jar found on a cluster.
+#
+# Spec: docs/superpowers/specs/2026-12-07-release-pipeline-rebuild-design.md
+name: _build-spark-jar (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      component:
+        description: "Registry component name (goldenmatch-spark)"
+        required: true
+        type: string
+      path:
+        description: "Component dir (packages/jvm/goldenmatch-spark)"
+        required: true
+        type: string
+      version:
+        description: "Version the plan expects version.txt (and the jar manifest) to carry"
+        required: true
+        type: string
+      ref:
+        description: "Commit or tag to build"
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  # The aarch64 half, built AND self-tested on real ARM hardware -- not
+  # cross-compiled. Cross-compiling and checking the ELF header proves the file
+  # is aarch64-shaped; it does not prove the kernel RUNS there. This repo has a
+  # live example of a binary that built and loaded fine and then parked on a
+  # futex for 190s on one specific CPU (#688).
+  aarch64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3  # v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: version.txt matches the plan
+        env:
+          COMPONENT_PATH: ${{ inputs.path }}
+          EXPECTED: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          got="$(tr -d '[:space:]' < "$COMPONENT_PATH/version.txt")"
+          if [ "$got" != "$EXPECTED" ]; then
+            echo "::error::$COMPONENT_PATH/version.txt says '$got', but the plan expects $EXPECTED"
+            exit 1
+          fi
+      - name: Build the native scorer library for aarch64
+        run: |
+          set -euo pipefail
+          cargo build --release \
+            --manifest-path packages/rust/extensions/score-jni/Cargo.toml
+          SO=packages/rust/extensions/score-jni/target/release/libgoldenmatch_score_jni.so
+          # Assert the machine type rather than trusting the runner label. A
+          # mislabelled runner would ship an x86 library under the aarch64
+          # resource path, which fails at dlopen on every ARM executor and falls
+          # back silently.
+          readelf -h "$SO" | grep -q "AArch64" \
+            || { echo "::error::$SO is not an AArch64 object"; exit 1; }
+      # The point of building here: RUN it here. Spark-free classes only -- the
+      # UDF classes need a Spark classpath and nothing in this job has one.
+      # Same script `ci.yml`'s aarch64 lane runs, so the release cannot test the
+      # ARM kernel differently from the way CI does.
+      - name: Native scorer self-test ON aarch64
+        env:
+          ARCH: linux-aarch64
+        run: bash scripts/spark_jni_selftest.sh
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v4
+        with:
+          name: leg-${{ inputs.component }}-score-jni-linux-aarch64
+          path: packages/rust/extensions/score-jni/target/release/libgoldenmatch_score_jni.so
+          if-no-files-found: error
+
+  jar:
+    needs: aarch64
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3  # v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405  # v6.2.0
+        with:
+          python-version: '3.12'
+
+      # Refuse to guess the version. A release whose asset disagrees with its
+      # tag is worse than no release.
+      - name: version.txt matches the plan
+        env:
+          COMPONENT_PATH: ${{ inputs.path }}
+          EXPECTED: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          got="$(tr -d '[:space:]' < "$COMPONENT_PATH/version.txt")"
+          if [ "$got" != "$EXPECTED" ]; then
+            echo "::error::$COMPONENT_PATH/version.txt says '$got', but the plan expects $EXPECTED"
+            exit 1
+          fi
+
+      - name: Build the native scorer library for x86-64
+        run: |
+          set -euo pipefail
+          cargo build --release \
+            --manifest-path packages/rust/extensions/score-jni/Cargo.toml
+          SO=packages/rust/extensions/score-jni/target/release/libgoldenmatch_score_jni.so
+          readelf -h "$SO" | grep -q "X86-64" \
+            || { echo "::error::$SO is not an x86-64 object"; exit 1; }
+          nm -D --defined-only "$SO" \
+            | grep -qE "Java_dev_goldensuite_spark_NativeScorer_scorePairwiseUtf8$" \
+            || { echo "::error::the JNI entry points are not exported from $SO"; exit 1; }
+
+      # Downloaded, not rebuilt: the binary that was self-tested on ARM hardware
+      # is the binary that ships.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        with:
+          name: leg-${{ inputs.component }}-score-jni-linux-aarch64
+          path: ${{ runner.temp }}/jni-aarch64
+
+      # pyspark only for its bundled jars -- the two UDF classes implement
+      # org.apache.spark.sql.api.java.UDF*, so the compile needs a Spark
+      # classpath. Version-matched to the CI lane, which asserts Spark 4.
+      - name: Install pyspark for the compile classpath
+        run: python -m pip install --quiet 'pyspark>=4'
+
+      - name: Build the jar
+        env:
+          SO_X86_64: packages/rust/extensions/score-jni/target/release/libgoldenmatch_score_jni.so
+          SO_AARCH64: ${{ runner.temp }}/jni-aarch64/libgoldenmatch_score_jni.so
+          JAR_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          export SPARK_JARS="$(python -c 'import pyspark, os; print(os.path.join(os.path.dirname(pyspark.__file__), "jars"))')"
+          bash scripts/build_spark_jar.sh
+
+      # The same two gates the CI lane runs, re-run here because THIS jar is the
+      # one that ships. SelfTest covers the Spark-free logic; NativeSelfTest
+      # requires the library and refuses to skip -- a test that learns to skip is
+      # how a lane goes green while testing nothing.
+      - name: JVM self-tests (x86-64)
+        env:
+          JVM: ${{ inputs.path }}
+        run: |
+          set -euo pipefail
+          javac --release 17 -encoding UTF-8 -d "$JVM/build/test-classes" \
+            -cp "$JVM/build/classes" "$JVM"/test/dev/goldensuite/spark/*.java
+          java -cp "$JVM/build/classes:$JVM/build/test-classes" dev.goldensuite.spark.SelfTest
+          java -cp "$JVM/build/classes:$JVM/build/test-classes" dev.goldensuite.spark.NativeSelfTest
+
+      # Run the ASSEMBLED jar, which exercises three things at once: that
+      # `java -jar` works (the preflight check operators are told to run), that
+      # the native kernel loads out of the jar's own resources rather than a
+      # build directory, and that JarVersion reads the manifest of its own
+      # archive. That last one has a real failure mode -- it returns "unknown"
+      # for loose classes -- so the check has to run against the jar, not the
+      # classes the self-tests above used.
+      #
+      # A non-zero exit means the kernel fell back to exact-only, which is the
+      # silent failure this whole arc exists to make loud. It must never ship.
+      - name: The assembled jar runs and reports itself
+        env:
+          JVM: ${{ inputs.path }}
+          WANT: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          JAR="$JVM/build/goldenmatch-spark.jar"
+          java -jar "$JAR"
+          GOT="$(java -jar "$JAR" | head -1 | awk '{print $2}')"
+          echo "jar reports version '$GOT', plan says '$WANT'"
+          [ "$GOT" = "$WANT" ] \
+            || { echo "::error::the jar reports version '$GOT' but the plan says '$WANT'"; exit 1; }
+
+      - name: Checksums
+        env:
+          JVM: ${{ inputs.path }}
+        run: |
+          set -euo pipefail
+          cd "$JVM/build"
+          sha256sum goldenmatch-spark.jar > goldenmatch-spark.jar.sha256
+          cat goldenmatch-spark.jar.sha256
+
+      # Stage exactly the release assets and fail loudly if either is missing.
+      - name: Stage and check the release assets
+        env:
+          JVM: ${{ inputs.path }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp "$JVM/build/goldenmatch-spark.jar" "$JVM/build/goldenmatch-spark.jar.sha256" dist/
+          for f in goldenmatch-spark.jar goldenmatch-spark.jar.sha256; do
+            [ -s "dist/$f" ] || { echo "::error::dist/$f is missing or empty"; exit 1; }
+          done
+          n="$(find dist -type f | wc -l)"
+          [ "$n" -eq 2 ] || { echo "::error::expected exactly 2 files in dist/, found $n"; ls -la dist; exit 1; }
+          ls -la dist
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v4
+        with:
+          name: dist-${{ inputs.component }}
+          path: dist
+          if-no-files-found: error

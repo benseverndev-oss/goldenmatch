@@ -8,7 +8,11 @@
 #   publish-pypi    attests and uploads to PyPI by trusted publishing (OIDC)
 #   publish-crates  attests and publishes to crates.io by trusted publishing (OIDC)
 #   publish-npm     attests and publishes to npm by trusted publishing (OIDC)
-#   finalize        SBOM, attaches assets to the draft release, publishes it
+#   cut             creates the draft release for a dispatch-only component
+#   finalize        SBOM or provenance, attaches assets to the draft release,
+#                   publishes it (for pg / spark-jar / duckdb-ext the GitHub
+#                   Release is the only destination)
+#   containers      pushes the component's `images` to ghcr via containers.yml
 #   mcp-sync        MCP Registry + Smithery listings for `mcp: true` components
 #   floor-bump      `fix(<dependent>): require <member> >= <version>` PRs
 #
@@ -22,6 +26,10 @@
 #   republish  rebuild and publish an existing tag whose release is still a draft
 #              (a partial failure); the only mode where uploads skip existing files
 #   mcp-sync   re-sync MCP listings at their current versions (`component` or all)
+#   cut        release a dispatch-only component (goldenmatch-pg) at the version
+#              its files declare; dispatch from main
+#   gguf       convert, quantize and release an ER-matcher model (er-matcher);
+#              never automatic, run only after the model wins the eval gate
 #
 # Spec: docs/superpowers/specs/2026-12-07-release-pipeline-rebuild-design.md
 # Registry: .github/release/artifacts.json (checked by scripts/check_release_registry.py)
@@ -33,18 +41,33 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "dry-run builds and stops; republish re-publishes a draft tag; mcp-sync re-syncs MCP listings"
+        description: "dry-run builds and stops; republish re-publishes a draft tag; mcp-sync re-syncs MCP listings; cut releases goldenmatch-pg; gguf releases an ER-matcher model"
         type: choice
-        options: [dry-run, republish, mcp-sync]
+        options: [dry-run, republish, mcp-sync, cut, gguf]
         default: dry-run
       component:
-        description: "dry-run: a component from .github/release/artifacts.json. mcp-sync: an MCP component, or all"
+        description: "dry-run / cut: a component from .github/release/artifacts.json. mcp-sync: an MCP component, or all"
         required: false
         type: string
       tag:
-        description: "republish: the existing tag, e.g. v3.24.0"
+        description: "republish: the existing tag, e.g. v3.24.0. gguf: a fresh tag, e.g. er-matcher-3b-v1.0.0"
         required: false
         type: string
+      model_source:
+        description: "gguf: the merged fp16 model, an https URL of a tarball/zip or modal://<volume>/<remote-path>"
+        required: false
+        type: string
+      tier:
+        description: "gguf: model tier (fills the GGUF filename)"
+        required: false
+        type: choice
+        options: ["1.5b", "3b", "7b"]
+        default: "3b"
+      quant:
+        description: "gguf: quantization types, space-separated; each asset must be < 2 GiB"
+        required: false
+        type: string
+        default: "q4_k_m"
 
 permissions: {}
 
@@ -141,7 +164,7 @@ jobs:
     # release-please is skipped). always() so a skipped upstream doesn't skip it.
     if: >-
       always() && (
-        github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'workflow_dispatch' && inputs.mode != 'gguf') ||
         (needs.release-please.result == 'success' &&
          fromJSON(needs.release-please.outputs.rp).releases_created == 'true')
       )
@@ -159,6 +182,14 @@ jobs:
       has_native: ${{ steps.plan.outputs.has_native }}
       has_js: ${{ steps.plan.outputs.has_js }}
       has_crate: ${{ steps.plan.outputs.has_crate }}
+      pg: ${{ steps.plan.outputs.pg }}
+      has_pg: ${{ steps.plan.outputs.has_pg }}
+      spark_jar: ${{ steps.plan.outputs['spark-jar'] }}
+      has_spark_jar: ${{ steps.plan.outputs['has_spark-jar'] }}
+      duckdb_ext: ${{ steps.plan.outputs['duckdb-ext'] }}
+      has_duckdb_ext: ${{ steps.plan.outputs['has_duckdb-ext'] }}
+      containers: ${{ steps.plan.outputs.containers }}
+      has_containers: ${{ steps.plan.outputs.has_containers }}
       components: ${{ steps.plan.outputs.components }}
       has_components: ${{ steps.plan.outputs.has_components }}
       pypi: ${{ steps.plan.outputs.pypi }}
@@ -198,6 +229,7 @@ jobs:
             dry-run)   python scripts/release_plan.py --component "$COMPONENT" --mode dry-run ;;
             republish) python scripts/release_plan.py --tag "$TAG" --mode republish ;;
             mcp-sync)  python scripts/release_plan.py --mcp-sync "${COMPONENT:-all}" ;;
+            cut)       python scripts/release_plan.py --component "$COMPONENT" --mode cut ;;
             *) echo "::error::unknown mode $MODE"; exit 1 ;;
           esac
 
@@ -217,8 +249,10 @@ jobs:
       component: ${{ matrix.component }}
       path: ${{ matrix.path }}
       version: ${{ matrix.version }}
-      # A release or republish builds its tag; a dry run builds the dispatched commit.
-      ref: ${{ needs.plan.outputs.mode != 'dry-run' && matrix.tag || github.sha }}
+      # A release or republish builds its tag. A dry run builds the dispatched
+      # commit, and so does a cut, whose tag doesn't exist until finalize
+      # publishes the draft at that commit.
+      ref: ${{ (needs.plan.outputs.mode == 'release' || needs.plan.outputs.mode == 'republish') && matrix.tag || github.sha }}
       web_frontend: ${{ matrix.web_frontend }}
 
   build-native:
@@ -237,7 +271,7 @@ jobs:
       component: ${{ matrix.component }}
       manifest: ${{ matrix.manifest }}
       version: ${{ matrix.version }}
-      ref: ${{ needs.plan.outputs.mode != 'dry-run' && matrix.tag || github.sha }}
+      ref: ${{ (needs.plan.outputs.mode == 'release' || needs.plan.outputs.mode == 'republish') && matrix.tag || github.sha }}
       mac_x86_64: ${{ matrix.mac_x86_64 }}
       linux_openssl: ${{ matrix.linux_openssl }}
       # On since wave 1's dry runs showed macos-15-intel runners pick up reliably.
@@ -259,7 +293,7 @@ jobs:
       component: ${{ matrix.component }}
       path: ${{ matrix.path }}
       version: ${{ matrix.version }}
-      ref: ${{ needs.plan.outputs.mode != 'dry-run' && matrix.tag || github.sha }}
+      ref: ${{ (needs.plan.outputs.mode == 'release' || needs.plan.outputs.mode == 'republish') && matrix.tag || github.sha }}
       build_deps: ${{ matrix.build_deps }}
       build_wasm: ${{ matrix.build_wasm }}
 
@@ -279,7 +313,106 @@ jobs:
       component: ${{ matrix.component }}
       path: ${{ matrix.path }}
       version: ${{ matrix.version }}
-      ref: ${{ needs.plan.outputs.mode != 'dry-run' && matrix.tag || github.sha }}
+      ref: ${{ (needs.plan.outputs.mode == 'release' || needs.plan.outputs.mode == 'republish') && matrix.tag || github.sha }}
+
+  build-pg:
+    needs: plan
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      needs.plan.outputs.has_pg == 'true'
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.pg) }}
+    uses: ./.github/workflows/_build-pg.yml
+    with:
+      component: ${{ matrix.component }}
+      path: ${{ matrix.path }}
+      version: ${{ matrix.version }}
+      ref: ${{ (needs.plan.outputs.mode == 'release' || needs.plan.outputs.mode == 'republish') && matrix.tag || github.sha }}
+
+  build-spark-jar:
+    needs: plan
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      needs.plan.outputs.has_spark_jar == 'true'
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.spark_jar) }}
+    uses: ./.github/workflows/_build-spark-jar.yml
+    with:
+      component: ${{ matrix.component }}
+      path: ${{ matrix.path }}
+      version: ${{ matrix.version }}
+      ref: ${{ (needs.plan.outputs.mode == 'release' || needs.plan.outputs.mode == 'republish') && matrix.tag || github.sha }}
+
+  build-duckdb-ext:
+    needs: plan
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      needs.plan.outputs.has_duckdb_ext == 'true'
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.duckdb_ext) }}
+    uses: ./.github/workflows/_build-duckdb-ext.yml
+    with:
+      component: ${{ matrix.component }}
+      path: ${{ matrix.path }}
+      version: ${{ matrix.version }}
+      ref: ${{ (needs.plan.outputs.mode == 'release' || needs.plan.outputs.mode == 'republish') && matrix.tag || github.sha }}
+
+  # The release-please path gets its draft release from release-please. A
+  # dispatch-only component gets it here, targeted at the dispatched commit; the
+  # tag appears when finalize publishes the draft. Never a published release by
+  # hand: under immutable releases a burned tag can't be reused.
+  cut:
+    needs: plan
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      needs.plan.outputs.mode == 'cut'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: github-release
+    permissions:
+      contents: write   # create the draft release
+    strategy:
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.published) }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ matrix.tag }}
+      COMPONENT: ${{ matrix.component }}
+      VERSION: ${{ matrix.version }}
+      REF: ${{ github.ref }}
+      SHA: ${{ github.sha }}
+    steps:
+      - name: Create the draft release
+        run: |
+          set -euo pipefail
+          if [ "$REF" != "refs/heads/main" ]; then
+            echo "::error::cut releases what main says; dispatch it from main, not $REF"
+            exit 1
+          fi
+          if gh api "repos/$GH_REPO/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            echo "::error::$TAG already exists. Bump the version in $COMPONENT's files first."
+            exit 1
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::error::a release for $TAG already exists (a draft from a failed cut?). Use mode=republish."
+            exit 1
+          fi
+          # ASCII only: the release API 422s on non-ASCII after the draft exists.
+          gh release create "$TAG" --draft --target "$SHA" \
+            --title "$COMPONENT $VERSION" --notes "$COMPONENT $VERSION"
 
   # Publishing is all-or-nothing per run: one failed build publishes nothing, and
   # the draft releases wait for `republish`.
@@ -570,13 +703,25 @@ jobs:
           exit "$code"
 
   finalize:
-    needs: [plan, publish-pypi, publish-crates, publish-npm]
-    # Each publish job is skipped when the run has nothing for its registry.
+    needs:
+      - plan
+      - build-python
+      - build-native
+      - build-js
+      - build-crate
+      - build-pg
+      - build-spark-jar
+      - build-duckdb-ext
+      - cut
+      - publish-pypi
+      - publish-crates
+      - publish-npm
+    # Jobs with nothing to do in this run are skipped; any failure stops it.
     if: >-
       !cancelled() && needs.plan.result == 'success' &&
       needs.plan.outputs.has_published == 'true' &&
-      (needs.publish-pypi.result == 'success' || needs.publish-crates.result == 'success' ||
-       needs.publish-npm.result == 'success') &&
+      (needs.plan.outputs.mode == 'release' || needs.plan.outputs.mode == 'republish' ||
+       needs.plan.outputs.mode == 'cut') &&
       !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -595,10 +740,32 @@ jobs:
           pattern: ${{ matrix.artifact_pattern }}
           path: dist
           merge-multiple: true
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
+      - if: matrix.registry != 'github'
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
         with:
           name: release-attest-${{ matrix.component }}
           path: attest
+      # pg / spark-jar / duckdb-ext have no publish job, so their provenance is
+      # attested here. The builders already refuse a short set; this guards the
+      # download pattern.
+      - name: Check the asset count
+        if: matrix.registry == 'github'
+        env:
+          WANT: ${{ matrix.expected_assets }}
+        run: |
+          set -euo pipefail
+          n=$(find dist -type f | wc -l)
+          find dist -type f | sort
+          if [ "$WANT" -gt 0 ] && [ "$n" -ne "$WANT" ]; then
+            echo "::error::expected $WANT assets, got $n"
+            exit 1
+          fi
+      - name: Attest provenance
+        id: attest-provenance
+        if: matrix.registry == 'github'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6  # v4.2.2
+        with:
+          subject-path: dist/*
       # The SBOM describes an installed wheel and its resolved dependencies; a
       # crate (dependency-free source) and an npm tarball get provenance only.
       - if: matrix.registry == 'pypi'
@@ -645,6 +812,7 @@ jobs:
           MODE: ${{ needs.plan.outputs.mode }}
           REGISTRY: ${{ matrix.registry }}
           SBOM_BUNDLE: ${{ steps.attest-sbom.outputs.bundle-path }}
+          PROVENANCE_BUNDLE: ${{ steps.attest-provenance.outputs.bundle-path }}
         run: |
           set -euo pipefail
           draft=$(gh release view "$TAG" --json isDraft --jq .isDraft)
@@ -660,6 +828,10 @@ jobs:
             files=(dist/*.crate attest/*.json)
           elif [ "$REGISTRY" = "npm" ]; then
             files=(dist/*.tgz attest/*.json)
+          elif [ "$REGISTRY" = "github" ]; then
+            mkdir -p attest
+            cp "$PROVENANCE_BUNDLE" "attest/$COMPONENT-$VERSION.intoto.sigstore.json"
+            files=(dist/* attest/*.json)
           else
             cp "$SBOM_BUNDLE" "attest/$COMPONENT-$VERSION.sbom.sigstore.json"
             files=(dist/*.whl dist/*.tar.gz sbom/*.spdx.json attest/*.json)
@@ -670,6 +842,189 @@ jobs:
           latest=--latest=false
           if [ "$LATEST" = "true" ]; then latest=--latest; fi
           gh release edit "$TAG" --draft=false "$latest"
+
+  # Versioned images, built from the release tag once the release is sealed.
+  # The edge build (:latest, :main-<sha7>) runs from containers.yml on every push.
+  containers:
+    needs: [plan, finalize]
+    if: >-
+      !cancelled() && needs.finalize.result == 'success' &&
+      needs.plan.outputs.has_containers == 'true'
+    permissions:
+      contents: read
+      packages: write   # push to ghcr.io
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.containers) }}
+    uses: ./.github/workflows/containers.yml
+    with:
+      image: ${{ matrix.image }}
+      version: ${{ matrix.version }}
+      ref: ${{ matrix.tag }}
+
+  # Carried over from the retired publish-er-matcher.yml. The model's version
+  # isn't in a file release-please can bump: the dispatcher names a fresh tag.
+  gguf:
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'gguf'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    environment: github-release
+    permissions:
+      contents: write       # create and publish the release
+      id-token: write       # provenance
+      attestations: write
+    env:
+      TAG: ${{ inputs.tag }}
+      TIER: ${{ inputs.tier }}
+      QUANT: ${{ inputs.quant }}
+      MODEL_SOURCE: ${{ inputs.model_source }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Refuse a used or malformed tag
+        run: |
+          set -euo pipefail
+          if ! [[ "$TAG" =~ ^er-matcher-[0-9.]+b-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::tag must look like er-matcher-<tier>-v<X.Y.Z>, got '$TAG'"
+            exit 1
+          fi
+          if [[ "$TAG" != "er-matcher-$TIER-v"* ]]; then
+            echo "::error::tag $TAG does not match tier $TIER"
+            exit 1
+          fi
+          if [ -z "$MODEL_SOURCE" ]; then
+            echo "::error::model_source is required"
+            exit 1
+          fi
+          # A published immutable release burns its tag for good, so never
+          # delete and retry: pick a fresh tag instead.
+          if gh release view "$TAG" >/dev/null 2>&1 || gh api "repos/$GH_REPO/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            echo "::error::$TAG is already used; choose a fresh tag"
+            exit 1
+          fi
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405  # v6.2.0
+        with:
+          python-version: "3.11"
+      - name: Fetch llama.cpp (Python converter + quantize binary)
+        run: |
+          set -euo pipefail
+          # Pin the Python converter and the quantize binary to the SAME llama.cpp
+          # release (GGUF format match), and PREFER the prebuilt ubuntu binary so
+          # the runner never OOMs compiling libllama's hundreds of per-architecture
+          # model .cpp files (the exit-143 shutdown). Fall back to a throttled
+          # source build (-j2, quantize target only) if the prebuilt can't run here.
+          LCPP_TAG="$(gh release view --repo ggml-org/llama.cpp --json tagName -q .tagName)"
+          echo "llama.cpp release: $LCPP_TAG"
+          git clone --depth 1 --branch "$LCPP_TAG" https://github.com/ggml-org/llama.cpp
+          pip install -r llama.cpp/requirements.txt
+          mkdir -p bin
+          asset="$(gh release view "$LCPP_TAG" --repo ggml-org/llama.cpp --json assets \
+            -q '.assets[].name | select(test("ubuntu-x64\\.zip$"))' | head -1 || true)"
+          ok=0
+          if [ -n "$asset" ]; then
+            echo "prebuilt asset: $asset"
+            gh release download "$LCPP_TAG" --repo ggml-org/llama.cpp --pattern "$asset" --output lcpp.zip
+            unzip -o lcpp.zip -d lcpp
+            find lcpp -type f \( -name 'llama-quantize' -o -name '*.so*' \) -exec cp {} bin/ \;
+            chmod +x bin/llama-quantize 2>/dev/null || true
+            if [ -x bin/llama-quantize ] && LD_LIBRARY_PATH="$PWD/bin" ./bin/llama-quantize --help >/dev/null 2>&1; then
+              ok=1; echo "using prebuilt llama-quantize"
+            fi
+          fi
+          if [ "$ok" != "1" ]; then
+            echo "::warning::prebuilt llama-quantize unavailable/unusable; building from source (throttled -j2)."
+            cmake -S llama.cpp -B llama.cpp/build -DGGML_NATIVE=OFF \
+              -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=OFF
+            cmake --build llama.cpp/build --config Release -j 2 --target llama-quantize
+            cp llama.cpp/build/bin/llama-quantize bin/
+          fi
+          echo "QUANTIZE=$PWD/bin/llama-quantize" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$PWD/bin" >> "$GITHUB_ENV"
+      - name: Download merged model
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+        run: |
+          set -euo pipefail
+          mkdir -p model
+          src="$MODEL_SOURCE"
+          if [[ "$src" == modal://* ]]; then
+            # modal://<volume>/<remote-path>: pull the merged fp16 dir straight from
+            # a Modal volume (GitHub runners have direct network to Modal).
+            if [ -z "${MODAL_TOKEN_ID:-}" ] || [ -z "${MODAL_TOKEN_SECRET:-}" ]; then
+              echo "::error::model_source is modal:// but MODAL_TOKEN_ID / MODAL_TOKEN_SECRET repo secrets are not set."
+              exit 1
+            fi
+            pip install --upgrade modal
+            rest="${src#modal://}"
+            vol="${rest%%/*}"
+            path="${rest#*/}"
+            if [ -z "$vol" ] || [ "$path" = "$rest" ] || [ -z "$path" ]; then
+              echo "::error::modal source must be modal://<volume>/<remote-path>"; exit 1
+            fi
+            modal volume get "$vol" "$path" model/
+          else
+            # an https URL of a tarball/zip of the merged fp16 dir
+            curl -fSL "$src" -o model_src.archive
+            if [[ "$src" == *.zip ]]; then unzip -q model_src.archive -d model; else tar -xf model_src.archive -C model; fi
+          fi
+          # point MODEL_DIR at wherever config.json actually landed
+          if [ -f model/config.json ]; then
+            model_dir="model"
+          else
+            model_dir="$(find model -maxdepth 3 -name config.json -printf '%h\n' | head -1)"
+          fi
+          test -n "$model_dir" || { echo "::error::no HF model dir (config.json) found in the downloaded source"; exit 1; }
+          echo "MODEL_DIR=$model_dir" >> "$GITHUB_ENV"
+      - name: Convert to GGUF + quantize + sha256
+        run: |
+          set -euo pipefail
+          python llama.cpp/convert_hf_to_gguf.py "$MODEL_DIR" \
+            --outfile base-f16.gguf --outtype f16
+          mkdir -p dist
+          for q in $QUANT; do
+            "$QUANTIZE" base-f16.gguf "dist/goldenmatch-er-matcher-${TIER}-${q}.gguf" "$q"
+          done
+          # GitHub caps a release asset at 2 GiB. Fail before touching the release.
+          CAP=$((2 * 1024 * 1024 * 1024))
+          for f in dist/*.gguf; do
+            sz=$(stat -c%s "$f")
+            echo "$(numfmt --to=iec "$sz")  $f"
+            if [ "$sz" -ge "$CAP" ]; then
+              echo "::error::$f is $(numfmt --to=iec "$sz") >= 2 GiB (GitHub release-asset cap). Drop this quant or split it."
+              exit 1
+            fi
+          done
+          cd dist && sha256sum *.gguf | tee SHA256SUMS.txt
+      - name: Attest provenance
+        id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6  # v4.2.2
+        with:
+          subject-path: dist/*.gguf
+      # Draft, attach, then publish: publishing seals the release (ADR 0019).
+      - name: Release
+        env:
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          cp "$BUNDLE" "dist/$TAG.intoto.sigstore.json"
+          gh release create "$TAG" --draft --target "$SHA" --title "ER-matcher $TIER" \
+            --notes "OSS ER-matcher GGUF ($TIER). Base: Qwen2.5-$TIER-Instruct (Apache-2.0). See docs/superpowers/plans/2026-07-26-oss-er-matcher-llm-boost-plan.md."
+          gh release upload "$TAG" dist/*.gguf dist/SHA256SUMS.txt "dist/$TAG.intoto.sigstore.json"
+          gh release edit "$TAG" --draft=false --latest=false
+      - name: Print the pin to paste into the runtime loader
+        run: |
+          set -euo pipefail
+          echo "::notice::Paste the q4_k_m pin below into core/_llm_loader.py PINNED_MODEL. The tiered core/er_matcher/registry.py MODELS['$TIER'] takes the same (url, filename, sha256):"
+          for f in dist/goldenmatch-er-matcher-"$TIER"-*.gguf; do
+            name=$(basename "$f")
+            sha=$(sha256sum "$f" | cut -d' ' -f1)
+            url="https://github.com/${GH_REPO}/releases/download/${TAG}/${name}"
+            printf '  url=%q\n  filename=%q\n  sha256=%q\n\n' "$url" "$name" "$sha"
+          done
+          echo "Then run the eval gate (scripts/er_matcher/eval.py) and only ship if it wins."
 
   # Carried over from the retired publish-mcp.yml.
   mcp-sync:

@@ -22,8 +22,8 @@ Discover order for the GGUF model file (first hit wins):
 Pin + verify: when :data:`PINNED_MODEL` carries a ``sha256`` the resolved file is
 checksum-verified (never-black-box — the exact bytes are pinned). The model
 artifact itself is NOT in the git tree; it is published as a **GitHub Release
-asset** (uploaded from the training box via the ``publish-er-matcher``
-workflow), which the ``goldenmatch[local-llm]`` install pulls from GitHub — no
+asset** (uploaded from the training box via ``release.yml``'s ``gguf``
+mode), which the ``goldenmatch[local-llm]`` install pulls from GitHub — no
 Hugging Face Hub dependency. See the companion spec
 ``2026-07-26-oss-er-matcher-llm-boost-design.md`` §5.
 
@@ -62,8 +62,8 @@ class LocalModelSpec:
 
 
 # The default self-hosted ER-matcher: Qwen2.5-1.5B-Instruct (Apache-2.0,
-# redistribution-clean), 4-bit GGUF, published as a GitHub Release asset by the
-# ``publish-er-matcher`` workflow. NOTE: Qwen2.5-3B is Qwen-Research-licensed
+# redistribution-clean), 4-bit GGUF, published as a GitHub Release asset by
+# ``release.yml``'s gguf mode. NOTE: Qwen2.5-3B is Qwen-Research-licensed
 # (non-commercial), so the 3B fine-tune was WITHDRAWN -- 1.5B is the shipped base
 # (measured stronger zero-shot anyway: walmart F1 0.795 vs the 3B's 0.721).
 PINNED_MODEL = LocalModelSpec(

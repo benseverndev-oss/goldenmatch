@@ -323,18 +323,14 @@ def test_live_components(tmp_path):
 
 
 def test_real_repo_live_set():
-    """Waves 2-4: every PyPI wheel, both crates and every npm package. The
-    bespoke streams (wave 5) are still pending."""
+    """Wave 5: every component release-please versions is live. Only the
+    dispatch-only ones (goldenmatch-pg's cut, er-matcher's gguf) stay out."""
     live = gate.live_components(REAL_ROOT)
     reg = json.loads((REAL_ROOT / ".github/release/artifacts.json").read_text(encoding="utf-8"))
-    cut_over_kinds = {"python", "native", "crate", "js"}
-    want = {
-        n
-        for n, c in reg["components"].items()
-        if not c.get("dispatch_only") and set(c["kinds"]) <= cut_over_kinds
-    }
+    want = {n for n, c in reg["components"].items() if not c.get("dispatch_only")}
     assert live == want
-    assert {"goldenmatch-pg", "goldenmatch-spark", "goldenflow-duckdb"}.isdisjoint(live)
+    assert {"goldenmatch-spark", "goldenflow-duckdb"} <= live
+    assert {"goldenmatch-pg", "er-matcher"}.isdisjoint(live)
 
 
 UV_LOCK = """version = 1

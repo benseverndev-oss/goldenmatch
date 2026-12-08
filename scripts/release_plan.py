@@ -53,11 +53,21 @@ ALL_KINDS = (
     "gguf",
 )
 # Kinds with a reusable builder in .github/workflows/_build-<kind>.yml today.
-BUILT_KINDS = ("python", "native", "js", "crate")
-MODES = ("release", "dry-run", "republish", "mcp-sync")
-# Registry each first kind publishes to from release.yml. Kinds missing here have
-# no publish job yet (the bespoke streams arrive in wave 5).
-PUBLISHERS = {"python": "pypi", "native": "pypi", "crate": "crates", "js": "npm"}
+BUILT_KINDS = ("python", "native", "js", "crate", "pg", "spark-jar", "duckdb-ext")
+# `cut` tags and releases a dispatch-only component (goldenmatch-pg, whose version
+# is chosen by the PR that writes its SQL, so release-please can't propose it).
+MODES = ("release", "dry-run", "republish", "mcp-sync", "cut")
+# Registry each first kind publishes to from release.yml. `github` means the
+# GitHub Release is the only destination: finalize attests and attaches the assets.
+PUBLISHERS = {
+    "python": "pypi",
+    "native": "pypi",
+    "crate": "crates",
+    "js": "npm",
+    "pg": "github",
+    "spark-jar": "github",
+    "duckdb-ext": "github",
+}
 # _build-native.yml uploads dist-<c>-linux-<target>, -windows-x64, -macos-<target>, -sdist.
 NATIVE_ARTIFACT_SUFFIXES = ("linux", "windows", "macos", "sdist")
 # Every build flag a builder takes, with its default, so each matrix entry carries
@@ -117,13 +127,17 @@ def _component(name: str, comp: dict, version: str, tag: str) -> dict:
         "mcp": bool(comp.get("mcp")),
         "floor_dependents": list(comp.get("floor_dependents", [])),
         "latest": comp.get("tag_prefix") == "v",
+        "images": list(comp.get("images", [])),
+        "expected_assets": int(comp.get("build", {}).get("expected_assets", 0)),
     }
 
 
 def _guard_publishable(name: str, comp: dict, live: set[str] | None) -> None:
     if live is None:
         return
-    if name not in live:
+    # A dispatch-only component with a path (goldenmatch-pg) is never in the
+    # release-please config: `cut` is how it releases.
+    if name not in live and not (comp.get("dispatch_only") and comp.get("path")):
         raise PlanError(
             f"{name} is not cut over to release.yml (not in release-please-config.json); "
             f"its old workflow still publishes it"
@@ -198,7 +212,12 @@ def from_dispatch(
     if component not in registry:
         raise PlanError(f"unknown component {component!r}; see {REGISTRY}")
     comp = registry[component]
-    if comp.get("dispatch_only"):
+    if mode == "cut" and not (comp.get("dispatch_only") and comp.get("path")):
+        raise PlanError(
+            f"{component}: cut is only for components released by dispatch; "
+            f"this one releases by merging its release-please PR"
+        )
+    if comp.get("dispatch_only") and not comp.get("path"):
         version, tag = "", ""
     else:
         version = version_of(root / comp["path"], comp["kinds"][0]) or ""
@@ -253,7 +272,12 @@ def job_lists(p: dict, registry: dict) -> dict:
         "crates": [c for c in comps if c["registry"] == "crates"],
         "npm": [c for c in comps if c["registry"] == "npm"],
         # finalize attaches assets and publishes the draft for every published component.
-        "published": [c for c in comps if c["registry"] in ("pypi", "crates", "npm")],
+        "published": [c for c in comps if c["registry"] in ("pypi", "crates", "npm", "github")],
+        "containers": [
+            {"component": c["component"], "image": img, "version": c["version"], "tag": c["tag"]}
+            for c in comps
+            for img in c["images"]
+        ],
         "mcp": [c for c in comps if c["mcp"]],
         "floors": [
             {
@@ -273,7 +297,7 @@ def github_output(p: dict) -> list[str]:
     for k in ALL_KINDS:
         lines.append(f"{k}={json.dumps(p[k], separators=(',', ':'))}")
         lines.append(f"has_{k}={'true' if p[k] else 'false'}")
-    for key in ("components", "pypi", "crates", "npm", "published", "mcp", "floors"):
+    for key in ("components", "pypi", "crates", "npm", "published", "containers", "mcp", "floors"):
         lines.append(f"{key}={json.dumps(p[key], separators=(',', ':'))}")
         lines.append(f"has_{key}={'true' if p[key] else 'false'}")
     return lines
@@ -316,7 +340,7 @@ def main(argv: list[str] | None = None) -> int:
     print(json.dumps(p, indent=2))
     if p["unbuilt"]:
         print(
-            f"::error::no builder yet for {', '.join(p['unbuilt'])} (lands in wave 5); refusing a "
+            f"::error::no builder for {', '.join(p['unbuilt'])}; refusing a "
             f"plan that would go green having built nothing",
             file=sys.stderr,
         )

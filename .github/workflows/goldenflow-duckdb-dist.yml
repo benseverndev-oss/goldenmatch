@@ -1,154 +1,53 @@
 name: goldenflow-duckdb-dist
 
-# Slice 3: build the loadable .duckdb_extension per platform, append the DuckDB
-# metadata footer, prove it actually LOADs in a real DuckDB CLI (the footer/ABI
-# proof the bundled test can't give), and publish the artifacts on a
-# `goldenflow-duckdb-v*` tag.
-#
-# Portable via the STABLE C API: the footer encodes the C API version (v1.2.0),
-# which is versioned separately from DuckDB and much lower -- so one artifact
-# loads on ANY DuckDB whose C API is >= it (DuckDB >= 1.2.0). The CLI we smoke
-# with (v1.5.4, the current release) loads a C-API-v1.2.0 extension fine.
-# (Encoding the DuckDB version here instead is the "built for C API v1.5.4 but
-# can only load v1.2.0 and lower" load error.)
+# The pull-request check for the goldenflow-duckdb loadable extension: build it
+# for every platform and LOAD-smoke each one (via _build-duckdb-ext.yml, the same
+# reusable workflow release.yml publishes from), then prove the portability
+# claim below. It does NOT publish: release.yml builds the tagged release and
+# attaches the per-platform zips.
 
 on:
-  push:
-    tags:
-      - "goldenflow-duckdb-v*"
   pull_request:
     paths:
       - "packages/rust/extensions/goldenflow-duckdb/**"
       - ".github/workflows/goldenflow-duckdb-dist.yml"
+      - ".github/workflows/_build-duckdb-ext.yml"
   workflow_dispatch:
 
-permissions:
-  contents: write # release upload on tag
-
-env:
-  # The stable C API version baked into the extension (min DuckDB it loads on).
-  DUCKDB_C_API_VERSION: v1.2.0
-  # The DuckDB CLI release we download to run the LOAD smoke.
-  DUCKDB_CLI_VERSION: v1.5.4
-
-defaults:
-  run:
-    shell: bash
-    working-directory: packages/rust/extensions/goldenflow-duckdb
+permissions: {}
 
 jobs:
-  build:
-    name: build (${{ matrix.platform }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            platform: linux_amd64
-            target: x86_64-unknown-linux-gnu
-            lib: libgoldenflow_duckdb.so
-            cli_asset: duckdb_cli-linux-amd64.zip
-          - os: ubuntu-24.04-arm # native arm64 runner -> native build + smoke
-            platform: linux_arm64
-            target: aarch64-unknown-linux-gnu
-            lib: libgoldenflow_duckdb.so
-            cli_asset: duckdb_cli-linux-arm64.zip
-          - os: macos-15
-            platform: osx_arm64
-            target: aarch64-apple-darwin
-            lib: libgoldenflow_duckdb.dylib
-            cli_asset: duckdb_cli-osx-arm64.zip
-          - os: macos-15 # Apple-Silicon runner cross-builds x86_64; smoke via Rosetta
-            platform: osx_amd64
-            target: x86_64-apple-darwin
-            lib: libgoldenflow_duckdb.dylib
-            cli_asset: duckdb_cli-osx-amd64.zip
-            needs_rosetta: true
-          - os: windows-latest
-            platform: windows_amd64
-            target: x86_64-pc-windows-msvc
-            lib: goldenflow_duckdb.dll
-            cli_asset: duckdb_cli-windows-amd64.zip
+  version:
+    name: read crate version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.v.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6
         with:
-          targets: ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: packages/rust/extensions/goldenflow-duckdb
-          key: ${{ matrix.target }}
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Resolve extension version
+          persist-credentials: false
+      - id: v
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/goldenflow-duckdb-v* ]]; then
-            echo "EXT_VERSION=${GITHUB_REF_NAME#goldenflow-duckdb-v}" >> "$GITHUB_ENV"
-          else
-            echo "EXT_VERSION=0.1.0" >> "$GITHUB_ENV"
-          fi
+          set -euo pipefail
+          v=$(python3 -c "import tomllib; print(tomllib.load(open('packages/rust/extensions/goldenflow-duckdb/Cargo.toml', 'rb'))['package']['version'])")
+          echo "version=$v" >> "$GITHUB_OUTPUT"
 
-      # The macro reads these: the init symbol name and the min DuckDB (stable
-      # C API) version baked into the binary. It MUST match the footer's -dv or
-      # DuckDB refuses the load.
-      - name: Build loadable cdylib
-        env:
-          DUCKDB_EXTENSION_NAME: goldenflow_duckdb
-          DUCKDB_EXTENSION_MIN_DUCKDB_VERSION: ${{ env.DUCKDB_C_API_VERSION }}
-        run: cargo build --release --target ${{ matrix.target }}
-
-      - name: Append DuckDB metadata footer
-        run: |
-          python scripts/append_extension_metadata.py \
-            -l "target/${{ matrix.target }}/release/${{ matrix.lib }}" \
-            -n goldenflow_duckdb \
-            -dv "$DUCKDB_C_API_VERSION" \
-            -p "${{ matrix.platform }}" \
-            -ev "$EXT_VERSION" \
-            --abi-type C_STRUCT \
-            -o "goldenflow_duckdb.duckdb_extension"
-
-      # osx_amd64 is cross-built on an Apple-Silicon runner; run the x86 CLI +
-      # extension under Rosetta so this leg is LOAD-smoked too, not just built.
-      - name: Install Rosetta
-        if: matrix.needs_rosetta
-        run: sudo softwareupdate --install-rosetta --agree-to-license
-
-      # The real proof: a stock DuckDB CLI LOADs the extension and runs the UDFs.
-      - name: LOAD smoke test
-        run: |
-          curl -sL -o duckdb.zip \
-            "https://github.com/duckdb/duckdb/releases/download/${DUCKDB_CLI_VERSION}/${{ matrix.cli_asset }}"
-          unzip -o -q duckdb.zip
-          DUCKDB=./duckdb
-          [ -f ./duckdb.exe ] && DUCKDB=./duckdb.exe
-          "$DUCKDB" -unsigned -noheader -list -c "
-            LOAD './goldenflow_duckdb.duckdb_extension';
-            SELECT goldenflow_email_normalize('  A.B@Example.COM ');
-            SELECT goldenflow_cc_validate('4242424242424242');
-            SELECT goldenflow_to_integer('42');
-          " | tee smoke.out
-          grep -q "a.b@example.com" smoke.out
-          grep -qi "true" smoke.out
-          grep -q "^42$" smoke.out
-          echo "LOAD smoke passed on ${{ matrix.platform }}"
-
-      # Upload the file under its REQUIRED basename (goldenflow_duckdb.duckdb_extension).
-      # DuckDB derives the init symbol from the filename, so it must stay
-      # `goldenflow_duckdb` -- a `-<platform>` suffix breaks LOAD ("undefined
-      # symbol goldenflow_duckdb-<platform>_init_c_api"). Platform lives in the
-      # ARTIFACT NAME instead; the release job zips per platform below.
-      - uses: actions/upload-artifact@v4
-        with:
-          name: goldenflow_duckdb-${{ matrix.platform }}
-          path: packages/rust/extensions/goldenflow-duckdb/goldenflow_duckdb.duckdb_extension
-          if-no-files-found: error
+  build:
+    needs: version
+    permissions:
+      contents: read
+    uses: ./.github/workflows/_build-duckdb-ext.yml
+    with:
+      component: goldenflow-duckdb
+      path: packages/rust/extensions/goldenflow-duckdb
+      version: ${{ needs.version.outputs.version }}
+      ref: ${{ github.sha }}
 
   # Prove the portability claim: ONE stable-C-API build loads across a sweep of
-  # DuckDB versions. Reuses the linux_amd64 artifact (build once, load many).
+  # DuckDB versions. Reuses the linux_amd64 leg artifact (build once, load many).
   # The sweep MEASURED the true floor: DuckDB 1.2.x wants the old
   # `linux_amd64_gcc4` platform string, while 1.3.0 unified it to `linux_amd64`
   # (what we stamp). So the C API (v1.2.0) is fine but the platform naming caps
@@ -158,20 +57,27 @@ jobs:
     name: portability (DuckDB ${{ matrix.duckdb }})
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
     strategy:
       fail-fast: false
       matrix:
         duckdb: [v1.3.0, v1.3.2, v1.4.0, v1.5.4]
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
         with:
-          name: goldenflow_duckdb-linux_amd64
+          name: leg-goldenflow-duckdb-linux_amd64
           path: ext
       - name: LOAD on DuckDB ${{ matrix.duckdb }}
-        working-directory: ${{ github.workspace }}
+        env:
+          DUCKDB_VERSION: ${{ matrix.duckdb }}
         run: |
           curl -sL -o duckdb.zip \
-            "https://github.com/duckdb/duckdb/releases/download/${{ matrix.duckdb }}/duckdb_cli-linux-amd64.zip"
+            "https://github.com/duckdb/duckdb/releases/download/${DUCKDB_VERSION}/duckdb_cli-linux-amd64.zip"
           unzip -o -q duckdb.zip
           EXT=$(ls ext/*.duckdb_extension | head -1)
           ./duckdb -unsigned -noheader -list -c "
@@ -181,32 +87,4 @@ jobs:
           " | tee out.txt
           grep -q "a.b@example.com" out.txt
           grep -qi "true" out.txt
-          echo "the v1.2.0-C-API build LOADs on DuckDB ${{ matrix.duckdb }}"
-
-  publish:
-    name: publish release assets
-    needs: [build, portability]
-    if: startsWith(github.ref, 'refs/tags/goldenflow-duckdb-v')
-    runs-on: ubuntu-latest
-    steps:
-      # No merge: every artifact holds the SAME filename
-      # (goldenflow_duckdb.duckdb_extension), so keep them in per-artifact dirs
-      # and zip each. Each zip extracts to the correctly-named, LOAD-able file.
-      - uses: actions/download-artifact@v4
-        with:
-          path: dist
-      - name: Package + upload to release
-        working-directory: ${{ github.workspace }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir -p out
-          for d in dist/goldenflow_duckdb-*; do
-            plat="$(basename "$d")" # goldenflow_duckdb-<platform>
-            (cd "$d" && zip -q "$GITHUB_WORKSPACE/out/${plat}.zip" goldenflow_duckdb.duckdb_extension)
-          done
-          gh release create "$GITHUB_REF_NAME" \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "goldenflow-duckdb $GITHUB_REF_NAME" \
-            --notes "Loadable DuckDB extension (stable C API ${DUCKDB_C_API_VERSION}; loads on DuckDB >= 1.3.0 -- 1.2.x used a different platform string). Download your platform's zip, extract \`goldenflow_duckdb.duckdb_extension\`, and LOAD it with \`duckdb -unsigned\` (or \`SET allow_unsigned_extensions=true\`). The filename must stay \`goldenflow_duckdb.duckdb_extension\`." \
-            out/*.zip
+          echo "the v1.2.0-C-API build LOADs on DuckDB ${DUCKDB_VERSION}"
