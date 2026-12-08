@@ -8,7 +8,7 @@
 # is covered by the standalone `pip install golden-suite` path, not the workspace.
 #
 # Informational lane (not part of ci-required). Confirm green before arming
-# auto-merge. Published via publish-golden-suite.yml on a `golden-suite-v*` tag.
+# auto-merge. Published by release.yml when golden-suite's release-please PR merges.
 name: golden-suite
 
 on:

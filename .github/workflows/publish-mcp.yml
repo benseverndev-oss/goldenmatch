@@ -1,5 +1,10 @@
 name: Publish to MCP Registry
 
+# MIGRATING: goldenmatch's listing is synced by release.yml's mcp-sync job (and
+# its `mcp-sync` dispatch mode) since the release pipeline rebuild's wave 2. This
+# file still syncs goldencheck, goldenflow, goldenpipe, infermap and
+# goldenanalysis until they cut over in wave 3, which deletes it.
+
 # Syncs the suite's server.json files to the official MCP Registry
 # (registry.modelcontextprotocol.io) so the listings stay in lockstep with PyPI,
 # then mirrors server.json's `description` onto the matching Smithery listing
@@ -33,7 +38,6 @@ on:
         type: choice
         options:
           - all
-          - goldenmatch
           - goldencheck
           - goldenflow
           - goldenpipe
@@ -78,11 +82,11 @@ jobs:
             elif [[ "$TAG" == goldenanalysis-native-v* ]]; then : noop  # not on registry
             elif [[ "$TAG" == goldenanalysis-js-v* ]];  then : noop
             elif [[ "$TAG" == goldenanalysis-v* ]];     then PKGS+=(goldenanalysis)
-            elif [[ "$TAG" == v* ]];                    then PKGS+=(goldenmatch)
+            elif [[ "$TAG" == v* ]];                    then : noop  # goldenmatch: release.yml mcp-sync
             fi
           else
             if [ "$DISPATCH_PKG" = "all" ]; then
-              PKGS=(goldenmatch goldencheck goldenflow goldenpipe infermap goldenanalysis)
+              PKGS=(goldencheck goldenflow goldenpipe infermap goldenanalysis)
             else
               PKGS=("$DISPATCH_PKG")
             fi

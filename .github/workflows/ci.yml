@@ -58,6 +58,7 @@ jobs:
       claude_refs: ${{ steps.filter.outputs.claude_refs }}
       release_registry: ${{ steps.filter.outputs.release_registry }}
       uv_lock: ${{ steps.filter.outputs.uv_lock }}
+      docs_sweep: ${{ steps.filter.outputs.docs_sweep }}
       scripts_lint: ${{ steps.filter.outputs.scripts_lint }}
       docs_regen: ${{ steps.filter.outputs.docs_regen }}
       # force_all: forces the full job matrix + the dynamic python matrix,
@@ -1633,7 +1634,69 @@ jobs:
       - name: Gate unit tests (each drift must actually be caught)
         run: |
           pip install pytest pyyaml
-          python -m pytest scripts/test_check_release_registry.py scripts/test_release_audit.py scripts/test_release_plan.py scripts/test_release_smoke.py scripts/test_release_compare.py scripts/test_release_checklist.py -q
+          python -m pytest scripts/test_check_release_registry.py scripts/test_release_audit.py scripts/test_release_plan.py scripts/test_release_smoke.py scripts/test_release_compare.py scripts/test_release_checklist.py scripts/test_release_floor_bump.py -q
+
+  # The goldenmatch release gate: a release may not ship until the prose docs were
+  # swept for its version (scripts/check_docs_sweep.py compares docs/.docs-sweep.json
+  # with goldenmatch's version). It used to run in cut-goldenmatch-release.yml before
+  # the tag push; under release-please the version bump arrives as a release PR, so
+  # the gate runs on that PR and its merge-queue entry. It is a no-op unless the PR
+  # changes goldenmatch's version in .release-please-manifest.json. Bump the marker
+  # with the normal rollout-docs-sweep PR on main, never on the release branch
+  # (release-please force-pushes it). Emergency escape: the `docs-sweep: skip`
+  # label on the release PR.
+  docs_sweep:
+    needs: changes
+    if: needs.changes.outputs.docs_sweep == 'true' || needs.changes.outputs.force_all == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405  # v6.2.0
+        with:
+          python-version: "3.13"
+      - name: Did this change goldenmatch's version?
+        id: bump
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        run: |
+          set -euo pipefail
+          if [ -z "${BASE:-}" ]; then echo "bumped=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          git fetch --quiet --depth=1 origin "$BASE"
+          key=$(jq -r '.components.goldenmatch.path' .github/release/artifacts.json)
+          old=$(git show "$BASE:.release-please-manifest.json" | jq -r --arg k "$key" '.[$k] // ""')
+          new=$(jq -r --arg k "$key" '.[$k] // ""' .release-please-manifest.json)
+          echo "goldenmatch in the manifest: ${old:-none} -> ${new:-none}"
+          if [ "$old" != "$new" ]; then echo "bumped=true" >> "$GITHUB_OUTPUT"; else echo "bumped=false" >> "$GITHUB_OUTPUT"; fi
+      # merge_group events carry no PR labels: read them from the PR the queue
+      # branch (gh-readonly-queue/main/pr-<N>-<sha>) was made for.
+      - name: Skip label
+        id: skip
+        if: steps.bump.outputs.bumped == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          QUEUE_REF: ${{ github.event.merge_group.head_ref }}
+        run: |
+          set -euo pipefail
+          if [ -z "${PR:-}" ]; then
+            PR=$(printf '%s' "${QUEUE_REF:-}" | sed -nE 's#.*/pr-([0-9]+)-[0-9a-f]+$#\1#p')
+          fi
+          skip=false
+          if [ -n "${PR:-}" ] && gh pr view "$PR" --json labels --jq '.labels[].name' | grep -qx 'docs-sweep: skip'; then
+            skip=true
+            echo "::warning::docs-sweep gate SKIPPED by the 'docs-sweep: skip' label on #$PR. Run the rollout-docs-sweep skill and bump docs/.docs-sweep.json after this release."
+          fi
+          echo "skip=$skip" >> "$GITHUB_OUTPUT"
+      - name: Docs-sweep gate (prose surfaces swept for this version)
+        if: steps.bump.outputs.bumped == 'true' && steps.skip.outputs.skip != 'true'
+        run: python scripts/check_docs_sweep.py
 
   # uv.lock must match every pyproject.toml in the workspace. Dependabot edits a
   # pyproject requirement without re-locking (#3234 left main failing
@@ -5287,6 +5350,7 @@ jobs:
       - claude_refs
       - release_registry
       - uv_lock
+      - docs_sweep
       - scripts_lint
       - docs_regen
       - er_matcher

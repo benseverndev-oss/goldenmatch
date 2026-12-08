@@ -19,7 +19,7 @@
 #
 # ADDITIVE + MANUAL ONLY: `workflow_dispatch` (no push / pull_request trigger), so
 # it adds zero load to normal CI. It flips NO default, builds the SAME crate as
-# publish-goldenmatch-native.yml, and modifies no product/Rust source.
+# release.yml's _build-native.yml, and modifies no product/Rust source.
 name: r1-kernel-wheels
 
 on:
@@ -46,7 +46,7 @@ permissions:
   contents: read
 
 env:
-  # One manifest drives every build — the SAME crate publish-goldenmatch-native.yml
+  # One manifest drives every build — the SAME crate release.yml's _build-native.yml
   # ships. abi3 means one wheel per platform (cpython 3.11+).
   MANIFEST: packages/rust/extensions/native/Cargo.toml
 
@@ -100,7 +100,7 @@ jobs:
           ref: ${{ inputs.ref || github.ref }}
 
       # Build the abi3 wheel with the SAME SHA-pinned action + manifest +
-      # --release/abi3 setup as publish-goldenmatch-native.yml.
+      # --release/abi3 setup as release.yml's _build-native.yml.
       - name: Build wheel (maturin, abi3)
         uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b  # v1.51.0
         with:

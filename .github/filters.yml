@@ -35,7 +35,9 @@ any_workflow:
 release_registry:
   - '.github/release/**'
   - 'release-please-config.json'
+  - 'release-please-config.pending.json'
   - '.release-please-manifest.json'
+  - 'uv.lock'
   - 'scripts/check_release_registry.py'
   - 'scripts/test_check_release_registry.py'
   - 'scripts/release_audit.py'
@@ -43,6 +45,8 @@ release_registry:
   - 'scripts/release_plan.py'
   - 'scripts/test_release_plan.py'
   - 'scripts/release_smoke.py'
+  - 'scripts/release_floor_bump.py'
+  - 'scripts/test_release_floor_bump.py'
   - 'scripts/test_release_smoke.py'
   - 'scripts/release_compare.py'
   - 'scripts/test_release_compare.py'
@@ -58,6 +62,13 @@ release_registry:
 uv_lock:
   - 'uv.lock'
   - '**/pyproject.toml'
+# Docs-sweep release gate: runs when goldenmatch's version could have moved in
+# the release-please manifest, or the gate or its marker changed.
+docs_sweep:
+  - '.release-please-manifest.json'
+  - 'docs/.docs-sweep.json'
+  - 'scripts/check_docs_sweep.py'
+  - '.github/release/artifacts.json'
 claude_refs:
   - '**/CLAUDE.md'
   - 'context-network/operations/**'
@@ -1041,8 +1052,8 @@ docs:
   - 'docs/benchmark-claims.json'
   # check_docs_staleness.py moved to its own `docs_staleness` filter (the `docs`
   # paths never matched the .py files its flag rule scans). check_docs_sweep.py
-  # runs in cut-goldenmatch-release.yml, not on the PR path, so neither belongs
-  # here any more; scripts_lint still covers edits to both.
+  # has its own `docs_sweep` filter (it gates goldenmatch release PRs), so neither
+  # belongs here any more; scripts_lint still covers edits to both.
   - 'scripts/check_version_consistency.py'
   # sync_readme_callouts.py is NOT here: its --check subgate left
   # check_docs_consistency (regen_docs.py now WRITES the callouts), and the
