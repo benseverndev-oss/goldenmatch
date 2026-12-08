@@ -13,7 +13,7 @@
   "packages/typescript/goldenflow": "0.20.1",
   "packages/rust/extensions/native-flow": "0.28.0",
   "packages/rust/extensions/goldenfuzz-py": "0.2.0",
-  "packages/rust/extensions/goldenfuzz-core": "0.1.1",
+  "packages/rust/extensions/goldenfuzz-core": "0.1.2",
   "packages/python/goldengraph": "0.2.0",
   "packages/typescript/goldengraph": "0.2.1",
   "packages/rust/extensions/goldengraph-native": "0.2.0",
