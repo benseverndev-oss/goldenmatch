@@ -1,6 +1,8 @@
 # 0019 — Immutable-releases publish flow (publish-goldenmatch.yml)
 
-**Status:** accepted • **Shipped:** PR #1063 (2026-06-18)
+**Status:** accepted, amended by [0068](0068-one-release-workflow.md) (2026-12-08) • **Shipped:** PR #1063 (2026-06-18)
+
+> **Amended by 0068.** Every component now releases through `release.yml`: release-please (or the `cut` job) creates the tag and draft, `finalize` attaches and publishes. The draft-then-publish rule and "never `gh release create` a release tag" stand; the tag-push SOP and `cut-goldenmatch-release.yml` below are retired.
 
 ## Context
 The repo has GitHub's **immutable-releases** setting ON: once a release is
