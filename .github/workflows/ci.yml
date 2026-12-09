@@ -4068,39 +4068,14 @@ jobs:
         working-directory: packages/rust/extensions/postgres
         run: |
           cargo pgrx install "--pg-config=/usr/lib/postgresql/${PG_VERSION}/bin/pg_config" --release --features "pg${PG_VERSION}" --no-default-features
-          # pgrx 0.12.9 doesn't auto-emit the SQL extension file — copy the
-          # handwritten ones into PG's extension dir so `CREATE EXTENSION`
-          # (installs default_version, now 0.19.0) and `ALTER EXTENSION ... UPDATE`
-          # find them. The schema files are the canonical declaration of public
-          # function signatures.
-          cp sql/goldenmatch_pg--0.19.0.sql "/usr/share/postgresql/${PG_VERSION}/extension/"
-          cp sql/goldenmatch_pg--0.18.0--0.19.0.sql "/usr/share/postgresql/${PG_VERSION}/extension/"
-          cp sql/goldenmatch_pg--0.18.0.sql "/usr/share/postgresql/${PG_VERSION}/extension/"
-          cp sql/goldenmatch_pg--0.17.0--0.18.0.sql "/usr/share/postgresql/${PG_VERSION}/extension/"
-          cp sql/goldenmatch_pg--0.17.0.sql "/usr/share/postgresql/${PG_VERSION}/extension/"
-          cp sql/goldenmatch_pg--0.16.0--0.17.0.sql "/usr/share/postgresql/${PG_VERSION}/extension/"
-          cp sql/goldenmatch_pg--0.16.0.sql "/usr/share/postgresql/${PG_VERSION}/extension/"
-          cp sql/goldenmatch_pg--0.15.0--0.16.0.sql "/usr/share/postgresql/${PG_VERSION}/extension/"
-          cp sql/goldenmatch_pg--0.15.0.sql "/usr/share/postgresql/${PG_VERSION}/extension/"
-          cp sql/goldenmatch_pg--0.14.0--0.15.0.sql "/usr/share/postgresql/${PG_VERSION}/extension/"
-          cp sql/goldenmatch_pg--0.14.0.sql "/usr/share/postgresql/${PG_VERSION}/extension/"
-          cp sql/goldenmatch_pg--0.13.0--0.14.0.sql "/usr/share/postgresql/${PG_VERSION}/extension/"
-          cp sql/goldenmatch_pg--0.13.0.sql "/usr/share/postgresql/${PG_VERSION}/extension/"
-          cp sql/goldenmatch_pg--0.12.0--0.13.0.sql "/usr/share/postgresql/${PG_VERSION}/extension/"
-          cp sql/goldenmatch_pg--0.12.0.sql "/usr/share/postgresql/${PG_VERSION}/extension/"
-          cp sql/goldenmatch_pg--0.11.0--0.12.0.sql "/usr/share/postgresql/${PG_VERSION}/extension/"
-          cp sql/goldenmatch_pg--0.11.0.sql "/usr/share/postgresql/${PG_VERSION}/extension/"
-          cp sql/goldenmatch_pg--0.10.0--0.11.0.sql "/usr/share/postgresql/${PG_VERSION}/extension/"
-          cp sql/goldenmatch_pg--0.10.0.sql "/usr/share/postgresql/${PG_VERSION}/extension/"
-          cp sql/goldenmatch_pg--0.9.0--0.10.0.sql "/usr/share/postgresql/${PG_VERSION}/extension/"
-          cp sql/goldenmatch_pg--0.9.0.sql "/usr/share/postgresql/${PG_VERSION}/extension/"
-          cp sql/goldenmatch_pg--0.8.0--0.9.0.sql "/usr/share/postgresql/${PG_VERSION}/extension/"
-          cp sql/goldenmatch_pg--0.8.0.sql "/usr/share/postgresql/${PG_VERSION}/extension/"
-          cp sql/goldenmatch_pg--0.7.0--0.8.0.sql "/usr/share/postgresql/${PG_VERSION}/extension/"
-          cp sql/goldenmatch_pg--0.7.0.sql "/usr/share/postgresql/${PG_VERSION}/extension/"
-          cp sql/goldenmatch_pg--0.6.0--0.7.0.sql "/usr/share/postgresql/${PG_VERSION}/extension/"
-          cp sql/goldenmatch_pg--0.6.0.sql "/usr/share/postgresql/${PG_VERSION}/extension/"
-          cp sql/goldenmatch_pg--0.5.0--0.6.0.sql "/usr/share/postgresql/${PG_VERSION}/extension/"
+          # Copy every handwritten install + upgrade script into PG's extension
+          # dir so `CREATE EXTENSION` (installs the control file's
+          # default_version) and `ALTER EXTENSION ... UPDATE` find them. The
+          # schema files are the canonical declaration of public function
+          # signatures. A glob, not a per-version list: the list went stale
+          # every release (#3197), and a missing script only shows up as an
+          # upgrade-path failure. nullglob is off, so an empty sql/ fails cp.
+          cp sql/goldenmatch_pg--*.sql "/usr/share/postgresql/${PG_VERSION}/extension/"
 
       - name: Expose goldenmatch to Postgres' Python interpreter
         # Postgres runs as user `postgres` under a different Python than the
