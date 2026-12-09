@@ -1781,11 +1781,14 @@ class AutoConfigController:
         if self._memory is not None:
             mode = "match" if reference is not None else "dedupe"
             sig = profile_signature(df, mode=mode)
-            cached = self._memory.lookup_best(sig)
-            if cached is not None:
+            hit = self._memory.lookup_best_with_date(sig)
+            if hit is not None:
+                cached, stored_at = hit
                 logger.info(
-                    "auto-config: using cached config from prior run for signature %s",
-                    sig,
+                    "auto-config: using a remembered config from %s for this data "
+                    "shape (signature %s); set GOLDENMATCH_AUTOCONFIG_MEMORY=0 to "
+                    "re-derive it",
+                    stored_at[:10], sig,
                 )
                 return cached
 

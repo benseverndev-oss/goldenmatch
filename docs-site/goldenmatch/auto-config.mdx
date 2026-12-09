@@ -86,7 +86,7 @@ When you point auto-config at the **local in-house embedding model** (a matchkey
 
 ## Cross-run memory
 
-By default the controller remembers what worked on prior runs and seeds future runs from it. Disable it with `GOLDENMATCH_AUTOCONFIG_MEMORY=0`.
+By default the controller remembers what worked on prior runs and seeds future runs from it. A remembered config is reused only by the same goldenmatch version under the same `GOLDENMATCH_*` settings, so an upgrade or a changed setting re-derives it, and a reuse is logged with the date it was stored. Disable it with `GOLDENMATCH_AUTOCONFIG_MEMORY=0`.
 
 <Card title="Scale envelope" icon="gauge-high" href="/concepts/scale-envelope">
   The block-size guards the controller respects, and how it picks a backend.

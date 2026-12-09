@@ -5,11 +5,18 @@ SQLite-backed store of past committed configs keyed by data-shape signature.
 when a previous run with the same shape converged successfully.
 
 Tier 4 of the zero-config controller spec.
+
+A stored config is only replayed by the same goldenmatch version under the same
+``GOLDENMATCH_*`` settings (``runtime_key``). Without that, an upgrade's new
+defaults or fixes never reached a returning user, and an env kill-switch was
+ignored because the remembered config predated it (#3025).
 """
 from __future__ import annotations
 
 import hashlib
 import logging
+import os
+import re
 import sqlite3
 import threading
 from datetime import UTC, datetime
@@ -29,10 +36,54 @@ CREATE TABLE IF NOT EXISTS autoconfig_runs (
     succeeded INTEGER NOT NULL,
     n_iterations INTEGER NOT NULL,
     f1_proxy REAL,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    runtime_key TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_autoconfig_sig ON autoconfig_runs (profile_signature, created_at DESC);
 """
+
+
+# Rows kept per signature. Each row holds a full committed config (tf_freqs
+# tables included, ~350 KB on a real file), and only the newest is ever read.
+_MAX_ROWS_PER_SIGNATURE = 5
+
+# Settings that never change what auto-config commits. Credentials and
+# connection strings are also kept out so they are not hashed into a local file.
+_RUNTIME_KEY_EXCLUDED = re.compile(r"TOKEN|KEY|SECRET|PASSWORD|DSN|URL|_DIR$|_PATH$|DEBUG")
+_RUNTIME_KEY_IGNORED = frozenset({"GOLDENMATCH_AUTOCONFIG_MEMORY"})
+
+
+def _goldenmatch_version() -> str:
+    try:
+        from importlib.metadata import version
+
+        return version("goldenmatch")
+    except Exception:  # not installed as a distribution (vendored / source tree)
+        try:
+            import goldenmatch
+
+            return str(getattr(goldenmatch, "__version__", "unknown"))
+        except Exception:
+            return "unknown"
+
+
+def runtime_key(environ: Any = None) -> str:
+    """Fingerprint of what, besides the data, decides the committed config.
+
+    The goldenmatch version plus every ``GOLDENMATCH_*`` setting, minus
+    credentials, paths and the memory switch itself. A setting that turns out
+    not to matter only costs a cache miss, which is the safe direction.
+    """
+    env = os.environ if environ is None else environ
+    settings = sorted(
+        (k, v)
+        for k, v in env.items()
+        if k.startswith("GOLDENMATCH_")
+        and k not in _RUNTIME_KEY_IGNORED
+        and not _RUNTIME_KEY_EXCLUDED.search(k)
+    )
+    key = (_goldenmatch_version(), tuple(settings))
+    return hashlib.sha256(repr(key).encode()).hexdigest()[:16]
 
 
 def profile_signature(df: Any, *, mode: str = "dedupe") -> str:
@@ -102,6 +153,11 @@ class AutoConfigMemory:
         self._conn = sqlite3.connect(self._db_path, check_same_thread=False)
         with self._lock:
             self._conn.executescript(_SCHEMA)
+            # Stores written before #3025 have no runtime_key column. Their rows
+            # stay NULL and never match, so an upgrade starts them over.
+            cols = {r[1] for r in self._conn.execute("PRAGMA table_info(autoconfig_runs)")}
+            if "runtime_key" not in cols:
+                self._conn.execute("ALTER TABLE autoconfig_runs ADD COLUMN runtime_key TEXT")
             self._conn.commit()
 
     # ------------------------------------------------------------------ write
@@ -114,6 +170,7 @@ class AutoConfigMemory:
         succeeded: bool,
         n_iterations: int,
         f1_proxy: float | None = None,
+        runtime: str | None = None,
     ) -> None:
         """Persist one completed controller run.
 
@@ -123,7 +180,9 @@ class AutoConfigMemory:
             succeeded: True when final health != RED.
             n_iterations: Number of controller iterations completed.
             f1_proxy: Optional proxy metric (mass_above_threshold * (1 - mass_in_borderline)).
+            runtime: ``runtime_key()`` to store under; defaults to the current one.
         """
+        runtime = runtime_key() if runtime is None else runtime
         config_json = config.model_dump_json()
         created_at = datetime.now(UTC).isoformat()
         try:
@@ -132,10 +191,21 @@ class AutoConfigMemory:
                     """
                     INSERT INTO autoconfig_runs
                         (profile_signature, committed_config_json, succeeded,
-                         n_iterations, f1_proxy, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?)
+                         n_iterations, f1_proxy, created_at, runtime_key)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
                     """,
-                    (signature, config_json, int(succeeded), n_iterations, f1_proxy, created_at),
+                    (signature, config_json, int(succeeded), n_iterations, f1_proxy,
+                     created_at, runtime),
+                )
+                self._conn.execute(
+                    """
+                    DELETE FROM autoconfig_runs
+                    WHERE profile_signature = ? AND id NOT IN (
+                        SELECT id FROM autoconfig_runs WHERE profile_signature = ?
+                        ORDER BY created_at DESC, id DESC LIMIT ?
+                    )
+                    """,
+                    (signature, signature, _MAX_ROWS_PER_SIGNATURE),
                 )
                 self._conn.commit()
         except sqlite3.Error as exc:
@@ -143,28 +213,39 @@ class AutoConfigMemory:
 
     # ------------------------------------------------------------------ read
 
-    def lookup_best(self, signature: str) -> GoldenMatchConfig | None:
+    def lookup_best(
+        self, signature: str, *, runtime: str | None = None,
+    ) -> GoldenMatchConfig | None:
         """Return the most recent succeeded run's config for this signature.
 
-        Returns None if no successful run exists for this signature.
+        Only runs stored under the same ``runtime_key()`` count. Returns None
+        if there is none.
         """
+        hit = self.lookup_best_with_date(signature, runtime=runtime)
+        return None if hit is None else hit[0]
+
+    def lookup_best_with_date(
+        self, signature: str, *, runtime: str | None = None,
+    ) -> tuple[GoldenMatchConfig, str] | None:
+        """``lookup_best`` plus the stored run's ``created_at`` (ISO, UTC)."""
         from goldenmatch.config.schemas import GoldenMatchConfig
 
+        runtime = runtime_key() if runtime is None else runtime
         with self._lock:
             row = self._conn.execute(
                 """
-                SELECT committed_config_json
+                SELECT committed_config_json, created_at
                 FROM autoconfig_runs
-                WHERE profile_signature = ? AND succeeded = 1
-                ORDER BY created_at DESC
+                WHERE profile_signature = ? AND succeeded = 1 AND runtime_key = ?
+                ORDER BY created_at DESC, id DESC
                 LIMIT 1
                 """,
-                (signature,),
+                (signature, runtime),
             ).fetchone()
         if row is None:
             return None
         try:
-            return GoldenMatchConfig.model_validate_json(row[0])
+            return GoldenMatchConfig.model_validate_json(row[0]), row[1]
         except Exception as exc:
             logger.warning(
                 "autoconfig_memory: failed to deserialize cached config for %s: %s",
