@@ -47,6 +47,10 @@ WRITE_STEPS: list[list[str]] = [
     ["scripts/gen_native_docs.py", "--write"],        # docs-site/*/native.mdx
     ["scripts/check_llms_counts.py", "--write"],      # llms.txt / README capability counts
     ["scripts/sync_readme_callouts.py"],              # README "what's new" from CHANGELOG
+    # Not a doc, but release.yml's release-pr-docs job runs this battery on every
+    # release PR, and a bumped crate must also move in the Cargo.lock of each crate
+    # that path-depends on it, or the --locked lanes fail.
+    ["scripts/sync_path_dep_locks.py"],               # path-dependency versions in every Cargo.lock
 ]
 
 # Figures that share a generated source but live in hand-written prose, so no
@@ -73,6 +77,7 @@ GENERATED_PATHS: list[str] = [
     ":(glob)packages/python/*/*/llms.txt",                    # per-package capability counts
     "README.md",                                              # callouts (+ counts)
     ":(glob)packages/python/*/README.md",                     # callouts + capability counts
+    ":(glob)**/Cargo.lock",                                   # path-dependency versions
 ]
 
 
