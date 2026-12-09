@@ -212,3 +212,101 @@ def test_safe_across_threads():
     t.start()
     t.join(timeout=5)
     assert not errors, f"cross-thread access raised: {errors}"
+
+
+# ── #3025: a remembered config only replays under the same runtime ──────────
+
+
+def test_lookup_misses_after_a_version_change(monkeypatch):
+    """An upgrade re-derives the config instead of replaying the old one."""
+    from goldenmatch.core import autoconfig_memory as am
+
+    mem = AutoConfigMemory(db_path=":memory:")
+    monkeypatch.setattr(am, "_goldenmatch_version", lambda: "1.0.0")
+    mem.remember("sig1", _config(), succeeded=True, n_iterations=1)
+    assert mem.lookup_best("sig1") is not None
+    monkeypatch.setattr(am, "_goldenmatch_version", lambda: "1.0.1")
+    assert mem.lookup_best("sig1") is None
+
+
+def test_lookup_misses_when_a_goldenmatch_setting_changes(monkeypatch):
+    """An env kill-switch set after the run is honoured, not replayed over."""
+    monkeypatch.delenv("GOLDENMATCH_TF_NAME_WEIGHTING", raising=False)
+    mem = AutoConfigMemory(db_path=":memory:")
+    mem.remember("sig1", _config(), succeeded=True, n_iterations=1)
+    monkeypatch.setenv("GOLDENMATCH_TF_NAME_WEIGHTING", "0")
+    assert mem.lookup_best("sig1") is None
+    monkeypatch.delenv("GOLDENMATCH_TF_NAME_WEIGHTING")
+    assert mem.lookup_best("sig1") is not None
+
+
+def test_runtime_key_ignores_credentials_paths_and_the_memory_switch():
+    from goldenmatch.core.autoconfig_memory import runtime_key
+
+    base = {"GOLDENMATCH_NATIVE": "auto"}
+    noise = {
+        **base,
+        "GOLDENMATCH_MCP_TOKEN": "t",
+        "GOLDENMATCH_GPU_API_KEY": "k",
+        "GOLDENMATCH_DATABASE_URL": "postgres://x",
+        "GOLDENMATCH_VECTOR_INDEX_DIR": "/tmp/x",
+        "GOLDENMATCH_AUTOCONFIG_MEMORY": "1",
+        "UNRELATED": "y",
+    }
+    assert runtime_key(noise) == runtime_key(base)
+    assert runtime_key({"GOLDENMATCH_NATIVE": "0"}) != runtime_key(base)
+
+
+def test_pre_3025_rows_are_not_replayed(tmp_path):
+    """A store from before the runtime_key column is migrated, and its rows miss."""
+    import sqlite3
+
+    db = tmp_path / "old.db"
+    conn = sqlite3.connect(db)
+    conn.executescript(
+        """
+        CREATE TABLE autoconfig_runs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            profile_signature TEXT NOT NULL,
+            committed_config_json TEXT NOT NULL,
+            succeeded INTEGER NOT NULL,
+            n_iterations INTEGER NOT NULL,
+            f1_proxy REAL,
+            created_at TEXT NOT NULL
+        );
+        """
+    )
+    conn.execute(
+        "INSERT INTO autoconfig_runs (profile_signature, committed_config_json, "
+        "succeeded, n_iterations, created_at) VALUES (?, ?, 1, 1, ?)",
+        ("sig1", _config().model_dump_json(), "2026-09-25T00:00:00+00:00"),
+    )
+    conn.commit()
+    conn.close()
+
+    mem = AutoConfigMemory(db_path=db)
+    assert mem.lookup_best("sig1") is None
+    mem.remember("sig1", _config(), succeeded=True, n_iterations=1)
+    assert mem.lookup_best("sig1") is not None
+    mem.close()
+
+
+def test_rows_per_signature_are_capped():
+    from goldenmatch.core.autoconfig_memory import _MAX_ROWS_PER_SIGNATURE
+
+    mem = AutoConfigMemory(db_path=":memory:")
+    for _ in range(_MAX_ROWS_PER_SIGNATURE + 3):
+        mem.remember("sig1", _config(), succeeded=True, n_iterations=1)
+    mem.remember("sig2", _config(), succeeded=True, n_iterations=1)
+    assert len(mem.all_for("sig1")) == _MAX_ROWS_PER_SIGNATURE
+    assert len(mem.all_for("sig2")) == 1
+
+
+def test_lookup_with_date_returns_when_the_config_was_stored():
+    mem = AutoConfigMemory(db_path=":memory:")
+    mem.remember("sig1", _config(), succeeded=True, n_iterations=1)
+    hit = mem.lookup_best_with_date("sig1")
+    assert hit is not None
+    cfg, stored_at = hit
+    assert cfg == _config()
+    assert stored_at[:4].isdigit() and stored_at[4] == "-"
