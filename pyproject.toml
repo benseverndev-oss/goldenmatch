@@ -2,7 +2,7 @@
 name = "goldenmatch-monorepo"
 version = "0.0.0"
 description = "Golden Suite monorepo"
-requires-python = ">=3.11"
+requires-python = ">=3.11.5"
 
 [tool.uv]
 # goldenmatch[sail] and goldenmatch[inhouse-embeddings] cannot be resolved
