@@ -51,6 +51,19 @@ Cargo.lock
 !transforms-core/Cargo.lock
 !fs-core/Cargo.lock
 !fs-wasm/Cargo.lock
+# These locks were already committed but still matched the blanket rule above,
+# so git kept tracking them while a regenerated lock in a fresh checkout was
+# silently ignored (#3197). scripts/test_sync_path_dep_locks.py now fails on any
+# tracked Cargo.lock that an ignore rule matches.
+!analysis-core/Cargo.lock
+!analysis-native/Cargo.lock
+!analysis-wasm/Cargo.lock
+!goldengraph-cabi/Cargo.lock
+!goldengraph-native/Cargo.lock
+!goldengraph-wasm/Cargo.lock
+!goldenhnsw/Cargo.lock
+!goldenpipe-wasm/Cargo.lock
+!native-flow/Cargo.lock
 *.so
 *.dylib
 *.dll
