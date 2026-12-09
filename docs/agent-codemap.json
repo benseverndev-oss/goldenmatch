@@ -2188,9 +2188,12 @@
           "purpose": "Cross-dataset memory for the auto-config controller.",
           "defines": [
             "AutoConfigMemory",
-            "profile_signature"
+            "_goldenmatch_version",
+            "profile_signature",
+            "runtime_key"
           ],
           "imports": [
+            "goldenmatch",
             "goldenmatch.config.schemas"
           ]
         },
