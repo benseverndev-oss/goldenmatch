@@ -2,7 +2,7 @@
 # (workflow_dispatch only). Runs scripts/bench_datafusion_spine_spill.py
 # on large-new-64GB (16c/64GB) -- the same box the bucket 25M numbers
 # were measured on. Builds the Stage-B FFI UDF wheel + installs
-# datafusion>=53 (the spine's scorers), and the native ext (bucket's
+# datafusion>=55 (the spine's scorers), and the native ext (bucket's
 # kernel). Uploads the JSON artifact and posts the markdown verdict to
 # the step summary.
 #
@@ -46,7 +46,7 @@ jobs:
 
       - name: Build + install the FFI UDF wheel (spine scorers) + datafusion runtime
         run: |
-          uv pip install 'datafusion>=53,<54'
+          uv pip install 'datafusion>=55,<56'
           uv run --with maturin maturin build --release \
             --manifest-path packages/rust/extensions/datafusion-udf/Cargo.toml --out dist-dfudf
           uv pip install dist-dfudf/*.whl

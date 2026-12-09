@@ -401,7 +401,7 @@ jobs:
       # Scale-mode DataFusion edge stream (cluster_edges_df.py) lives behind the
       # optional `datafusion` extra; install it so the parity tests RUN rather
       # than importorskip-SKIP (a false green). Cheap (wheel download).
-      - run: uv pip install 'datafusion>=53,<54'
+      - run: uv pip install 'datafusion>=55,<56'
       # Document/image ingest (goldenmatch.documents) tests need Pillow + PyMuPDF from the
       # optional `documents` extra; install it so tests/documents RUN rather than error at
       # collection (missing PIL/fitz). Same rationale as the datafusion extra above.

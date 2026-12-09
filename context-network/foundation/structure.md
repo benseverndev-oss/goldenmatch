@@ -29,8 +29,8 @@ context-network/                # THIS network
 - `extensions/score-core` — shared rapidfuzz scorers; single source of truth for
   `_native` and the FFI crate.
 - `extensions/datafusion-udf` — `goldenmatch_datafusion_udf`: the FFI `ScalarUDF`
-  string scorers for the DataFusion spine. Pins `datafusion/datafusion-ffi = 53.x`,
-  `arrow = 58` (the arrow-major divergence is WHY it's a separate crate from `native`).
+  string scorers for the DataFusion spine. Pins `datafusion/datafusion-ffi = 55.x`,
+  `arrow = 59` (the arrow-major divergence is WHY it's a separate crate from `native`).
 
 ---
 **Classification:** foundation/semi-stable • **Last updated:** 2026-06-03

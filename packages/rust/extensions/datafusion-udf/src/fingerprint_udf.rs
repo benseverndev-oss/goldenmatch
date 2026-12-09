@@ -8,7 +8,7 @@
 //
 // fingerprint-core is a pure hashing crate (sha2 + serde_json, no arrow), so —
 // unlike graph-core/goldenembed — it introduces no arrow-version constraint on
-// this crate's arrow-58 stack.
+// this crate's arrow-59 stack.
 //
 // NULL / error convention: a NULL input yields NULL (propagated); an input that
 // is not a fingerprintable JSON object (invalid JSON, a non-object, a nested
@@ -20,7 +20,6 @@
 // capsule name, the FFI_ScalarUDF::from(Arc::new(ScalarUDF::from(self.clone())))
 // chain) mirrors `scalar_udf.rs` / the canonical datafusion-ffi-example verbatim.
 
-use std::any::Any;
 use std::sync::Arc;
 
 use arrow_array::cast::AsArray;
@@ -66,10 +65,6 @@ impl FingerprintUDF {
 }
 
 impl ScalarUDFImpl for FingerprintUDF {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
     fn name(&self) -> &str {
         "goldenmatch_record_fingerprint"
     }

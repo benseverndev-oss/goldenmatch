@@ -234,8 +234,8 @@ synonymous with GoldenMatch.
   extensibility) and may host GoldenMatch expressions/operators. It remains **one backend**.
   The relationship is `DataFusion → GoldenMatch Rust cores`, *not* `GoldenMatch semantics =
   DataFusion operator model` — so a change in DataFusion's APIs or cadence cannot strand the
-  core. (The `datafusion-udf` crate pinned to arrow 58 while the rest moved to 59 is already
-  a live instance of this coupling cost.)
+  core. (The `datafusion-udf` crate trailing the rest by an arrow major, pinned to whatever
+  `datafusion-python` ships, is a live instance of this coupling cost.)
 - **Ray** is a supported backend for Python/notebook/ML/distributed workflows; it does not
   define compute semantics. (It is what serves real 100M scale today via distributed-WCC.)
 - **Sail** is an execution option (Spark-compatible, Arrow-oriented), evaluated on maturity,

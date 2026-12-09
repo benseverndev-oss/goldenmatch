@@ -45,7 +45,7 @@ NOT cover**. This is the load-bearing fact behind the Stage E verdict
 - Scale mode supports ONLY single-field weighted matchkeys w/ supported scorers
   (jaro_winkler / levenshtein / token_sort); LLM/rerank/boost/NE/exotic/domain all
   raise `NotImplementedError`. See [../decisions/0002-scale-mode-contract.md](../decisions/0002-scale-mode-contract.md).
-- The CI `python (goldenmatch)` lane builds the FFI UDF wheel + installs `datafusion>=53`;
+- The CI `python (goldenmatch)` lane builds the FFI UDF wheel + installs `datafusion>=55,<56`;
   it does NOT build `_native`, so spine tests compare against python `rapidfuzz`.
 - Known pre-existing bug (flagged, unfixed): `run_spine` on empty/all-singleton input
   hits a `SchemaError` in the frames-out tail (null vs i64 join key).

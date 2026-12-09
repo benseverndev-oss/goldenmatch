@@ -9,11 +9,11 @@
 //   connected_components(edges: &[(i64,i64,f64)], all_ids: &[i64]) -> Vec<Vec<i64>>
 //   dedup_pairs_max_score(pairs: &[(i64,i64,f64)])               -> Vec<(i64,i64,f64)>
 //
-// ARROW-VERSION NOTE: graph-core is built against arrow 59; this crate against
-// arrow 58. We deliberately call ONLY the arrow-free SLICE kernels above (which
+// ARROW-VERSION NOTE: graph-core is built against arrow 60; this crate against
+// arrow 59. We deliberately call ONLY the arrow-free SLICE kernels above (which
 // take/return plain `Vec`s of i64/f64). We extract i64/f64 out of THIS crate's
-// arrow-58 arrays into Vecs, call the slice kernel, and build arrow-58 output.
-// No arrow type crosses the 58<->59 boundary, so the mismatch is irrelevant.
+// arrow-59 arrays into Vecs, call the slice kernel, and build arrow-59 output.
+// No arrow type crosses the 59<->60 boundary, so the mismatch is irrelevant.
 //
 // SCOPE: int64 ids only. String-id (`_str`) variants are a follow-up task — the
 // graph-core first-seen `Dict` exists for an accept-both future.
@@ -22,7 +22,6 @@
 // FFI_ScalarUDF::from(Arc::new(ScalarUDF::from(self.clone()))) chain) mirrors
 // scalar_udf.rs / embed_udf.rs verbatim.
 
-use std::any::Any;
 use std::sync::Arc;
 
 use arrow_array::builder::{Float64Builder, Int64Builder, ListBuilder, StructBuilder};
@@ -136,10 +135,6 @@ impl ConnectedComponentsUDF {
 }
 
 impl ScalarUDFImpl for ConnectedComponentsUDF {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
     fn name(&self) -> &str {
         "goldenmatch_connected_components"
     }
@@ -260,10 +255,6 @@ impl PairDedupUDF {
 }
 
 impl ScalarUDFImpl for PairDedupUDF {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
     fn name(&self) -> &str {
         "goldenmatch_pair_dedup"
     }
