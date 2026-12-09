@@ -21,28 +21,28 @@ name = "goldenmatch_datafusion_udf"
 crate-type = ["cdylib"]
 
 [dependencies]
-# Versions mirror apache/datafusion-python @ 53.0.0's workspace pins verbatim:
-# datafusion-* = 53, arrow stack = 58, pyo3 = 0.29. These are the exact
+# Versions mirror apache/datafusion-python @ 55.0.0's workspace pins verbatim:
+# datafusion-* = 55.1, arrow stack = 59, pyo3 = 0.29. These are the exact
 # versions the canonical datafusion-ffi-example compiles against, so the
 # FFI_ScalarUDF / ScalarUDFImpl / PyCapsule contract lines up by construction.
-datafusion-common = { version = "53", default-features = false }
-datafusion-expr = "53"
-datafusion-ffi = "53"
-arrow-array = "58"
-arrow-schema = "58"
+datafusion-common = { version = "55.1", default-features = false }
+datafusion-expr = "55.1"
+datafusion-ffi = "55.1"
+arrow-array = "59"
+arrow-schema = "59"
 # Canonical string scorers shared pyo3-free with the `native` ext, so the FFI
 # UDFs score byte-identically to the per-pair native scorers (parity by
 # construction — one source of truth).
 goldenmatch-score-core = { path = "../score-core" }
 # Pyo3-free set-consuming graph kernels (connected_components / pair dedup),
 # shared with the DuckDB + Postgres surfaces. We call ONLY its arrow-free SLICE
-# kernels (Vec<(i64,i64,f64)> in / Vec<Vec<i64>> out), so graph-core's arrow-59
-# pin never meets this crate's arrow-58 stack. See graph_udf.rs ARROW-VERSION
+# kernels (Vec<(i64,i64,f64)> in / Vec<Vec<i64>> out), so graph-core's arrow-60
+# pin never meets this crate's arrow-59 stack. See graph_udf.rs ARROW-VERSION
 # NOTE.
 goldenmatch-graph-core = { path = "../graph-core" }
 # Pyo3-free canonical record-fingerprint kernel (SHA-256 over canonicalized JSON),
 # shared with the Postgres / DuckDB / edge-TS / Python surfaces. Pure sha2 +
-# serde_json — no arrow — so it adds no version constraint to the arrow-58 stack.
+# serde_json — no arrow — so it adds no version constraint to the arrow-59 stack.
 goldenmatch-fingerprint-core = { path = "../fingerprint-core" }
 # Standalone local embedding runtime (featurize + ONNX). Lets goldenmatch_embed
 # run the in-house embed path with zero CPython inside the SQL engine. Pulls

@@ -9,7 +9,6 @@
 // DataFusion's parallel batch execution over throughput. The Python caller
 // already parallelizes across queries, and embed batches are coarse, so the
 // per-batch lock is not the bottleneck.
-use std::any::Any;
 use std::sync::{Arc, Mutex};
 
 use arrow_array::builder::{FixedSizeListBuilder, Float32Builder};
@@ -88,10 +87,6 @@ impl EmbedUDF {
 }
 
 impl ScalarUDFImpl for EmbedUDF {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
     fn name(&self) -> &str {
         "goldenmatch_embed"
     }

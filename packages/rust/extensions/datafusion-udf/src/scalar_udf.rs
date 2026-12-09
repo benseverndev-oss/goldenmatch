@@ -8,7 +8,7 @@
 // Every FFI-API detail (trait-method signatures, the cr"datafusion_scalar_udf"
 // capsule name, the FFI_ScalarUDF::from(Arc::new(ScalarUDF::from(self.clone())))
 // chain) mirrors the Stage-A AddOneUDF, which in turn mirrors the IsNullUDF in
-// apache/datafusion-python @ 53.0.0 examples/datafusion-ffi-example verbatim.
+// apache/datafusion-python @ 55.0.0 examples/datafusion-ffi-example verbatim.
 //
 // NULL CONVENTION: a NULL Utf8 input is scored as the empty string `""` (not
 // null-propagated), matching the Python `string_similarity` gate in
@@ -20,7 +20,6 @@
 // `token_sort_ratio` 0-100 value divided by 100 — the test accounts for the
 // /100 between the two surfaces.
 
-use std::any::Any;
 use std::sync::Arc;
 
 use arrow_array::cast::AsArray;
@@ -90,10 +89,6 @@ macro_rules! string_scorer_udf {
         }
 
         impl ScalarUDFImpl for $udf {
-            fn as_any(&self) -> &dyn Any {
-                self
-            }
-
             fn name(&self) -> &str {
                 $sql_name
             }
