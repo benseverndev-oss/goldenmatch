@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pathlib
+import subprocess
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -82,3 +83,13 @@ def test_regen_docs_runs_it_and_watches_the_lockfiles():
 
     assert ["scripts/sync_path_dep_locks.py"] in regen_docs.WRITE_STEPS
     assert ":(glob)**/Cargo.lock" in regen_docs.GENERATED_PATHS
+
+
+def test_no_tracked_cargo_lock_is_gitignored():
+    """A committed lock that an ignore rule matches is tracked by accident: a
+    regenerated lock in a fresh checkout would not show up in git status (#3197)."""
+    out = subprocess.run(
+        ["git", "ls-files", "-ci", "--exclude-standard", "--", "*Cargo.lock"],
+        cwd=ROOT, capture_output=True, text=True, check=True,
+    ).stdout.split()
+    assert out == [], f"tracked Cargo.lock files matched by .gitignore: {out}"
