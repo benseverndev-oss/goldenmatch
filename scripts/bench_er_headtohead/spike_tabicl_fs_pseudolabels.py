@@ -95,6 +95,14 @@ import datasets as ds_mod  # noqa: E402
 
 DEFAULT_DATASETS = ["historical_50k", "dblp_acm", "febrl3", "dblp_scholar", "febrl4"]
 
+_T0 = time.perf_counter()
+
+
+def log(msg: str) -> None:
+    """Progress line on stderr, so a long run can be followed from its log."""
+    print(f"[{time.strftime('%H:%M:%S')} +{time.perf_counter() - _T0:7.0f}s] {msg}",
+          file=sys.stderr, flush=True)
+
 
 # ── ground truth ────────────────────────────────────────────────────────────
 
@@ -224,6 +232,8 @@ def score_candidates(captured: list[dict], max_pairs: int, seed: int) -> dict:
     t0 = time.perf_counter()
     with _env(GOLDENMATCH_FS_CALIBRATED="posterior"):
         for i, (a, b) in enumerate(pairs):
+            if i and i % 500_000 == 0:
+                log(f"  FS rescore {i:,}/{len(pairs):,}")
             ra, rb = lookup[a], lookup[b]
             post[i] = P.score_pair_probabilistic(ra, rb, mk, em)
             # Same per-field computation as P.continuous_scores, one field at a
@@ -357,7 +367,10 @@ def tabicl_proba(X_ctx, y_ctx, X_q, args) -> tuple[np.ndarray, float]:
     clf.fit(X_ctx, y_ctx)
     out = np.empty(len(X_q), dtype=np.float64)
     pos_col = list(clf.classes_).index(1)
-    for s in range(0, len(X_q), args.predict_batch):
+    log(f"  TabICL fit on {len(X_ctx):,} context rows: {time.perf_counter() - t0:.1f}s")
+    n_batches = -(-len(X_q) // args.predict_batch)
+    for b, s in enumerate(range(0, len(X_q), args.predict_batch), 1):
+        log(f"  TabICL predict batch {b}/{n_batches}")
         out[s:s + args.predict_batch] = clf.predict_proba(
             X_q[s:s + args.predict_batch])[:, pos_col]
     return out, time.perf_counter() - t0
@@ -385,7 +398,9 @@ def run_dataset(name: str, args) -> dict:
         return rid[row_id]
 
     t0 = time.perf_counter()
+    log(f"{name}: {records.num_rows:,} records; running zero-config FS")
     fs = run_fs(records)
+    log(f"{name}: FS pipeline done; rescoring candidate pairs")
     fs_seconds = time.perf_counter() - t0
     cand = score_candidates(fs["captured"], args.max_pairs, args.seed)
     pairs, post, X = cand["pairs"], cand["post"], cand["feats"]
@@ -451,8 +466,11 @@ def run_dataset(name: str, args) -> dict:
               if len(tail) else tail)
     score_idx = np.concatenate([q_idx, tail_s])
     out["n_tabicl_scored"] = int(len(score_idx))
+    log(f"{name}: {len(pairs):,} candidates, band {int(band.sum()):,}, "
+        f"TabICL scores {len(score_idx):,} per arm (2 arms)")
 
     def run_arm(name_, ctx_idx, y_ctx_, prior):
+        log(f"{name}: arm {name_}")
         p, secs = tabicl_proba(X[ctx_idx], y_ctx_, X[score_idx], args)
         p_q, p_tail = p[:len(q_idx)], p[len(q_idx):]
         pred = shipped.copy()
