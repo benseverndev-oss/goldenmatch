@@ -541,14 +541,17 @@ def run_rank_mode(name, out, arm, pairs, score, X, y, shipped, field_names, rng,
     is_emit = shipped[order]
     emit_rank = order[is_emit]          # emitted, best first
     rest_rank = order[~is_emit]         # not emitted, best first
-    k = min(args.band_size, len(emit_rank) // 2, len(rest_rank) // 3)
+    gap = args.hard_neg_gap
+    k = min(args.band_size, len(emit_rank) // 2, len(rest_rank) // (gap + 3))
     if k < 50:
         out["skipped_tabicl"] = f"band too small (k={k})"
         return out
     band_idx = np.concatenate([emit_rank[-k:], rest_rank[:k]])
     core_pos = emit_rank[:-k]
-    hard_neg = rest_rank[k:2 * k]
-    easy_neg = rest_rank[2 * k:]
+    # Hard negatives start `gap` band-widths below the band: the tier directly
+    # under it held 19-22% real matches on historical_50k / dblp_scholar.
+    hard_neg = rest_rank[(1 + gap) * k:(2 + gap) * k]
+    easy_neg = rest_rank[(2 + gap) * k:]
     n_side = args.n_ctx // 2
     pos_ctx = rng.choice(core_pos, min(n_side, len(core_pos)), replace=False)
     n_hard = min(n_side // 2, len(hard_neg))
@@ -586,6 +589,9 @@ def run_rank_mode(name, out, arm, pairs, score, X, y, shipped, field_names, rng,
         f"{len(band_idx):,} ({k:,}/side), TabICL scores {len(score_idx):,} per arm")
     band_ap: dict = {"fs_score": average_precision(score[band_idx], y[band_idx])}
     out["band_average_precision"] = band_ap
+    # Per-pair band arrays, so further cut rules can be evaluated offline.
+    saved: dict = {"band_idx": band_idx, "y_band": y[band_idx],
+                   "fs_score_band": score[band_idx], "shipped_band": shipped[band_idx]}
 
     def run_arm(name_, ctx_idx, y_ctx_):
         log(f"{name}: arm {name_}")
@@ -607,6 +613,14 @@ def run_rank_mode(name, out, arm, pairs, score, X, y, shipped, field_names, rng,
                 if dis.any() else None),
         })
         band_ap[name_] = average_precision(p_band, y[band_idx])
+        saved[f"p_{name_}"] = p_band
+        # Label-free cut: FS emitted exactly k of the band's 2k pairs, so keep
+        # the k TabICL ranks highest -- FS's count, TabICL's order.
+        top = np.argsort(-p_band, kind="mergesort")[:k]
+        pred_c = shipped.copy()
+        pred_c[band_idx] = False
+        pred_c[band_idx[top]] = True
+        arm(name_ + "_count_match", pred_c)
         # Ceiling for this arm's ranking: the best cut inside the band, chosen
         # with labels. Separates "ranks badly" from "cut in the wrong place".
         tb, _ = best_cut(p_band, y[band_idx], int(y[band_idx].sum()))
@@ -622,6 +636,9 @@ def run_rank_mode(name, out, arm, pairs, score, X, y, shipped, field_names, rng,
     tctx = balanced_context(t_pos, t_neg, args.n_ctx, rng)
     if tctx is not None:
         run_arm("tabicl_band_truth_ctx", tctx, y[tctx].astype(int))
+    npz = args.out.with_name(f"{args.out.stem}.{name}.band.npz")
+    np.savez_compressed(npz, **saved)
+    out["band_arrays"] = str(npz)
     return out
 
 
@@ -658,6 +675,9 @@ def main() -> int:
                          "rank (default); posterior: the original 0.01/0.99 cut-offs")
     ap.add_argument("--band-size", type=int, default=100_000,
                     help="rank mode: pairs per side of FS's cut that TabICL decides")
+    ap.add_argument("--hard-neg-gap", type=int, default=1,
+                    help="rank mode: band-widths skipped below the band before "
+                         "sampling hard negatives (0 = the tier directly below)")
     ap.add_argument("--hi", type=float, default=0.99)
     ap.add_argument("--lo", type=float, default=0.01)
     ap.add_argument("--n-ctx", type=int, default=2000)
