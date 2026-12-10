@@ -4,6 +4,13 @@ All notable changes to GoldenMatch are documented in this file.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follows [Semantic Versioning](https://semver.org/) (strict after v1.0.0).
 
+## [3.23.2](https://github.com/benseverndev-oss/goldenmatch/compare/v3.23.1...v3.23.2) (2026-12-10)
+
+
+### Bug fixes
+
+* **autoconfig:** replay a remembered config only under the same version and settings ([#3025](https://github.com/benseverndev-oss/goldenmatch/issues/3025)) ([#3331](https://github.com/benseverndev-oss/goldenmatch/issues/3331)) ([91fcda5](https://github.com/benseverndev-oss/goldenmatch/commit/91fcda5cf1dd6ceed89539a94436fa6f9a185caa))
+
 ## [3.23.1](https://github.com/benseverndev-oss/goldenmatch/compare/v3.23.0...v3.23.1) (2026-12-08)
 
 
