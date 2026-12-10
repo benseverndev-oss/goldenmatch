@@ -4,6 +4,14 @@ All notable changes to golden-suite are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/); this project uses semantic
 versioning.
 
+## [0.5.13](https://github.com/benseverndev-oss/goldenmatch/compare/golden-suite-v0.5.12...golden-suite-v0.5.13) (2026-12-10)
+
+
+### Bug fixes
+
+* **golden-suite:** require goldenmatch &gt;= 3.23.2 ([#3343](https://github.com/benseverndev-oss/goldenmatch/issues/3343)) ([03fcc13](https://github.com/benseverndev-oss/goldenmatch/commit/03fcc137c5ff03a7d94ca434ac2b34ae9c2f6664))
+* **golden-suite:** require infermap &gt;= 0.7.1 ([#3342](https://github.com/benseverndev-oss/goldenmatch/issues/3342)) ([66c26c2](https://github.com/benseverndev-oss/goldenmatch/commit/66c26c27e3eb65fe117925de0ba62b68a6411676))
+
 ## [0.5.12](https://github.com/benseverndev-oss/goldenmatch/compare/golden-suite-v0.5.11...golden-suite-v0.5.12) (2026-12-08)
 
 
