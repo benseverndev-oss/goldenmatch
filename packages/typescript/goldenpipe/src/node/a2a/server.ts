@@ -45,7 +45,7 @@ export const AGENT_CARD: {
 } = {
   name: "GoldenPipe",
   description: "Pluggable pipeline framework for data quality workflows",
-  version: "0.5.2", // x-release-please-version
+  version: "0.5.3", // x-release-please-version
   provider: { organization: "Golden Suite" },
   url: "http://localhost:8250",
   skills: [
