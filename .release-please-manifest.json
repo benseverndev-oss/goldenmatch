@@ -17,7 +17,7 @@
   "packages/python/goldengraph": "0.2.0",
   "packages/typescript/goldengraph": "0.2.1",
   "packages/rust/extensions/goldengraph-native": "0.2.0",
-  "packages/python/goldenmatch": "3.23.1",
+  "packages/python/goldenmatch": "3.23.2",
   "packages/rust/extensions/duckdb": "0.8.0",
   "packages/rust/extensions/embed-py": "0.2.0",
   "packages/rust/extensions/hnsw-py": "0.2.0",
