@@ -6,16 +6,16 @@
 gate fails any PR whose doc drifts from its JSON, so these numbers are the
 current truth, not a stale copy pasted from a case study.
 
-**Run date:** 2026-12-09 &nbsp;·&nbsp; **path:** pure-Python &nbsp;·&nbsp; **planning_effort:** normal &nbsp;·&nbsp; **LLM features:** off
+**Run date:** 2026-12-10 &nbsp;·&nbsp; **path:** pure-Python &nbsp;·&nbsp; **planning_effort:** normal &nbsp;·&nbsp; **LLM features:** off
 
 | Dataset | Domain | F1 | Precision | Recall | Time |
 |---|---|---|---|---|---|
-| DBLP-ACM | record | 0.9768 | 0.9894 | 0.9645 | 7.72s |
-| Febrl3 | record | 0.9912 | 0.9992 | 0.9833 | 5.55s |
-| NCVR-synthetic | record | 0.9990 | 0.9992 | 0.9988 | 15.82s |
-| DQbench | benchmark-suite | composite=83.45 | — | — | 86.0s |
-| Abt-Buy (linkage) | product | 0.7024 | 0.8529 | 0.5971 | 5.56s |
-| Amazon-Google (linkage) | product | 0.4636 | 0.5961 | 0.3792 | 33.26s |
+| DBLP-ACM | record | 0.9768 | 0.9894 | 0.9645 | 6.4s |
+| Febrl3 | record | 0.9912 | 0.9992 | 0.9833 | 5.48s |
+| NCVR-synthetic | record | 0.9990 | 0.9992 | 0.9988 | 17.54s |
+| DQbench | benchmark-suite | composite=83.45 | — | — | 88.1s |
+| Abt-Buy (linkage) | product | 0.7024 | 0.8529 | 0.5971 | 5.55s |
+| Amazon-Google (linkage) | product | 0.4636 | 0.5961 | 0.3792 | 39.81s |
 
 ## Reading these numbers
 
