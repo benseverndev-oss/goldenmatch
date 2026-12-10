@@ -228,6 +228,7 @@ def score_candidates(captured: list[dict], max_pairs: int, seed: int) -> dict:
     n_fields = len(mk.fields)
     feats = np.full((len(pairs), n_fields), np.nan, dtype=np.float64)
     post = np.empty(len(pairs), dtype=np.float64)
+    linear = np.empty(len(pairs), dtype=np.float64)
     unscorable: set[str] = set()
     t0 = time.perf_counter()
     with _env(GOLDENMATCH_FS_CALIBRATED="posterior"):
@@ -236,6 +237,11 @@ def score_candidates(captured: list[dict], max_pairs: int, seed: int) -> dict:
                 log(f"  FS rescore {i:,}/{len(pairs):,}")
             ra, rb = lookup[a], lookup[b]
             post[i] = P.score_pair_probabilistic(ra, rb, mk, em)
+            # The shipped score: same model, the pipeline's default (linear)
+            # calibration. It is what the emit decision is made on, and unlike
+            # the posterior it does not saturate at 1.0, so it ranks.
+            with _env(GOLDENMATCH_FS_CALIBRATED="linear"):
+                linear[i] = P.score_pair_probabilistic(ra, rb, mk, em)
             # Same per-field computation as P.continuous_scores, one field at a
             # time so a model-backed scorer (no scalar path) leaves NaN in its
             # own column instead of blanking the row.
@@ -254,7 +260,7 @@ def score_candidates(captured: list[dict], max_pairs: int, seed: int) -> dict:
                 if s is not None:
                     feats[i, k] = s
     return {
-        "pairs": pairs, "post": post, "feats": feats,
+        "pairs": pairs, "post": post, "linear": linear, "feats": feats,
         "field_names": [f"{f.field}:{f.scorer}" for f in mk.fields],
         "n_candidates": n_candidates, "sampled": sampled,
         "unscorable_fields": sorted(unscorable),
@@ -431,8 +437,12 @@ def run_dataset(name: str, args) -> dict:
                                                  total_true), **(extra or {})}
 
     arm("fs_shipped", shipped)
-    cut, _ = best_cut(post, y, total_true)
-    arm("fs_oracle_cut", post >= cut, {"cut": round(cut, 6)})
+    cut, _ = best_cut(cand["linear"], y, total_true)
+    arm("fs_oracle_cut", cand["linear"] >= cut, {"cut": round(cut, 6)})
+    out["mode"] = args.mode
+    if args.mode == "rank":
+        return run_rank_mode(name, out, arm, pairs, cand["linear"], X, y, shipped,
+                             cand["field_names"], rng, args)
 
     pos_idx = np.flatnonzero(post >= args.hi)
     neg_idx = np.flatnonzero(post <= args.lo)
@@ -515,6 +525,106 @@ def run_dataset(name: str, args) -> dict:
     return out
 
 
+def run_rank_mode(name, out, arm, pairs, score, X, y, shipped, field_names, rng,
+                  args) -> dict:
+    """Pseudo-labels from FS's DECISIONS and ranks, not its posterior.
+
+    The posterior mode failed on historical_50k: FS's posterior is
+    overconfident there (pairs at >= 0.99 were 46% real matches), and 0.01/0.99
+    left 10.5M pairs "uncertain". Here the band is the K emitted pairs FS
+    scored lowest plus the K non-emitted pairs it scored highest, i.e. the
+    pairs either side of FS's own cut. Context positives are emitted pairs
+    above the band; negatives are half "hard" (the K-pair tier just below the
+    band) and half from everything lower.
+    """
+    order = np.argsort(-score, kind="mergesort")  # best first
+    is_emit = shipped[order]
+    emit_rank = order[is_emit]          # emitted, best first
+    rest_rank = order[~is_emit]         # not emitted, best first
+    k = min(args.band_size, len(emit_rank) // 2, len(rest_rank) // 3)
+    if k < 50:
+        out["skipped_tabicl"] = f"band too small (k={k})"
+        return out
+    band_idx = np.concatenate([emit_rank[-k:], rest_rank[:k]])
+    core_pos = emit_rank[:-k]
+    hard_neg = rest_rank[k:2 * k]
+    easy_neg = rest_rank[2 * k:]
+    n_side = args.n_ctx // 2
+    pos_ctx = rng.choice(core_pos, min(n_side, len(core_pos)), replace=False)
+    n_hard = min(n_side // 2, len(hard_neg))
+    neg_ctx = np.concatenate([
+        rng.choice(hard_neg, n_hard, replace=False),
+        rng.choice(easy_neg, min(n_side - n_hard, len(easy_neg)), replace=False)])
+    ctx = np.concatenate([pos_ctx, neg_ctx])
+    y_ctx = np.r_[np.ones(len(pos_ctx), int), np.zeros(len(neg_ctx), int)]
+
+    def prec(idx):
+        return round(float(y[idx].mean()), 4) if len(idx) else None
+
+    out["pseudo_labels"] = {
+        "band_per_side": int(k), "n_band": int(len(band_idx)),
+        "context_pos_precision": prec(pos_ctx),
+        "context_hard_neg_npv": (round(1 - float(y[neg_ctx[:n_hard]].mean()), 4)
+                                 if n_hard else None),
+        "context_easy_neg_npv": round(1 - float(y[neg_ctx[n_hard:]].mean()), 4),
+        "band_true_match_rate": prec(band_idx),
+        "band_emitted_precision": prec(emit_rank[-k:]),
+        "band_rejected_match_rate": prec(rest_rank[:k]),
+        "band_true_matches_share_of_all": (round(float(y[band_idx].sum() / y.sum()), 4)
+                                           if y.sum() else None),
+    }
+    out["context_size"] = int(len(ctx))
+    out["covariate_shift_smd"] = smd(X[ctx], X[band_idx], field_names)
+
+    # Outside the band FS keeps its decision; a sample of it is scored to see
+    # how often TabICL would disagree there, and who would be right.
+    outside = np.setdiff1d(np.arange(len(score)), band_idx, assume_unique=False)
+    out_s = rng.choice(outside, min(len(outside), args.tail_sample), replace=False)
+    score_idx = np.concatenate([band_idx, out_s])
+    out["n_tabicl_scored"] = int(len(score_idx))
+    log(f"{name}: {len(pairs):,} candidates, {int(shipped.sum()):,} emitted, band "
+        f"{len(band_idx):,} ({k:,}/side), TabICL scores {len(score_idx):,} per arm")
+    band_ap: dict = {"fs_score": average_precision(score[band_idx], y[band_idx])}
+    out["band_average_precision"] = band_ap
+
+    def run_arm(name_, ctx_idx, y_ctx_):
+        log(f"{name}: arm {name_}")
+        p, secs = tabicl_proba(X[ctx_idx], y_ctx_, X[score_idx], args)
+        p_band, p_out = p[:len(band_idx)], p[len(band_idx):]
+        # FS emitted exactly half the band by construction, so a 1:1 context
+        # needs no prior shift: p >= 0.5 is the label-free decision.
+        pred = shipped.copy()
+        pred[band_idx] = p_band >= 0.5
+        dis = (p_out >= 0.5) != shipped[out_s]
+        arm(name_, pred, {
+            "tabicl_seconds": round(secs, 2),
+            "pairs_per_sec": round(len(score_idx) / secs, 1) if secs else None,
+            "outside_sample": int(len(out_s)),
+            "outside_disagree_rate": round(float(dis.mean()), 5),
+            # Of the outside pairs TabICL would flip, how often it is right.
+            "outside_disagree_tabicl_right": (
+                round(float(((p_out >= 0.5) == y[out_s])[dis].mean()), 4)
+                if dis.any() else None),
+        })
+        band_ap[name_] = average_precision(p_band, y[band_idx])
+        # Ceiling for this arm's ranking: the best cut inside the band, chosen
+        # with labels. Separates "ranks badly" from "cut in the wrong place".
+        tb, _ = best_cut(p_band, y[band_idx], int(y[band_idx].sum()))
+        pred_o = shipped.copy()
+        pred_o[band_idx] = p_band >= tb
+        arm(name_ + "_oracle_cut", pred_o, {"cut": round(tb, 6)})
+
+    run_arm("tabicl_band", ctx, y_ctx)
+
+    # Upper bound: a context of TRUE labels drawn from outside the band.
+    t_pos = np.setdiff1d(np.flatnonzero(y), band_idx)
+    t_neg = np.setdiff1d(np.flatnonzero(~y), band_idx)
+    tctx = balanced_context(t_pos, t_neg, args.n_ctx, rng)
+    if tctx is not None:
+        run_arm("tabicl_band_truth_ctx", tctx, y[tctx].astype(int))
+    return out
+
+
 # ── report ──────────────────────────────────────────────────────────────────
 
 
@@ -530,19 +640,12 @@ def render(reports: list[dict]) -> str:
             pw, cl = a["pairwise"], a["closure"]
             lines.append(f"| {r['dataset']} | {name} | {pw['precision']} | "
                          f"{pw['recall']} | {pw['f1']} | {cl['f1']} |")
-    lines += ["", "| dataset | pseudo+ prec | pseudo- NPV | band | band AP FS | "
-              "band AP TabICL | band AP truth-ctx | TabICL pairs/s |",
-              "| --- | --- | --- | --- | --- | --- | --- | --- |"]
+    lines += ["", "| dataset | pseudo-labels | band average precision |", "| --- | --- | --- |"]
     for r in reports:
         if "error" in r:
             continue
-        pl_ = r["pseudo_labels"]
-        ap = r.get("band_average_precision", {})
-        lines.append(f"| {r['dataset']} | {pl_['pseudo_pos_precision']} | "
-                     f"{pl_['pseudo_neg_npv']} | {pl_['n_band']} | "
-                     f"{ap.get('fs_posterior')} | {ap.get('tabicl')} | "
-                     f"{ap.get('tabicl_truth_ctx')} | "
-                     f"{r['arms'].get('tabicl_above_lo', {}).get('pairs_per_sec')} |")
+        lines.append(f"| {r['dataset']} | {json.dumps(r.get('pseudo_labels'))} | "
+                     f"{json.dumps(r.get('band_average_precision'))} |")
     return "\n".join(lines) + "\n"
 
 
@@ -550,6 +653,11 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--datasets", nargs="+", default=DEFAULT_DATASETS)
     ap.add_argument("--out", type=Path, default=Path("tabicl-spike.json"))
+    ap.add_argument("--mode", choices=["rank", "posterior"], default="rank",
+                    help="rank: band and labels from FS's emit decision and score "
+                         "rank (default); posterior: the original 0.01/0.99 cut-offs")
+    ap.add_argument("--band-size", type=int, default=100_000,
+                    help="rank mode: pairs per side of FS's cut that TabICL decides")
     ap.add_argument("--hi", type=float, default=0.99)
     ap.add_argument("--lo", type=float, default=0.01)
     ap.add_argument("--n-ctx", type=int, default=2000)
