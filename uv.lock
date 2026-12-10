@@ -2042,7 +2042,7 @@ wheels = [
 
 [[package]]
 name = "infermap"
-version = "0.7.0"
+version = "0.7.1"
 source = { editable = "packages/python/infermap" }
 dependencies = [
     { name = "goldencheck-types" },

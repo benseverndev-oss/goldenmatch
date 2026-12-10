@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.7.1](https://github.com/benseverndev-oss/goldenmatch/compare/infermap-v0.7.0...infermap-v0.7.1) (2026-12-10)
+
+
+### Bug fixes
+
+* **deps:** patch undici, zod and soupsieve; drop the stray infermap bench npm lockfile ([#3330](https://github.com/benseverndev-oss/goldenmatch/issues/3330)) ([7d1dda4](https://github.com/benseverndev-oss/goldenmatch/commit/7d1dda4bb9fb96cde3a915976910c6d4933c8bad))
+
 ## [Unreleased]
 
 ### Added
