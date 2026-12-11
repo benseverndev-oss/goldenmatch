@@ -22,9 +22,9 @@ Two checks:
 
    Resolution is static, so CI needs no network: a URL must be
    `https://docs.bensevern.dev/docs/<rel>` where `<rel>` is a docs-site page, a
-   nav slug, or one of the Mintlify-generated files (`llms.txt`, `llms-full.txt`).
+   nav slug, or one of the builder-generated files (`llms.txt`, `llms-full.txt`).
 
-Pure stdlib + pyyaml; no Mintlify CLI needed.
+Pure stdlib + pyyaml.
 
 Run: python scripts/check_docs_links.py
 """
@@ -45,8 +45,8 @@ _SITE = "docs.bensevern.dev"
 _REQUIRED_PREFIX = f"https://{_SITE}/docs/"
 _SITE_URL_RE = re.compile(rf"https?://{re.escape(_SITE)}/[A-Za-z0-9._/-]*")
 
-# Served by Mintlify, generated rather than authored, so they have no source file
-# to resolve against. Verified live before being listed here.
+# Written by the site builder (scripts/docs_site/markdown.py), generated rather
+# than authored, so they have no source file to resolve against.
 _GENERATED = {"llms.txt", "llms-full.txt"}
 
 # markdown `](/path)` and JSX `href="/path"` links that are internal (start with /)
@@ -91,9 +91,9 @@ def _resolve(target: str, nav: set[str]) -> bool:
 def _is_section_root(rel: str) -> bool:
     """`/docs/goldenmatch` -- a section with pages but no page of its own.
 
-    Mintlify redirects a section root to its first page (verified live: every one
-    308s to `<section>/overview` and lands 200), so pointing at the bare section
-    is legitimate. Model that statically as "a directory holding at least one
+    The site builder writes a redirect at every section root to the section's
+    first page (scripts/docs_site/build.py `_section_redirects`), so pointing at
+    the bare section is legitimate. Model that statically as "a directory holding at least one
     page" rather than requiring the network.
     """
     d = DOCS / rel
@@ -188,7 +188,7 @@ def check() -> list[str]:
 
         # 1. frontmatter must be a terminated block whose top-level lines look like
         #    `key: value` (stdlib-only structural check -- a broken/unterminated
-        #    `---` block breaks the whole Mintlify page).
+        #    `---` block breaks the whole page).
         if not text.startswith("---"):
             problems.append(f"{rel}: missing frontmatter")
         else:

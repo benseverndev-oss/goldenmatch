@@ -228,7 +228,7 @@ Hosted on Railway, registered on Smithery:
 - DuckDB UDF `con.sql()` without `.fetchone()` may not execute the UDF -- always fetch results
 - `json.dumps(clusters)` fails when cluster dict has tuple keys (pair_scores) -- use str() fallback
 - Coverage config in pyproject.toml: omit db/*, mcp/*, vertex_embedder, connectors/* (require external services)
-- GitHub Pages: `.github/workflows/pages.yml` publishes a static `mint export` of `docs-site/` to `benseverndev-oss.github.io/goldenmatch/docs/` (a mirror; Mintlify at docs.bensevern.dev is primary). There is no Jekyll site any more.
+- Docs hosting: `scripts/build_docs_site.py` builds `docs-site/`, and `.github/workflows/pages.yml` publishes it to GitHub Pages at `docs.bensevern.dev/docs/` (custom domain). No Mintlify CLI or platform any more.
 - GitHub Release triggers publish.yml workflow which auto-publishes to PyPI via trusted publishing
 - Scored pairs are canonicalized as `(min(id_a, id_b), max(id_a, id_b))` throughout cluster.py, graph.py, chunked.py, ann_blocker.py -- any new code storing/looking up pairs must canonicalize too
 - v2.0 Learning Memory: PR #9 merged. Core modules shipped (store, corrections, learner). Remaining: pipeline integration (hook after scoring), collection point wiring (review_queue, boost_tab, unmerge, llm_scorer, agent_tools, REST), CLI subcommands (memory stats/learn/export/import), MCP tools. Spec: `docs/superpowers/specs/2026-03-26-learning-memory-design.md`. Plan: `docs/superpowers/plans/2026-03-26-learning-memory-implementation.md`

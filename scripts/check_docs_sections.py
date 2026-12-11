@@ -5,7 +5,7 @@ conforms to ONE canonical shape, so the sections stop drifting apart.
 This module is the SOURCE OF TRUTH for "what a package section looks like". The
 other doc gates cover cross-cutting structure -- nav integrity + orphan detection
 (``check_docs_consistency.py``), in-body links + frontmatter parse
-(``check_docs_links.py``), the Mintlify render (``mint validate``), and the
+(``check_docs_links.py``), the strict site build (``build_docs_site.py --check``), and the
 per-package config-matrix generation (``gen_config_matrix.py``). None of them
 enforce the WITHIN-section shape, which is exactly where the drift lived: one
 section had a ``recipes`` page and another didn't, titles mixed Title-Case and

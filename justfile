@@ -35,3 +35,12 @@ docs:
 # nine generator processes, each importing the package tree.
 docs-check:
     uv run python scripts/regen_docs.py --check
+
+# Build the docs site (docs-site/) and serve it on http://localhost:8000/docs/.
+# The same builder pages.yml publishes with.
+docs-site:
+    uv run --no-project --with-requirements scripts/docs_site/requirements.txt python scripts/build_docs_site.py --out _site --serve
+
+# The strict site check CI's docs_render runs: components, fences, nav, links, anchors.
+docs-site-check:
+    uv run --no-project --with-requirements scripts/docs_site/requirements.txt python scripts/build_docs_site.py --check
