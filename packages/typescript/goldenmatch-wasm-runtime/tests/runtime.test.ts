@@ -21,12 +21,34 @@ describe("resolveWasmBytes", () => {
 
 describe("createBackendRegistry", () => {
   it("defaults to null and round-trips set/get", () => {
-    const r = createBackendRegistry<number>();
+    const r = createBackendRegistry<number>("runtime-test.roundtrip.v1");
     expect(r.get()).toBeNull();
     r.set(42);
     expect(r.get()).toBe(42);
     r.set(null);
     expect(r.get()).toBeNull();
+  });
+
+  it("two registries with the same key share one slot (one per bundle copy)", () => {
+    // Simulates two tsup bundles each carrying its own copy of the module.
+    const a = createBackendRegistry<string>("runtime-test.shared.v1");
+    const b = createBackendRegistry<string>("runtime-test.shared.v1");
+    a.set("from-subpath");
+    expect(b.get()).toBe("from-subpath");
+    b.set(null);
+    expect(a.get()).toBeNull();
+  });
+
+  it("different versions do not share a slot", () => {
+    const v1 = createBackendRegistry<string>("runtime-test.versioned.v1");
+    const v2 = createBackendRegistry<string>("runtime-test.versioned.v2");
+    v1.set("old-shape");
+    expect(v2.get()).toBeNull();
+    v1.set(null);
+  });
+
+  it("rejects an unversioned key", () => {
+    expect(() => createBackendRegistry<string>("runtime-test.unversioned")).toThrow(/version/);
   });
 });
 

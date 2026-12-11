@@ -34,8 +34,17 @@ this — `workspace:^` handles the linking cross-platform. The stale
 - `goldenmatch-wasm-runtime` is a tiny zero-dep workspace package holding the
   shared opt-in WASM plumbing: `resolveWasmBytes(opts, fallbackUrl)` (edge-safe
   byte loader + env detection), `enableWasmBackend<B>(opts, instantiate, register,
-  fallbackUrl)` (the generic enable skeleton), and `createBackendRegistry<B>()`
-  (the module-singleton). It owns NO domain logic, NO artifact URL, NO glue import.
+  fallbackUrl)` (the generic enable skeleton), and `createBackendRegistry<B>(key)`.
+  It owns NO domain logic, NO artifact URL, NO glue import.
+- **Every kernel registry MUST be `createBackendRegistry("<pkg>.<kernel>.vN")`,
+  never a module `let _backend`.** tsup builds each entry separately
+  (`splitting: false`), so a module variable is copied per bundle: an `enable*()`
+  from a `./wasm` subpath registered a copy the main entry never read. goldengraph
+  and goldenprofile threw "requires the wasm backend" from npm after the
+  documented enable call while every src test passed. The registry lives in a
+  `globalThis` slot; bump `vN` when the backend interface changes. Each package
+  with a wasm subpath has a `test:dist` (`tests/built/*.built.mjs`) that checks
+  the BUILT bundles; CI runs them after the build.
 - **Each consumer owns its artifact URL + glue import + backend interface.** The
   `new URL('./artifacts/<name>_bg.wasm', import.meta.url)` and the dynamic glue
   `import('./artifacts/<name>.js')` MUST live in the consumer's own module so

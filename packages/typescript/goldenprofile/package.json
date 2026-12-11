@@ -57,10 +57,12 @@
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
     "build:wasm": "node scripts/build_goldenprofile_wasm.mjs",
-    "clean": "rimraf dist"
+    "clean": "rimraf dist",
+    "test:dist": "node --test tests/built/registry-routing.built.mjs"
   },
   "devDependencies": {
     "@types/node": "^25.9.12",
+    "goldenmatch-wasm-runtime": "workspace:^",
     "rimraf": "^6.1.4",
     "tsup": "^8.5.1",
     "typescript": "^6.0.3",

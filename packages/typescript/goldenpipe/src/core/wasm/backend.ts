@@ -26,7 +26,7 @@ export interface PipeWasmBackend {
 
 import { createBackendRegistry } from "goldenmatch-wasm-runtime";
 
-const _registry = createBackendRegistry<PipeWasmBackend>();
+const _registry = createBackendRegistry<PipeWasmBackend>("goldenpipe.pipeline.v1");
 
 export function setPipeWasmBackend(b: PipeWasmBackend | null): void {
   _registry.set(b);

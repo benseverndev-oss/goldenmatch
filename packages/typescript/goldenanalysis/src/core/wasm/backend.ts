@@ -37,7 +37,7 @@ export interface AnalysisBackend {
   duplicateRowRatioIds(idsFlat: Float64Array, nCols: number, nRows: number): number;
 }
 
-const _registry = createBackendRegistry<AnalysisBackend>();
+const _registry = createBackendRegistry<AnalysisBackend>("goldenanalysis.aggregate.v1");
 
 export function setAnalysisBackend(b: AnalysisBackend | null): void {
   _registry.set(b);

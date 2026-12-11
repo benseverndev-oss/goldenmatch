@@ -8,6 +8,7 @@
  * `enableGoldengraphWasm()`; until then the query functions in `index.ts` throw
  * an actionable error (mirrors goldenprofile + Python's native-wheel requirement).
  */
+import { createBackendRegistry } from "goldenmatch-wasm-runtime";
 
 /** The JSON boundaries the wasm kernel implements (one core). */
 export interface GoldengraphWasmBackend {
@@ -27,36 +28,38 @@ export interface GoldengraphWasmBackend {
   storeHistory(snapshotJson: string, id: number): string;
 }
 
-let _backend: GoldengraphWasmBackend | null = null;
+// Process-wide slot, not a module variable: see createBackendRegistry.
+const _registry = createBackendRegistry<GoldengraphWasmBackend>("goldengraph.kernel.v1");
 
 /** Register the wasm backend (called by the opt-in subpath's enable fn). */
 export function setGoldengraphWasmBackend(backend: GoldengraphWasmBackend): void {
-  _backend = backend;
+  _registry.set(backend);
 }
 
 /** The registered backend, or null when wasm is not enabled (the default). */
 export function getGoldengraphWasmBackend(): GoldengraphWasmBackend | null {
-  return _backend;
+  return _registry.get();
 }
 
 /** Clear the backend — restores the refusing state (test isolation / opt-out). */
 export function disableGoldengraphWasm(): void {
-  _backend = null;
+  _registry.set(null);
 }
 
 /** True when the opt-in wasm backend is currently registered. */
 export function isGoldengraphWasmEnabled(): boolean {
-  return _backend !== null;
+  return _registry.get() !== null;
 }
 
 /** The registered backend, or throw the actionable "enable wasm" error. */
 export function requireGoldengraphWasmBackend(): GoldengraphWasmBackend {
-  if (_backend === null) {
+  const backend = _registry.get();
+  if (backend === null) {
     throw new Error(
       "GoldenGraph requires the wasm backend. " +
         'Import { enableGoldengraphWasm } from "goldengraph/wasm" and call it ' +
         "once before any query.",
     );
   }
-  return _backend;
+  return backend;
 }

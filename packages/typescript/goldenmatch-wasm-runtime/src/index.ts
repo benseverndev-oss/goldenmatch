@@ -90,18 +90,40 @@ export async function resolveWasmBytes(
   return new Uint8Array(await resp.arrayBuffer());
 }
 
-/** A module-singleton backend registry (mirrors the setSyncEmbedder(null) pattern). */
+/** A process-wide backend registry for one kernel. */
 export interface BackendRegistry<B> {
   get(): B | null;
   set(b: B | null): void;
 }
 
-export function createBackendRegistry<B>(): BackendRegistry<B> {
-  let backend: B | null = null;
+/**
+ * Create the registry for one kernel, stored in a `globalThis` slot keyed by
+ * `Symbol.for(key)`.
+ *
+ * It must NOT be a module variable. Consumers build with tsup `splitting: false`,
+ * so every entry bundle gets its own copy of any module-level state: an
+ * `enable*()` imported from a `./wasm` subpath then registered into a copy the
+ * main entry never read, and tsup tree-shook the write when nothing in that
+ * bundle read it. goldengraph and goldenprofile (wasm-only) threw "requires the
+ * wasm backend" from npm even after the documented enable call, while their
+ * src-level tests passed. A `Symbol.for` slot is shared across bundles, ESM/CJS
+ * and every entry, and the write cannot be tree-shaken.
+ *
+ * `key` names the package, kernel and backend-interface VERSION, e.g.
+ * `"goldengraph.kernel.v1"`. Bump the version when the backend interface changes
+ * shape, so two package versions loaded in one process never hand each other an
+ * incompatible backend.
+ */
+export function createBackendRegistry<B>(key: string): BackendRegistry<B> {
+  if (!/\.v\d+$/.test(key)) {
+    throw new Error(`createBackendRegistry: key "${key}" must end in a version, e.g. ".v1"`);
+  }
+  const slot = Symbol.for(`goldenmatch-wasm-runtime:${key}`);
+  const g = globalThis as unknown as Record<symbol, B | null | undefined>;
   return {
-    get: () => backend,
+    get: () => g[slot] ?? null,
     set: (b) => {
-      backend = b;
+      g[slot] = b;
     },
   };
 }

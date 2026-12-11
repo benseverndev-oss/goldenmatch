@@ -10,6 +10,7 @@
  * null and callers run their pure-TS path. Mirrors goldenmatch's
  * `autoconfigWasmBackend` split and the Python default-OFF native gate.
  */
+import { createBackendRegistry } from "goldenmatch-wasm-runtime";
 
 /** Nullable-string column (JSON null -> null), as the kernels consume it. */
 export type WasmColumn = readonly (string | null)[];
@@ -41,19 +42,20 @@ export interface GoldencheckWasmBackend {
   benfordLeadingDigits(values: readonly (number | null)[]): number[];
 }
 
-let _backend: GoldencheckWasmBackend | null = null;
+// Process-wide slot, not a module variable: see createBackendRegistry.
+const _registry = createBackendRegistry<GoldencheckWasmBackend>("goldencheck.profiling.v1");
 
 /** Register the wasm backend (called by the opt-in subpath's enable fn). */
 export function setGoldencheckWasmBackend(backend: GoldencheckWasmBackend): void {
-  _backend = backend;
+  _registry.set(backend);
 }
 
 /** The registered backend, or null when wasm is not enabled (the default). */
 export function getGoldencheckWasmBackend(): GoldencheckWasmBackend | null {
-  return _backend;
+  return _registry.get();
 }
 
 /** Clear the backend — restores the pure-TS path (test isolation / opt-out). */
 export function disableGoldencheckWasm(): void {
-  _backend = null;
+  _registry.set(null);
 }

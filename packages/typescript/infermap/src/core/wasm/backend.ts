@@ -68,7 +68,7 @@ export interface InfermapBackend {
   patternMatchTypes(samples: string[]): number[];
 }
 
-const _registry = createBackendRegistry<InfermapBackend>();
+const _registry = createBackendRegistry<InfermapBackend>("infermap.mapping.v1");
 
 export function setInfermapBackend(b: InfermapBackend | null): void {
   _registry.set(b);
