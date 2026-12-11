@@ -9,7 +9,10 @@ export default defineConfig({
     "core/goldengraphWasm": "src/core/goldengraphWasm.ts",
   },
   format: ["esm", "cjs"],
-  dts: true,
+  // Inline the private workspace runtime (it is not published): JS via
+  // noExternal, types via dts.resolve.
+  dts: { resolve: ["goldenmatch-wasm-runtime"] },
+  noExternal: ["goldenmatch-wasm-runtime"],
   sourcemap: true,
   clean: true,
   target: "node20",

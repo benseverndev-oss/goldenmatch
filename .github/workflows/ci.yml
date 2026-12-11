@@ -1857,6 +1857,9 @@ jobs:
               and commit the result." >&2
             exit 1
           fi
+          # The backend imports goldenmatch-wasm-runtime, which resolves to its dist/:
+          # build it before vitest (the wasm_score lane does the same).
+          pnpm --filter goldenmatch-wasm-runtime build
           npx vitest run tests/parity/goldencheck-wasm.parity.test.ts tests/unit/goldencheck-wasm-reroute.test.ts tests/unit/goldencheck-wasm-relations.test.ts
       # Perceptual image-pHash wasm. Rebuild the inlined wasm from the live kernel
       # (DCT table) and run the BYTE-EXACT parity test (committed wasm vs the
@@ -1892,6 +1895,9 @@ jobs:
               packages/typescript/goldenprofile and commit the result." >&2
             exit 1
           fi
+          # The backend imports goldenmatch-wasm-runtime, which resolves to its dist/:
+          # build it before vitest (the wasm_score lane does the same).
+          pnpm --filter goldenmatch-wasm-runtime build
           npx vitest run tests/parity/goldenprofile-wasm.parity.test.ts
       # Same drift-guard pattern for the goldengraph (KG engine) wasm core.
       - name: Rebuild + verify embedded goldengraph wasm
@@ -1907,6 +1913,9 @@ jobs:
               packages/typescript/goldengraph and commit the result." >&2
             exit 1
           fi
+          # The backend imports goldenmatch-wasm-runtime, which resolves to its dist/:
+          # build it before vitest (the wasm_score lane does the same).
+          pnpm --filter goldenmatch-wasm-runtime build
           npx vitest run tests/parity/goldengraph-wasm.parity.test.ts
       # Same drift guard for the goldenhnsw wasm surface: rebuild the inlined
       # wasm + bindings + copy the golden fixture from the live kernel, diff ONLY
@@ -2070,8 +2079,11 @@ jobs:
       # cross-bundle kernel-registry split is visible (vitest runs src/ as one
       # module graph). Separate step because turbo's `test` does not wait for the
       # package's own `build`.
-      - name: goldenmatch dist kernel routing
-        run: pnpm --filter goldenmatch run test:dist
+      # Kernel registries must reach the BUILT bundles (tsup copies a module
+      # variable into each entry). Every package with a wasm subpath has a
+      # test:dist over its dist/; vitest only ever sees src/.
+      - name: dist kernel routing (every package with a test:dist)
+        run: pnpm -r --if-present run test:dist
 
   wasm_score:
     needs: changes

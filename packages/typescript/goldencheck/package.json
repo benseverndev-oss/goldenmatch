@@ -70,7 +70,8 @@
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
-    "clean": "rimraf dist"
+    "clean": "rimraf dist",
+    "test:dist": "node --test tests/built/registry-routing.built.mjs"
   },
   "dependencies": {
     "commander": "^15.1.0",
@@ -90,6 +91,7 @@
   },
   "devDependencies": {
     "@types/node": "^25.9.12",
+    "goldenmatch-wasm-runtime": "workspace:^",
     "nodejs-polars": "^0.26.2",
     "rimraf": "^6.1.4",
     "tsup": "^8.5.1",

@@ -146,6 +146,9 @@ importers:
       '@types/node':
         specifier: ^25.9.12
         version: 25.9.12
+      goldenmatch-wasm-runtime:
+        specifier: workspace:^
+        version: link:../goldenmatch-wasm-runtime
       nodejs-polars:
         specifier: ^0.26.2
         version: 0.26.2
@@ -223,6 +226,9 @@ importers:
       '@types/node':
         specifier: ^25.9.12
         version: 25.9.12
+      goldenmatch-wasm-runtime:
+        specifier: workspace:^
+        version: link:../goldenmatch-wasm-runtime
       rimraf:
         specifier: ^6.1.4
         version: 6.1.4
@@ -336,6 +342,9 @@ importers:
       '@types/node':
         specifier: ^25.9.12
         version: 25.9.12
+      goldenmatch-wasm-runtime:
+        specifier: workspace:^
+        version: link:../goldenmatch-wasm-runtime
       rimraf:
         specifier: ^6.1.4
         version: 6.1.4

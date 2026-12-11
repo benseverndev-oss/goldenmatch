@@ -159,7 +159,7 @@ export interface FlowWasmBackend {
 
 import { createBackendRegistry } from "goldenmatch-wasm-runtime";
 
-const _registry = createBackendRegistry<FlowWasmBackend>();
+const _registry = createBackendRegistry<FlowWasmBackend>("goldenflow.identifiers.v1");
 
 export function setFlowWasmBackend(b: FlowWasmBackend | null): void {
   _registry.set(b);

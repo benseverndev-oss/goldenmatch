@@ -11,6 +11,7 @@
  * the goldenmatch `suggestWasmBackend` split and Python's `_engine()` raise
  * (the Python surface likewise requires the `goldenprofile_native` wheel).
  */
+import { createBackendRegistry } from "goldenmatch-wasm-runtime";
 
 /** The single JSON-boundary the wasm kernel implements (one core, one fn). */
 export interface GoldenprofileWasmBackend {
@@ -18,26 +19,27 @@ export interface GoldenprofileWasmBackend {
   resolveJson(request: string): string;
 }
 
-let _backend: GoldenprofileWasmBackend | null = null;
+// Process-wide slot, not a module variable: see createBackendRegistry.
+const _registry = createBackendRegistry<GoldenprofileWasmBackend>("goldenprofile.resolve.v1");
 
 /** Register the wasm backend (called by the opt-in subpath's enable fn). */
 export function setGoldenprofileWasmBackend(
   backend: GoldenprofileWasmBackend,
 ): void {
-  _backend = backend;
+  _registry.set(backend);
 }
 
 /** The registered backend, or null when wasm is not enabled (the default). */
 export function getGoldenprofileWasmBackend(): GoldenprofileWasmBackend | null {
-  return _backend;
+  return _registry.get();
 }
 
 /** Clear the backend — restores the unregistered state (test isolation / opt-out). */
 export function disableGoldenprofileWasm(): void {
-  _backend = null;
+  _registry.set(null);
 }
 
 /** True when the opt-in wasm backend is currently registered. */
 export function isGoldenprofileWasmEnabled(): boolean {
-  return _backend !== null;
+  return _registry.get() !== null;
 }
