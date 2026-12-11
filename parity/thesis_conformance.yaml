@@ -339,9 +339,10 @@ weaknesses:
       - docs/superpowers/specs/2026-07-06-goldenanalysis-wave1b-deferred.md
 
   - id: ts-opt-in-kernels-inert-in-published-bundles
+    status: resolved   # goldenmatch via kernelSlot (#3353); the siblings via the shared
+                       # createBackendRegistry slot, each with a dist-level routing test
     tenet: T1
-    severity: medium   # every documented opt-in kernel path was a no-op for npm consumers;
-                       # resolved for goldenmatch, OPEN for goldencheck/goldengraph/goldenprofile
+    severity: medium   # every documented opt-in kernel path was a no-op for npm consumers
     declared: true
     default_routed: opt-in
     title: "TS opt-in kernels registered into a per-bundle copy of their registry, so they never routed in the published package"
@@ -358,11 +359,13 @@ weaknesses:
       FIXED for goldenmatch: src/core/kernelSlot.ts stores each registry in a versioned
       `Symbol.for` slot on globalThis, shared across bundles, ESM/CJS, and batteries vs core;
       tests/built/kernel-routing.built.mjs runs against the BUILT bundles in CI and was red (19/19)
-      on the pre-fix build. STILL OPEN: goldencheck (`./core/wasm`), goldengraph (`./wasm`) and
-      goldenprofile (`./wasm`) have the same split -- their built enable*() registers nothing.
-      goldenanalysis/goldenflow/goldenpipe/infermap define enable and read the registry in the
-      same bundle, so they work within one entry (cross-entry mixing is still split). Fix is the
-      same slot helper, best hoisted into goldenmatch-wasm-runtime so there is one owner.
+      on the pre-fix build. The siblings had the same split: goldencheck (`./core/wasm`),
+      goldengraph (`./wasm`) and goldenprofile (`./wasm`) registered nothing from their published
+      enable*() (goldengraph/goldenprofile queries then threw "requires the wasm backend").
+      FIXED in goldenmatch-wasm-runtime, the one owner: `createBackendRegistry(key)` now requires
+      a versioned key and stores the backend in a `Symbol.for` slot on globalThis; all seven
+      consumers pass one, and the three siblings bundle the runtime (`noExternal`) and carry a
+      `test:dist` routing test over their built ESM + CJS bundles, run by CI after the build.
     un_defer: >-
       Close when goldencheck, goldengraph and goldenprofile register through a shared slot and
       each has a dist-level routing test like goldenmatch's.
@@ -373,6 +376,10 @@ weaknesses:
       - packages/typescript/goldencheck/src/core/goldencheckWasmBackend.ts
       - packages/typescript/goldengraph/src/core/goldengraphWasmBackend.ts
       - packages/typescript/goldenprofile/src/core/goldenprofileWasmBackend.ts
+      - packages/typescript/goldenmatch-wasm-runtime/src/index.ts
+      - packages/typescript/goldengraph/tests/built/registry-routing.built.mjs
+      - packages/typescript/goldenprofile/tests/built/registry-routing.built.mjs
+      - packages/typescript/goldencheck/tests/built/registry-routing.built.mjs
 
   - id: semantic-key-integrity-single-sourced-kernel
     tenet: T1

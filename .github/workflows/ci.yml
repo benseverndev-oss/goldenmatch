@@ -2063,8 +2063,11 @@ jobs:
       # cross-bundle kernel-registry split is visible (vitest runs src/ as one
       # module graph). Separate step because turbo's `test` does not wait for the
       # package's own `build`.
-      - name: goldenmatch dist kernel routing
-        run: pnpm --filter goldenmatch run test:dist
+      # Kernel registries must reach the BUILT bundles (tsup copies a module
+      # variable into each entry). Every package with a wasm subpath has a
+      # test:dist over its dist/; vitest only ever sees src/.
+      - name: dist kernel routing (every package with a test:dist)
+        run: pnpm -r --if-present run test:dist
 
   wasm_score:
     needs: changes
