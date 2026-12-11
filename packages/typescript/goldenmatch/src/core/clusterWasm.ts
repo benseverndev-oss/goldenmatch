@@ -104,9 +104,12 @@ export function clusterConfidence(
  * Route `splitOversizedCluster` / `computeClusterConfidence` (cluster.ts) off
  * their pure-TS impls onto the shared cluster-core kernel. Idempotent. Call
  * `disableClusterWasm()` to revert (test isolation / opt-out).
+ *
+ * Registers only: the wasm compiles on the first kernel call (every kernel
+ * function calls `ensureInit()`), so the batteries entry can register this at
+ * import without paying the compile unless clustering actually runs.
  */
 export function enableClusterWasm(): void {
-  ensureInit();
   setClusterWasmBackend({ mstSplitComponents, mstSplitComponentsLevel, clusterConfidence });
 }
 

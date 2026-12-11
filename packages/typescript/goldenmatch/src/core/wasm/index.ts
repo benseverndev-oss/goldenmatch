@@ -9,7 +9,7 @@
  * own dist).
  */
 import { enableWasmBackend, type EnableOptions } from "goldenmatch-wasm-runtime";
-import { setScorerBackend } from "./backend.js";
+import { getScorerBackend, setScorerBackend } from "./backend.js";
 
 export type { ScorerBackend } from "./backend.js";
 export { WASM_COVERED_SCORERS } from "./backend.js";
@@ -27,8 +27,6 @@ export { WASM_COVERED_SCORERS } from "./backend.js";
  */
 export type EnableWasmOptions = EnableOptions & { readonly universal?: boolean };
 
-let _enabled = false;
-
 /**
  * Load + instantiate the WASM scorer backend and register it. Returns true on
  * success. On failure returns false (pure-TS stays active) unless require:true.
@@ -37,7 +35,9 @@ let _enabled = false;
  * call disableWasm() first to load different bytes.
  */
 export async function enableWasm(opts: EnableWasmOptions = {}): Promise<boolean> {
-  if (_enabled) return true;
+  // Read the shared slot, not a module flag: another bundle may have enabled
+  // or disabled the backend (see kernelSlot.ts).
+  if (getScorerBackend() !== null) return true;
   try {
     // Lazy: default (pure-TS) users never load the glue. loader.js's
     // instantiateBackend does the wasm-bindgen glue import inside itself; byte
@@ -67,7 +67,6 @@ export async function enableWasm(opts: EnableWasmOptions = {}): Promise<boolean>
       setScorerBackend,
       new URL("./artifacts/score_wasm_bg.wasm", import.meta.url),
     );
-    if (ok) _enabled = true;
     return ok;
   } catch (err) {
     // Reached only if the loader module import itself fails (rare), or
@@ -80,5 +79,4 @@ export async function enableWasm(opts: EnableWasmOptions = {}): Promise<boolean>
 /** Reset to pure-TS (test isolation; mirrors setSyncEmbedder(null)). */
 export function disableWasm(): void {
   setScorerBackend(null);
-  _enabled = false;
 }

@@ -12,6 +12,7 @@
  *
  * The 64-bit sketch hashes are `bigint` on this side (u64 in the kernel).
  */
+import { kernelSlot } from "./kernelSlot.js";
 
 /**
  * The shared sketch surface the wasm core implements. The reroute is at the
@@ -46,24 +47,24 @@ export interface SketchWasmBackend {
   ): number[];
 }
 
-let _backend: SketchWasmBackend | null = null;
+const _slot = kernelSlot<SketchWasmBackend>("sketch");
 
 /** Register the wasm backend (called by the opt-in subpath's enable fn). */
 export function setSketchWasmBackend(backend: SketchWasmBackend): void {
-  _backend = backend;
+  _slot.set(backend);
 }
 
 /** The registered backend, or null when wasm is not enabled (the default). */
 export function getSketchWasmBackend(): SketchWasmBackend | null {
-  return _backend;
+  return _slot.get();
 }
 
 /** Clear the backend — restores the pure-TS path (test isolation / opt-out). */
 export function disableSketchWasm(): void {
-  _backend = null;
+  _slot.set(null);
 }
 
 /** True when the opt-in wasm backend is currently registered. */
 export function isSketchWasmEnabled(): boolean {
-  return _backend !== null;
+  return _slot.get() !== null;
 }

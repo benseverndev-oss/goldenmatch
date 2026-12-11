@@ -10,6 +10,7 @@
  * (the faithful fallback). Mirrors the `graphWasmBackend` split and Python's
  * default-OFF native gate.
  */
+import { kernelSlot } from "./kernelSlot.js";
 
 /** `[min_edge, avg_edge, connectivity, bottleneck_pair, confidence]`. */
 export type ClusterConfidenceTuple = [
@@ -55,24 +56,24 @@ export interface ClusterWasmBackend {
   ): ClusterConfidenceTuple;
 }
 
-let _backend: ClusterWasmBackend | null = null;
+const _slot = kernelSlot<ClusterWasmBackend>("cluster");
 
 /** Register the wasm backend (called by the opt-in subpath's enable fn). */
 export function setClusterWasmBackend(backend: ClusterWasmBackend): void {
-  _backend = backend;
+  _slot.set(backend);
 }
 
 /** The registered backend, or null when wasm is not enabled (the default). */
 export function getClusterWasmBackend(): ClusterWasmBackend | null {
-  return _backend;
+  return _slot.get();
 }
 
 /** Clear the backend — restores the pure-TS path (test isolation / opt-out). */
 export function disableClusterWasm(): void {
-  _backend = null;
+  _slot.set(null);
 }
 
 /** True when the opt-in wasm backend is currently registered. */
 export function isClusterWasmEnabled(): boolean {
-  return _backend !== null;
+  return _slot.get() !== null;
 }

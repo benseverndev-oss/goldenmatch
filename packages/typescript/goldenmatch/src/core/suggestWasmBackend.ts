@@ -10,6 +10,7 @@
  * autoconfig-wasm `setAutoconfigWasmBackend` split and Python's default-OFF
  * native gate (`pip install goldenmatch[native]`).
  */
+import { kernelSlot } from "./kernelSlot.js";
 
 /**
  * The five JSON strings the wasm `suggest_review` packs into one object — the
@@ -30,24 +31,24 @@ export interface SuggestWasmBackend {
   suggestReview(input: SuggestKernelInput): string;
 }
 
-let _backend: SuggestWasmBackend | null = null;
+const _slot = kernelSlot<SuggestWasmBackend>("suggest");
 
 /** Register the wasm backend (called by the opt-in subpath's enable fn). */
 export function setSuggestWasmBackend(backend: SuggestWasmBackend): void {
-  _backend = backend;
+  _slot.set(backend);
 }
 
 /** The registered backend, or null when wasm is not enabled (the default). */
 export function getSuggestWasmBackend(): SuggestWasmBackend | null {
-  return _backend;
+  return _slot.get();
 }
 
 /** Clear the backend — restores graceful-empty (test isolation / opt-out). */
 export function disableSuggestWasm(): void {
-  _backend = null;
+  _slot.set(null);
 }
 
 /** True when the opt-in wasm backend is currently registered. */
 export function isSuggestWasmEnabled(): boolean {
-  return _backend !== null;
+  return _slot.get() !== null;
 }

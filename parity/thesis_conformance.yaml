@@ -60,9 +60,9 @@ default_routing:
     runtime_reached_test: packages/typescript/goldenmatch/tests/unit/fs-default-routing-reached.test.ts
     owner_default:
       - enableFsWasmScoring   # fs_core default-on: registerFsKernel() at import (was the fs-default gap)
+      - enableClusterWasm     # cluster_core default-on: output-identical to pure-TS, dedupe() wall neutral at 2k/10k/50k (2026-12-11)
     opt_in:                   # edge-bundle discipline: reachable only via an explicit enable*() call
       - enableAutoconfigWasm
-      - enableClusterWasm
       - enableFingerprintWasm
       - enableGraphWasm
       - enableKeyIntegrityWasm  # key-integrity-core structural certifier; opt-in by design (pyarrow/pure-TS is the measured-faster default)
@@ -296,9 +296,13 @@ weaknesses:
                     # Family B (goldenanalysis frame kernels) NOW shares one too
                     # (analysis-wasm intern reroute; Wave 1b un-deferred via #1788)
     declared: true   # declared in TS CLAUDE.md / wave1b spec + parity manifests
-    default_routed: opt-in   # conformance v2: both kernels are SHARED but reached via opt-in
-                             # enable (cluster-wasm / enableAnalysisWasm), pure-TS is the default
-                             # fallback -- an intentional edge-bundle choice, not a latent gap
+    default_routed: opt-in   # conformance v2: Family A (cluster-wasm) is now owner-default in the
+                             # batteries `goldenmatch` entry (2026-12-11; measured output-identical,
+                             # dedupe() wall neutral at 2k/10k/50k) and stays opt-in on the lean
+                             # `goldenmatch/core`. Family B (enableAnalysisWasm) is still opt-in with
+                             # pure-TS as the default fallback. Before 2026-12-11 the Family A opt-in
+                             # did nothing in the PUBLISHED bundles (see
+                             # ts-opt-in-kernels-inert-in-published-bundles).
     title: "Clustering + goldenanalysis frame kernels: both families now share a kernel (cluster-wasm + analysis-wasm)"
     detail: >-
       TWO families, both resolved. (A) TS clustering: connected-components was already shared
@@ -333,6 +337,42 @@ weaknesses:
       - packages/typescript/goldenanalysis/tests/parity/wasm-frame-kernels.parity.test.ts   # kernel == fixture
       - parity/goldenanalysis.yaml
       - docs/superpowers/specs/2026-07-06-goldenanalysis-wave1b-deferred.md
+
+  - id: ts-opt-in-kernels-inert-in-published-bundles
+    tenet: T1
+    severity: medium   # every documented opt-in kernel path was a no-op for npm consumers;
+                       # resolved for goldenmatch, OPEN for goldencheck/goldengraph/goldenprofile
+    declared: true
+    default_routed: opt-in
+    title: "TS opt-in kernels registered into a per-bundle copy of their registry, so they never routed in the published package"
+    detail: >-
+      Found 2026-12-11. tsup builds each entry as its own bundle (`splitting: false`), so a
+      module-level `let _backend` registry is COPIED into every bundle that imports it.
+      `enableClusterWasm()` from `goldenmatch/core/cluster-wasm` wrote the subpath bundle's copy
+      while `dedupe()` from `goldenmatch/core` read its own always-null copy; because nothing in
+      the subpath bundle read its copy, tsup tree-shook the write away and the built enable*()
+      only compiled the wasm. Hit autoconfig/cluster/fingerprint/graph/key-integrity/sketch/
+      suggest and the lean `goldenmatch/core/fs-scoring` FS opt-in (empty body in dist). The
+      batteries FS default was unaffected only because registration and scoring shared one
+      bundle. Invisible to every vitest test, which runs against src/ (one module graph).
+      FIXED for goldenmatch: src/core/kernelSlot.ts stores each registry in a versioned
+      `Symbol.for` slot on globalThis, shared across bundles, ESM/CJS, and batteries vs core;
+      tests/built/kernel-routing.built.mjs runs against the BUILT bundles in CI and was red (19/19)
+      on the pre-fix build. STILL OPEN: goldencheck (`./core/wasm`), goldengraph (`./wasm`) and
+      goldenprofile (`./wasm`) have the same split -- their built enable*() registers nothing.
+      goldenanalysis/goldenflow/goldenpipe/infermap define enable and read the registry in the
+      same bundle, so they work within one entry (cross-entry mixing is still split). Fix is the
+      same slot helper, best hoisted into goldenmatch-wasm-runtime so there is one owner.
+    un_defer: >-
+      Close when goldencheck, goldengraph and goldenprofile register through a shared slot and
+      each has a dist-level routing test like goldenmatch's.
+    evidence:
+      - packages/typescript/goldenmatch/src/core/kernelSlot.ts
+      - packages/typescript/goldenmatch/tests/built/kernel-routing.built.mjs
+      - packages/typescript/goldenmatch/tsup.config.ts
+      - packages/typescript/goldencheck/src/core/goldencheckWasmBackend.ts
+      - packages/typescript/goldengraph/src/core/goldengraphWasmBackend.ts
+      - packages/typescript/goldenprofile/src/core/goldenprofileWasmBackend.ts
 
   - id: semantic-key-integrity-single-sourced-kernel
     tenet: T1

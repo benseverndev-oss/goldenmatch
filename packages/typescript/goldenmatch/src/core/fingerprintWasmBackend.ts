@@ -10,6 +10,7 @@
  * faithful fallback). Mirrors the `graphWasmBackend` / `sketchWasmBackend` split
  * and Python's default-OFF native gate.
  */
+import { kernelSlot } from "./kernelSlot.js";
 
 /** The shared canonicalization primitive the wasm core implements. */
 export interface FingerprintWasmBackend {
@@ -21,24 +22,24 @@ export interface FingerprintWasmBackend {
   fingerprintJson(recordJson: string): string;
 }
 
-let _backend: FingerprintWasmBackend | null = null;
+const _slot = kernelSlot<FingerprintWasmBackend>("fingerprint");
 
 /** Register the wasm backend (called by the opt-in subpath's enable fn). */
 export function setFingerprintWasmBackend(backend: FingerprintWasmBackend): void {
-  _backend = backend;
+  _slot.set(backend);
 }
 
 /** The registered backend, or null when wasm is not enabled (the default). */
 export function getFingerprintWasmBackend(): FingerprintWasmBackend | null {
-  return _backend;
+  return _slot.get();
 }
 
 /** Clear the backend — restores the pure-TS path (test isolation / opt-out). */
 export function disableFingerprintWasm(): void {
-  _backend = null;
+  _slot.set(null);
 }
 
 /** True when the opt-in wasm backend is currently registered. */
 export function isFingerprintWasmEnabled(): boolean {
-  return _backend !== null;
+  return _slot.get() !== null;
 }

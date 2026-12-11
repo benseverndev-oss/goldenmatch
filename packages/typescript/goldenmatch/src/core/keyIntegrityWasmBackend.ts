@@ -10,6 +10,7 @@
  * (the faithful fallback + default). Mirrors the `fingerprintWasmBackend` split
  * and Python's default-OFF native gate.
  */
+import { kernelSlot } from "./kernelSlot.js";
 
 /** The structural reduction the wasm core implements (group-by uniqueness +
  * fan-out). Values are JSON scalars (string / number / boolean / null). */
@@ -35,24 +36,24 @@ export interface KeyIntegrityWasmBackend {
   certifyStructural(input: KeyIntegrityStructuralInput): KeyIntegrityStructuralResult;
 }
 
-let _backend: KeyIntegrityWasmBackend | null = null;
+const _slot = kernelSlot<KeyIntegrityWasmBackend>("keyIntegrity");
 
 /** Register the wasm backend (called by the opt-in subpath's enable fn). */
 export function setKeyIntegrityWasmBackend(backend: KeyIntegrityWasmBackend): void {
-  _backend = backend;
+  _slot.set(backend);
 }
 
 /** The registered backend, or null when wasm is not enabled (the default). */
 export function getKeyIntegrityWasmBackend(): KeyIntegrityWasmBackend | null {
-  return _backend;
+  return _slot.get();
 }
 
 /** Clear the backend — restores the pure-TS path (test isolation / opt-out). */
 export function disableKeyIntegrityWasm(): void {
-  _backend = null;
+  _slot.set(null);
 }
 
 /** True when the opt-in wasm backend is currently registered. */
 export function isKeyIntegrityWasmEnabled(): boolean {
-  return _backend !== null;
+  return _slot.get() !== null;
 }
