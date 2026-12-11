@@ -1,39 +1,28 @@
 """Repo-level config-matrix gate tests.
 
-Every suite package's committed config-matrix.mdx must match a fresh render of its
-live config surface, and every render must be byte-deterministic (no memory
-addresses / set-ordering leaks). Mirrors the per-package `--check` CI runs.
-Regenerate a stale page with: python scripts/gen_config_matrix.py --write <pkg>
+Each suite package's config-matrix.mdx holds hand-written prose and a
+`{/* generated: config-matrix:<pkg> */}` placeholder; the docs-site builder fills
+it from the live config surface at build time, so there is no committed table to
+go stale. These tests pin the placeholder, the prose gates, determinism, and the
+agent manifest.
 """
 from __future__ import annotations
+
+from pathlib import Path
 
 import pytest
 from config_matrix import REGISTRY
 from config_matrix.coverage import coverage
 from config_matrix.crossref import stale_env_refs, undocumented_vocab, vocab_column_gaps
 from config_matrix.manifest import MANIFEST_PATH, manifest_is_current, manifest_json
-from config_matrix.render import (
-    MARKER_END,
-    MARKER_START,
-    _doc_path,
-    docs_are_current,
-    render_generated_block,
-)
+from config_matrix.render import ROOT, render_body
 
 
 @pytest.mark.parametrize("name", list(REGISTRY))
-def test_config_matrix_current(name):
-    spec = REGISTRY[name]
-    assert docs_are_current(spec), (
-        f"{spec.doc_path} is stale vs the {name} config surface. "
-        f"Run: python scripts/gen_config_matrix.py --write {name}"
-    )
-
-
-@pytest.mark.parametrize("name", list(REGISTRY))
-def test_markers_present(name):
-    text = _doc_path(REGISTRY[name]).read_text(encoding="utf-8")
-    assert MARKER_START in text and MARKER_END in text
+def test_page_has_its_placeholder(name):
+    # Without the placeholder the builder renders the page with no matrix at all.
+    text = (Path(ROOT) / REGISTRY[name].doc_path).read_text(encoding="utf-8")
+    assert f"{{/* generated: config-matrix:{name} */}}" in text
 
 
 @pytest.mark.parametrize("name", list(REGISTRY))
@@ -164,7 +153,7 @@ def test_render_is_deterministic(name):
     # Two renders must be byte-identical -- guards against object reprs with
     # memory addresses (goldenflow's TransformInfo) or set-ordering leaking in.
     spec = REGISTRY[name]
-    assert render_generated_block(spec) == render_generated_block(spec)
+    assert render_body(spec) == render_body(spec)
 
 
 def test_agent_manifest_current():

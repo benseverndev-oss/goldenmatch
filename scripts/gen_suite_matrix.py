@@ -12,13 +12,14 @@ flapped between the dev box and CI, which lacks the [mcp] extra):
   - `__all__` export count and A2A skills via AST (no import);
   - file presence for the recipes / TS-port columns.
 
-`--check` fails if docs-site/suite-matrix.mdx drifts from those sources. This is
+The output is never committed: docs-site/suite-matrix.mdx holds the hand-written
+intro and a `{/* generated: suite-matrix */}` placeholder, which the docs-site
+builder fills at build time, so the page cannot drift from those sources. This is
 the capstone of the config-matrix arc: one place that tracks inconsistency,
 disjointedness, and gaps ACROSS packages.
 
 Run:
-  python scripts/gen_suite_matrix.py --write    # regenerate the page
-  python scripts/gen_suite_matrix.py --check     # CI drift gate
+  python scripts/gen_suite_matrix.py    # print the generated markdown
 """
 from __future__ import annotations
 
@@ -27,9 +28,6 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-
-MARKER_START = "{/* suite-matrix:generated:start -- DO NOT EDIT. Regenerate: python scripts/gen_suite_matrix.py --write */}"
-MARKER_END = "{/* suite-matrix:generated:end */}"
 
 ROOT = Path(__file__).resolve().parent.parent
 PAGE = ROOT / "docs-site" / "suite-matrix.mdx"
@@ -164,9 +162,9 @@ def _substrate_lines(gm: dict) -> list[str]:
     ]
 
 
-def render_block() -> str:
+def render() -> str:
     parity = {p: _load_parity(p) for p in PKGS}
-    lines: list[str] = [MARKER_START, ""]
+    lines: list[str] = []
 
     # 1. Per-package surface.
     lines += [
@@ -245,58 +243,14 @@ def render_block() -> str:
                 gaps.append(f"`{p}` **{surf}** — TS-only: {', '.join(f'`{x}`' for x in to)}.")
 
     lines += [f"- {g}" for g in gaps]
-    lines += ["", MARKER_END]
     return "\n".join(lines)
 
 
-def _compose(block: str) -> str:
-    intro = (
-        "---\n"
-        'title: "Suite surface matrix"\n'
-        'description: "Cross-package view of the Golden Suite: capability counts, the Rust '
-        '-core compute substrate, Python/TypeScript parity, and auto-detected gaps — '
-        'generated and gated in CI."\n'
-        'keywords: ["golden suite", "suite matrix", "cross-package", "parity", "capabilities", "rust core", "reference"]\n'
-        "---\n\n"
-        "The per-package [config matrices](/goldenmatch/config-matrix) each describe one "
-        "package. This is the **cross-package** view. The anchor is the **Rust / "
-        "Arrow-native / fused `-core` kernel**: it is the reference implementation, and the "
-        "Python and TypeScript surfaces are ports that either dispatch to it (the fast path) "
-        "or run a byte-identical pure-language fallback. So the sections below read against "
-        "that reference — how the packages line up, which scorers a kernel actually backs vs "
-        "which are fallback-only, where the two language ports diverge, and what's missing "
-        "where. Everything below the line is generated from the parity manifests + AST "
-        "(`scripts/gen_suite_matrix.py`) and verified in CI, so it can't drift.\n\n"
-    )
-    return intro + block + "\n"
-
-
 def main() -> int:
-    mode = sys.argv[1] if len(sys.argv) > 1 else "--check"
-    block = render_block()
-    if mode == "--write":
-        PAGE.write_text(_compose(block), encoding="utf-8", newline="\n")
-        print(f"wrote {PAGE.relative_to(ROOT)}")
-        return 0
-    if mode == "--check":
-        current = PAGE.read_text(encoding="utf-8") if PAGE.exists() else ""
-        fresh = _compose(block)
-        if current != fresh:
-            import difflib
-
-            diff = difflib.unified_diff(
-                current.splitlines(), fresh.splitlines(),
-                fromfile="committed", tofile="live", lineterm="",
-            )
-            print("suite-matrix.mdx is STALE vs the live suite surface. "
-                  "Regenerate: python scripts/gen_suite_matrix.py --write")
-            print("\n".join(list(diff)[:40]))
-            return 1
-        print("suite-matrix.mdx OK: matches the live cross-package surface.")
-        return 0
-    print(f"unknown mode {mode!r} (use --write / --check)")
-    return 2
+    """Print the generated markdown (the docs-site builder calls render() directly)."""
+    print(render())
+    return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(main())

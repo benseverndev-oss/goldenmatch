@@ -16,7 +16,7 @@ Rules
    MUST also be in the diff. If not -> ``::error::`` annotation + exit 1.
    Today only goldenmatch declares one (``docs-site/goldenmatch/tuning.mdx``);
    the other packages are N/A by design, because their GENERATED config-matrix
-   block already documents every introspected knob and ``docs_regen`` gates it.
+   block already documents every introspected knob, rendered at build time.
    Giving a package a tuning page is a one-line registry change, not a code
    change here.
    To stay false-positive-free, two classes of non-drift are excluded before
@@ -59,7 +59,7 @@ from config_matrix.registry import REGISTRY  # noqa: E402  (needs the sys.path l
 
 # (package, compiled <PREFIX>[A-Z0-9_]+ matcher, prose page) for every package
 # that HAS a hand-written flag reference. Packages without one are N/A: their
-# generated config-matrix block covers the knob and docs_regen gates it.
+# generated config-matrix block covers the knob (rendered at build time).
 FLAG_SPECS: list[tuple[str, re.Pattern[str], str]] = [
     (spec.name, re.compile(spec.env_prefix + r"[A-Z0-9_]+"), spec.prose_flag_page)
     for spec in REGISTRY.values()

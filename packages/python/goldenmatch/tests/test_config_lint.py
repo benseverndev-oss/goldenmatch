@@ -118,14 +118,9 @@ def test_lint_is_pure_and_fail_open():
     assert cl.lint(SimpleNamespace(), _inp(0)) == [] or isinstance(cl.lint(SimpleNamespace(), _inp(0)), list)
 
 
-# ── no-drift: the generated docs match the registry ─────────────────────────
-
-def test_docs_not_stale():
-    assert docgen.docs_are_current(), (
-        "config-linter.mdx is stale vs the rule registry. "
-        "Run: python scripts/gen_lint_docs.py --write"
-    )
-
+# ── the rendered rules section documents every rule ──────────────────────────
+# (docs-site/goldenmatch/config-linter.mdx is filled from docgen at build time,
+# so there is no committed copy to go stale)
 
 def test_every_rule_has_a_heading_in_the_docs():
     rendered = docgen.render_lint_docs()

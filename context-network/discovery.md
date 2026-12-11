@@ -80,6 +80,7 @@ Extracted from the root `CLAUDE.md` in 2026-08 so they are read when relevant ra
 - [decisions/0067-identity-pair-score-view-in-datafusion.md](decisions/0067-identity-pair-score-view-in-datafusion.md) — identity's pair-score view is built in DataFusion by default (SP1's deferred identity wiring), byte-identical to the Python view; golden-suite bundles `goldenmatch[datafusion]`.
 - [decisions/0068-one-release-workflow.md](decisions/0068-one-release-workflow.md) — every component releases through `release.yml` (release-please versions, trusted publishing, one registry `artifacts.json`); amends 0019; registry tokens retire after each registry's first OIDC release.
 - [decisions/0069-own-the-docs-site-builder.md](decisions/0069-own-the-docs-site-builder.md) — `docs-site/` is built by our own `scripts/build_docs_site.py` and served from GitHub Pages at the same `docs.bensevern.dev/docs/` URLs; its strict `--check` replaces the Mintlify CLI gate in `docs_render`.
+- [decisions/0070-render-generated-docs-at-build-time.md](decisions/0070-render-generated-docs-at-build-time.md) — generated reference tables (config matrices, api-surface, suite-matrix, native, ...) are rendered by the site builder from `{/* generated: ... */}` placeholders, never committed; one `docs` CI job replaces four.
 
 ## Processes (how work is done here)
 - [processes/development-workflow.md](processes/development-workflow.md) — spec → plan → execute → review → CI → merge, plus the hard environment constraints.

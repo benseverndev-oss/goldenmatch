@@ -2,6 +2,8 @@
 
 **Status:** accepted (2026-12-11, Ben) • **Supersedes:** the Mintlify hosting and the `mint validate` / `mint broken-links` gate that [0063](0063-generated-api-reference.md) assumes
 
+> **Amended by [0070](0070-render-generated-docs-at-build-time.md) (2026-12-11):** `docs_render` merged with `docs_consistency`, `docs_regen` and `readme_callouts` into one `docs` job, and the builder now renders the generated reference tables and resolves repo-wide docs URLs.
+
 ## Context
 `docs-site/` was built and hosted by Mintlify at `docs.bensevern.dev/docs/`.
 That tied the site to a third-party platform and CLI:

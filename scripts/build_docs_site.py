@@ -6,16 +6,22 @@ and writes everything the host serves. It replaced the Mintlify CLI and its
 hosted platform (2026-12). The output is what GitHub Pages serves at
 https://docs.bensevern.dev/docs/ (`.github/workflows/pages.yml`).
 
-    python scripts/build_docs_site.py --check          # validate only (CI: docs_render)
-    python scripts/build_docs_site.py --out _site      # build into _site/
-    python scripts/build_docs_site.py --out _site --serve   # build, then serve on :8000
+    just docs-site-check   # = uv run ... build_docs_site.py --check  (CI: the docs job)
+    just docs-site         # = uv run ... build_docs_site.py --out _site --serve
+
+Run it inside the workspace (`uv run --with-requirements scripts/docs_site/requirements.txt
+python scripts/build_docs_site.py ...`; the just recipes do this). Some reference tables
+are rendered from the packages' code at build time (scripts/docs_site/generated.py),
+so the build imports them.
 
 `--check` is the strict gate. It fails on anything that would render wrong or
 not at all: an unknown or unclosed component, a component attribute the
 renderer would drop, a code fence naming no known language, frontmatter that
 does not parse, a nav entry with no page, a page missing from the nav, a link
 to a page that does not exist, or a `#anchor` no heading on the target page
-carries.
+carries. It also resolves every docs URL written anywhere in the repo's tracked
+files (package metadata, shipped llms.txt, docstrings) against the site it just
+built, anchors included (scripts/docs_site/repo_urls.py).
 
 Dependencies (pinned): scripts/docs_site/requirements.txt.
 """
@@ -47,7 +53,7 @@ def main(argv: list[str] | None = None) -> int:
 
     base = "/" + args.base.strip("/") if args.base.strip("/") else ""
     res = build(args.src.resolve(), None if args.check else args.out.resolve(), base=base,
-                site_url=args.site_url.rstrip("/"), repo_root=ROOT)
+                site_url=args.site_url.rstrip("/"), repo_root=ROOT, scan_repo=args.check)
     if res.errors:
         for e in res.errors:
             print(f"::error::{e}", file=sys.stderr)
@@ -55,7 +61,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     if args.check:
         print(f"Docs check OK: {res.pages} pages render; every component, code fence, "
-              "nav entry, link and anchor resolves.")
+              "nav entry, link and anchor resolves, and every docs URL in the repo "
+              "names a real page.")
         return 0
     print(f"Docs built: {res.pages} pages, {res.files} files -> {args.out}")
     if args.serve:

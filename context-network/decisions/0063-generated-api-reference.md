@@ -2,7 +2,7 @@
 
 **Status:** accepted (design); implementation staged, not yet started.
 **Design:** `docs/superpowers/specs/2026-08-24-generated-api-reference-design.md`
-**Related:** 0058 (single docs-regen command and gate), 0047 (one product, two engines)
+**Related:** 0058 (single docs-regen command and gate), 0047 (one product, two engines), 0070 (generated pages render at build time: a new generated reference page uses a `{/* generated: ... */}` placeholder, not committed output)
 
 ## Context
 

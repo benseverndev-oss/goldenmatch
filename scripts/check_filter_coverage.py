@@ -91,37 +91,34 @@ REQUIRED: dict[str, list[tuple[str, str]]] = {
             "J0: the JVM scorer jar is built + self-tested in the spark_connect lane",
         ),
     ],
-    # The doc-generation gates had the same hole in two places at once, and both
-    # were invisible because a SECOND job happened to cover the same artifacts:
-    #   docs_regen     -- ci.yml calls it "the single authoritative doc-drift gate"
-    #                     while its filter omitted scripts/config_matrix/**, which
-    #                     RENDERS six of the nine artifacts it regenerates. Only the
-    #                     `config_matrix` job (which the same comment proposes to
-    #                     delete) kept it honest.
-    #   docs_staleness -- gated on `docs`, which matches no packages/python/**/*.py
-    #                     path, so its flag rule was skipped on exactly the diffs it
-    #                     exists to catch and could fire only where docs were
-    #                     already updated.
-    "docs_regen": [
-        ("scripts/config_matrix/render.py", "renders every config-matrix.mdx block"),
+    # The `docs` job regenerates the committed derived docs AND builds the site,
+    # which renders reference tables from code at build time. History: the gate
+    # that called itself "the single authoritative doc-drift gate" once had a
+    # filter omitting scripts/config_matrix/**, the code that rendered most of
+    # what it checked; only a second job kept it honest. So the inputs of every
+    # generated table are pinned here.
+    "docs": [
+        ("scripts/config_matrix/render.py", "renders every config-matrix table"),
         ("scripts/config_matrix/manifest.py", "renders docs/agent-manifest.json"),
         ("scripts/config_matrix/registry.py", "declares what each package renders"),
         ("scripts/config_matrix/roster.py", "DOCUMENTED drives every generator's package list"),
         ("scripts/gen_api_surface.py", "renders the api-surface capability matrix"),
+        ("scripts/docs_site/generated.py", "fills the generated tables at build time"),
         ("scripts/agent_codemap.py", "renders docs/agent-codemap.json"),
+        (f"{GM}/core/_native_loader.py", "the native component table"),
+        (f"{GM}/core/config_lint/rules.py", "the config-linter rules page"),
         ("packages/rust/extensions/native/src/lib.rs", "the <PREFIX>_* env scan reads Rust"),
         ("packages/typescript/goldenmatch/package.json", "api-surface TS version column"),
         ("parity/goldenmatch.yaml", "MCP tool counts in suite-matrix + api-surface"),
-        (".github/filters.yml", "self-test: filter edits must re-run the gate"),
-        # Absorbed when the 6-leg `config_matrix` job was merged into docs_regen.
-        # A glob-aware diff of the two filters showed these were the only entries
-        # not already covered; losing them would have silently narrowed the gate.
+        ("docs-site/docs.json", "the site nav"),
+        ("packages/python/goldenmatch/CHANGELOG.md", "changelog<->version lockstep"),
+        ("packages/python/goldenmatch/goldenmatch/llms.txt", "agent-surface pointers"),
         ("llms.txt", "the suite tool total, rewritten by check_llms_counts --write"),
-        ("scripts/test_config_matrix.py", "gate unit tests now run in this job"),
-        ("scripts/test_roster.py", "gate unit tests now run in this job"),
-        ("scripts/test_regen_docs.py", "gate unit tests now run in this job"),
-        ("scripts/test_llms_counts.py", "gate unit tests now run in this job"),
-        ("scripts/check_thesis_conformance.py", "the thesis auditor now runs in this job"),
+        ("scripts/check_docs_consistency.py", "self-test"),
+        ("scripts/check_thesis_conformance.py", "the thesis auditor runs in this job"),
+        ("scripts/test_config_matrix.py", "gate unit tests run in this job"),
+        ("scripts/test_docs_sections.py", "gate unit tests run in this job"),
+        (".github/filters.yml", "self-test: filter edits must re-run the gate"),
     ],
     "docs_staleness": [
         (f"{GM}/core/pipeline.py", "the flag rule scans non-test packages/python/**/*.py"),
@@ -129,19 +126,6 @@ REQUIRED: dict[str, list[tuple[str, str]]] = {
         ("docs-site/goldenmatch/tuning.mdx", "the canonical prose flag reference"),
         ("scripts/config_matrix/registry.py", "declares env_prefix + prose_flag_page"),
         (".github/filters.yml", "self-test: filter edits must re-run the gate"),
-    ],
-    # The umbrella doc gates (check_docs_consistency / _links / _sections) assert
-    # against the published-package roster, which is derived from the publish-*.yml
-    # callers -- so adding a publisher without a doc surface must re-run them.
-    "docs": [
-        ("docs-site/docs.json", "nav integrity + orphan detection"),
-        ("packages/python/goldenmatch/CHANGELOG.md", "changelog<->version lockstep"),
-        ("packages/python/goldenmatch/goldenmatch/llms.txt", "agent-surface pointers"),
-        ("scripts/check_docs_consistency.py", "self-test"),
-        (
-            "scripts/config_matrix/roster.py",
-            "the canonical roster both docs gates derive their package list from",
-        ),
     ],
 }
 
@@ -377,7 +361,6 @@ KNOWN_JOB_FILTER_GAPS: dict[tuple[str, str], str] = {
         "pip installs the real package source into the executor venv; the "
         "spark filter covers only goldenmatch/spark/** + sail/**"
     ),
-    ("docs_regen", "scripts/test_docs_sections.py"): ("filter doesn't list this gate test"),
     ("throughput-gate", "packages/python/goldenmatch"): (
         "pip install -e's the whole package; throughput's list is file-scoped"
     ),

@@ -2922,11 +2922,9 @@
         {
           "module": "goldenmatch.core.config_lint.docgen",
           "file": "packages/python/goldenmatch/goldenmatch/core/config_lint/docgen.py",
-          "purpose": "Generate the config-linter docs FROM the rule registry.",
+          "purpose": "Render the config-linter rules section FROM the rule registry.",
           "defines": [
-            "docs_are_current",
-            "render_lint_docs",
-            "write_docs"
+            "render_lint_docs"
           ],
           "imports": [
             "goldenmatch.core.config_lint.registry",

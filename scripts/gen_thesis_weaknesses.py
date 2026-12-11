@@ -8,11 +8,11 @@ one-product-two-engines.md, decision 0047). It reuses the SAME scorecard the CI 
 builds (scripts/check_thesis_conformance.py::build_scorecard) — the curated weakness
 inventory (parity/thesis_conformance.yaml) plus the live static harvest (surface-gap
 counts, scorer-kernel coverage, `_FALLBACK_ONLY` kernels) — so the page cannot drift
-from the gate. Mirrors gen_suite_matrix.py: the whole file is generated between
-markers and drift-gated in CI.
+from the gate. Mirrors gen_suite_matrix.py: docs-site/thesis-weaknesses.mdx holds the
+hand-written intro and a `{/* generated: thesis-weaknesses */}` placeholder, which the
+docs-site builder fills at build time, so the board is never committed.
 
-  python scripts/gen_thesis_weaknesses.py --write    # regenerate the page
-  python scripts/gen_thesis_weaknesses.py --check     # CI drift gate
+  python scripts/gen_thesis_weaknesses.py    # print the generated markdown
 """
 from __future__ import annotations
 
@@ -25,12 +25,6 @@ import check_thesis_conformance as t  # single source: the SAME scorecard the ga
 
 ROOT = Path(__file__).resolve().parent.parent
 PAGE = ROOT / "docs-site" / "thesis-weaknesses.mdx"
-
-MARKER_START = (
-    "{/* thesis-weaknesses:generated:start -- DO NOT EDIT. "
-    "Regenerate: python scripts/gen_thesis_weaknesses.py --write */}"
-)
-MARKER_END = "{/* thesis-weaknesses:generated:end */}"
 
 _SEV_BADGE = {"critical": "🔴 critical", "high": "🟠 high", "medium": "🟡 medium", "low": "🟢 low"}
 
@@ -62,7 +56,7 @@ def _routed(w: dict) -> str:
     return "—"  # not a routing-relevant weakness
 
 
-def render_block() -> str:
+def render() -> str:
     card = t.build_scorecard()
     tenets: dict = card["tenets"]
     weaknesses: list = card["weaknesses"]  # already sorted (severity, id) by build_scorecard
@@ -77,7 +71,7 @@ def render_block() -> str:
         per_tenet[w["tenet"]] = per_tenet.get(w["tenet"], 0) + 1
     undeclared = [w for w in weaknesses if not w.get("declared", True)]
 
-    L: list[str] = [MARKER_START, ""]
+    L: list[str] = []
 
     # -- Summary --------------------------------------------------------------
     sev_line = ", ".join(
@@ -236,57 +230,13 @@ def render_block() -> str:
             L.append(f"| {w['tenet']} | {_cell(w.get('title', w.get('id', '')))} |")
         L.append("")
 
-    L += [MARKER_END]
     return "\n".join(L)
 
 
-def _compose(block: str) -> str:
-    intro = (
-        "---\n"
-        'title: "Repo thesis weaknesses"\n'
-        'description: "Where the codebase does not yet meet the governing architecture frame '
-        "(one product, two engines, many surfaces) — the thesis-conformance weakness board and "
-        'live-harvested drift signals, generated and gated in CI."\n'
-        'keywords: ["thesis", "conformance", "architecture", "weaknesses", "one product two engines", "governance", "reference"]\n'
-        "---\n\n"
-        "The [suite matrix](/suite-matrix) renders cross-language *surface* parity. This page "
-        "renders the codebase's standing against the **governing architecture frame** — *one "
-        "product, two engines, many surfaces* "
-        "([frame](https://github.com/benseverndev-oss/goldenmatch/blob/main/context-network/architecture/one-product-two-engines.md), "
-        "decision 0047) — scored by its five decision tests (tenets). Everything below the line "
-        "is generated from the thesis-conformance scorecard "
-        "(`parity/thesis_conformance.yaml` + the live static harvest in "
-        "`scripts/check_thesis_conformance.py`, via `scripts/gen_thesis_weaknesses.py`) and "
-        "verified in CI, so it can't drift from the gate.\n\n"
-    )
-    return intro + block + "\n"
-
-
 def main() -> int:
-    mode = sys.argv[1] if len(sys.argv) > 1 else "--check"
-    block = render_block()
-    if mode == "--write":
-        PAGE.write_text(_compose(block), encoding="utf-8", newline="\n")
-        print(f"wrote {PAGE.relative_to(ROOT)}")
-        return 0
-    if mode == "--check":
-        current = PAGE.read_text(encoding="utf-8") if PAGE.exists() else ""
-        fresh = _compose(block)
-        if current != fresh:
-            import difflib
-
-            diff = difflib.unified_diff(
-                current.splitlines(), fresh.splitlines(),
-                fromfile="committed", tofile="live", lineterm="",
-            )
-            print("thesis-weaknesses.mdx is STALE vs the thesis-conformance scorecard. "
-                  "Regenerate: python scripts/gen_thesis_weaknesses.py --write")
-            print("\n".join(list(diff)[:40]))
-            return 1
-        print("thesis-weaknesses.mdx OK: matches the thesis-conformance scorecard.")
-        return 0
-    print(f"unknown mode {mode!r} (use --write / --check)")
-    return 2
+    """Print the generated markdown (the docs-site builder calls render() directly)."""
+    print(render())
+    return 0
 
 
 if __name__ == "__main__":

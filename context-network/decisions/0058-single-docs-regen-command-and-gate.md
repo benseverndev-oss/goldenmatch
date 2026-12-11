@@ -2,6 +2,8 @@
 
 **Status:** accepted (2026-08-13, Ben) • **Shipped:** `scripts/regen_docs.py`, `make docs`, a `regen-docs` pre-commit hook, and a `docs_regen` CI gate (ci-required) • **Classification:** decision/accepted
 
+> **Amended by [0070](0070-render-generated-docs-at-build-time.md) (2026-12-11):** the docs-site tables (config matrices, api-surface, suite-matrix, thesis-weaknesses, native, config-linter) are no longer committed. The site builder renders them at build time, so they left the regen battery, and `docs_regen` merged into one `docs` job. `regen_docs.py` still owns what is committed.
+
 ## Context
 The repo derives several docs from code and **commits** the output —
 `config-matrix.mdx`, `agent-manifest.json`, `agent-codemap.json`,

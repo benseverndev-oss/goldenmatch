@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Generate the CAPABILITY MATRIX table in docs-site/reference/api-surface.mdx.
+"""Render the CAPABILITY MATRIX table for docs-site/reference/api-surface.mdx.
 
 The api-surface page is mostly hand-written prose, but its capability matrix
 (per-package versions + MCP-tool counts) is pure drift-bait -- it sat stale by
-whole major versions until this gate. Only the marker-delimited TABLE is
-generated, and from STATIC sources so the block is byte-identical in every
+whole major versions until this gate. Only the TABLE is generated: the page holds a
+`{/* generated: api-surface */}` placeholder that the docs-site builder fills at
+build time, so the table is never committed. It renders from STATIC sources so it
+is byte-identical in every
 environment (the suite-matrix lesson: a live `import <pkg>.mcp.server` needs the
 [mcp] extra and flaps between the dev box and CI):
 
@@ -17,7 +19,7 @@ environment (the suite-matrix lesson: a live `import <pkg>.mcp.server` needs the
                       REST service or a native wheel is a rare, reviewable event;
                       one place in code beats a number buried in prose)
 
-`--check` also asserts the two inline figures that share the table's static source
+`--check` asserts the two inline PROSE figures that share the table's static source
 -- the GoldenMatch "**N MCP tools**" line and the coverage note "vs N Python" --
 so those can't drift from it. Two other inline numbers stay hand-maintained on
 purpose: the GoldenFlow "N built-in transforms" count (its registry is populated
@@ -27,8 +29,8 @@ built dist). Gating those would make the check non-deterministic; they are left 
 prose.
 
 Run:
-  python scripts/gen_api_surface.py --write    # regenerate the table block
-  python scripts/gen_api_surface.py --check     # CI drift gate
+  python scripts/gen_api_surface.py           # print the generated table
+  python scripts/gen_api_surface.py --check   # CI gate on the inline prose figures
 """
 from __future__ import annotations
 
@@ -38,12 +40,6 @@ import tomllib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-
-MARKER_START = (
-    "{/* api-surface-matrix:generated:start -- DO NOT EDIT. "
-    "Regenerate: python scripts/gen_api_surface.py --write */}"
-)
-MARKER_END = "{/* api-surface-matrix:generated:end */}"
 
 ROOT = Path(__file__).resolve().parent.parent
 PAGE = ROOT / "docs-site" / "reference" / "api-surface.mdx"
@@ -140,32 +136,10 @@ def render_table() -> str:
     return "\n".join(rows)
 
 
-def render_block() -> str:
-    return f"{MARKER_START}\n{render_table()}\n{MARKER_END}"
-
-
-def _splice(page: str, block: str) -> str:
-    if MARKER_START not in page or MARKER_END not in page:
-        raise SystemExit(
-            f"{PAGE.relative_to(ROOT)} is missing the generated-table markers. "
-            "Add both marker comments around the capability-matrix table first."
-        )
-    i = page.index(MARKER_START)
-    j = page.index(MARKER_END) + len(MARKER_END)
-    return page[:i] + block + page[j:]
-
-
 def check() -> list[str]:
-    """Return a list of drift problems (empty == the page is current)."""
+    """Return a list of prose drift problems (empty == the page is current)."""
     page = PAGE.read_text(encoding="utf-8") if PAGE.exists() else ""
     problems: list[str] = []
-
-    if MARKER_START not in page or MARKER_END not in page:
-        return ["capability-matrix generated markers are missing from the page"]
-
-    current = page[page.index(MARKER_START) : page.index(MARKER_END) + len(MARKER_END)]
-    if current != render_block():
-        problems.append("the capability-matrix table block is stale vs the manifests")
 
     # Inline figures derived from the SAME static source as the table (the parity
     # MCP count), so they can't drift from it. Two other inline numbers -- the
@@ -186,26 +160,20 @@ def check() -> list[str]:
 
 
 def main() -> int:
-    mode = sys.argv[1] if len(sys.argv) > 1 else "--check"
-    if mode == "--write":
-        page = PAGE.read_text(encoding="utf-8")
-        PAGE.write_text(_splice(page, render_block()), encoding="utf-8", newline="\n")
-        print(f"wrote {PAGE.relative_to(ROOT)}")
+    mode = sys.argv[1] if len(sys.argv) > 1 else "--print"
+    if mode == "--print":
+        print(render_table())
         return 0
     if mode == "--check":
         problems = check()
         if problems:
-            print(
-                f"{PAGE.relative_to(ROOT)} capability matrix is STALE vs the live surface. "
-                "Regenerate the table with: python scripts/gen_api_surface.py --write "
-                "(and update any flagged inline figure)."
-            )
+            print(f"{PAGE.relative_to(ROOT)}: an inline figure disagrees with the live surface.")
             for p in problems:
                 print(f"  - {p}")
             return 1
-        print("api-surface.mdx OK: capability matrix matches the live surface.")
+        print("api-surface.mdx OK: the inline figures match the live surface.")
         return 0
-    print(f"unknown mode {mode!r} (use --write / --check)")
+    print(f"unknown mode {mode!r} (use --print / --check)")
     return 2
 
 

@@ -60,7 +60,6 @@ jobs:
       uv_lock: ${{ steps.filter.outputs.uv_lock }}
       docs_sweep: ${{ steps.filter.outputs.docs_sweep }}
       scripts_lint: ${{ steps.filter.outputs.scripts_lint }}
-      docs_regen: ${{ steps.filter.outputs.docs_regen }}
       # force_all: forces the full job matrix + the dynamic python matrix,
       # bypassing the path filters. True on (1) workflow_dispatch run_all=true,
       # and (2) a merge_group entry that edits ci.yml itself (so the filter
@@ -104,7 +103,6 @@ jobs:
       hnsw: ${{ steps.filter.outputs.hnsw }}
       distributed: ${{ steps.filter.outputs.distributed }}
       spark: ${{ steps.filter.outputs.spark }}
-      readme_callouts: ${{ steps.filter.outputs.readme_callouts }}
       docs: ${{ steps.filter.outputs.docs }}
       docs_staleness: ${{ steps.filter.outputs.docs_staleness }}
       wasm_score: ${{ steps.filter.outputs.wasm_score }}
@@ -4776,84 +4774,41 @@ jobs:
       - name: Frame-engine safety (no bare `in df.columns` on a param)
         run: python scripts/check_frame_engine_safety.py
 
-  readme_callouts:
-    needs: changes
-    if: needs.changes.outputs.readme_callouts == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 1
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6
-      - name: Verify READMEs are in sync with CHANGELOG callouts
-        run: python scripts/sync_readme_callouts.py --check
-
-  # Tier-1 doc-lockstep umbrella gate (REQUIRED). Single entry point for all
-  # structural doc-consistency checks: runs version_consistency +
-  # readme_callouts --check as subprocesses, then adds roster-matrix,
-  # docs.json nav integrity (broken-link + orphan), and changelog<->version.
-  # stdlib-only (~1s). Gated on the `docs` path filter (or force_all).
-  docs_consistency:
-    needs: changes
-    if: needs.changes.outputs.docs == 'true' || needs.changes.outputs.force_all == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 3
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6
-      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405  # v6.2.0
-        with:
-          python-version: "3.12"
-      - name: Doc consistency (roster matrix + nav integrity + changelog/version)
-        run: python scripts/check_docs_consistency.py
-      - name: Doc links + frontmatter (in-body cross-links resolve; MDX frontmatter valid)
-        run: python scripts/check_docs_links.py
-      - name: Doc sections (canonical per-section shape; spine + order + frontmatter + title case)
-        run: python scripts/check_docs_sections.py
-      - name: Benchmark claims consistent with source of truth
-        run: python scripts/check_benchmark_claims.py
-
-  # Docs render gate (BLOCKING): the site's OWN builder (scripts/docs_site/), run
-  # in strict mode. It is the same code pages.yml publishes with, so "passes here"
-  # means "renders on the live site". It fails on an unknown or unclosed
-  # component, an attribute the renderer would drop, raw HTML outside a small
-  # allowlist, a code fence naming no known language, bad frontmatter, a nav entry
-  # with no page or a page missing from the nav, and any internal link or #anchor
-  # that does not resolve. Replaced `mint validate` + `mint broken-links` when the
-  # site left Mintlify (2026-12): no Node, no third-party CLI, and it now catches
-  # anchors the Mintlify checker slugged differently from the live site.
-  docs_render:
-    needs: changes
-    if: needs.changes.outputs.docs == 'true' || needs.changes.outputs.force_all == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6
-      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405  # v6.2.0
-        with:
-          python-version: "3.12"
-      - name: Install the docs builder's pinned dependencies
-        run: python -m pip install -r scripts/docs_site/requirements.txt pytest
-      - name: Build the site strictly (components, fences, nav, links, anchors)
-        run: python scripts/build_docs_site.py --check
-      - name: Builder unit tests
-        run: python -m pytest scripts/test_docs_site.py -q
-
-  # THE doc gate (in ci-required). Regenerates the WHOLE derived-docs battery via
-  # ONE command and fails if the working tree drifted, printing exactly what to
-  # commit. Collapses "did you regenerate all N artifacts?" (a chore that reddened
-  # this repo's doc gates repeatedly) into `make docs`.
+  # THE docs job (in ci-required). One job, one workspace install, every doc gate.
+  # It replaced four (`readme_callouts`, `docs_consistency`, `docs_render`,
+  # `docs_regen`) in 2026-12, when the site moved onto our own builder:
   #
-  # The former `config_matrix` job -- a 6-leg, ~12-minute matrix -- is MERGED in
-  # here. It re-ran per-artifact `--check`s that `regen_docs.py --check` already
-  # covers for every package in one process; only its non-redundant steps survive
-  # below (the dead-env-knob crossref, the thesis auditor, the gate unit tests).
-  # The merge was blocked until the docs_regen filter listed
-  # scripts/config_matrix/** -- which RENDERS six of the nine artifacts -- because
-  # until then config_matrix's filter was the only thing keeping this job honest.
-  # Order matters: close the filter gap first, consolidate second.
-  docs_regen:
+  # - The reference tables (config matrices, api-surface, suite-matrix,
+  #   thesis-weaknesses, native, config-linter) are no longer committed. The site
+  #   builder renders them from code at build time (scripts/docs_site/generated.py),
+  #   so the "regenerate and commit" drift failures on those pages are gone. That
+  #   also means the build imports the packages, so it runs here, in the synced
+  #   workspace, and on the paths the tables are rendered from (filter `docs`).
+  # - `regen_docs.py --check` still owns what IS committed: agent manifest and
+  #   codemap, llms.txt/README capability counts, README callouts (so the separate
+  #   `readme_callouts` job was redundant), Cargo.lock path versions.
+  # - `build_docs_site.py --check` is the same code pages.yml publishes with. It
+  #   fails on an unknown or unclosed component, an attribute the renderer would
+  #   drop, raw HTML outside a small allowlist, an unknown code-fence language,
+  #   bad frontmatter, a nav entry with no page or a page missing from the nav,
+  #   any internal link or #anchor that does not resolve, and any docs URL
+  #   anywhere in the repo that names a missing page or heading. That made
+  #   check_docs_links.py and the nav half of check_docs_consistency.py redundant.
+  docs:
     needs: changes
-    if: needs.changes.outputs.docs_regen == 'true' || needs.changes.outputs.force_all == 'true'
+    if: needs.changes.outputs.docs == 'true' || needs.changes.outputs.force_all == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # Pure-Python paths everywhere: the docs describe behaviour, and the pages and
+    # checks must not depend on whether a native wheel happened to load.
+    env:
+      POLARS_SKIP_CPU_CHECK: "1"
+      GOLDENMATCH_NATIVE: "0"
+      GOLDENCHECK_NATIVE: "0"
+      GOLDENFLOW_NATIVE: "0"
+      GOLDENPIPE_NATIVE: "0"
+      INFERMAP_NATIVE: "0"
+      GOLDENANALYSIS_NATIVE: "0"
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6
       - uses: astral-sh/setup-uv@caf0cab7a618c569241d31dcd442f54681755d39  # v3
@@ -4861,72 +4816,42 @@ jobs:
           enable-cache: true
           cache-dependency-glob: uv.lock
       - run: uv sync --all-packages --no-install-package goldenmatch-native --no-install-package goldenflow-native
+      # The builder's pinned renderer (markdown-it-py, Pygments) on top of the
+      # workspace, so the check renders exactly what pages.yml publishes.
+      - run: uv pip install -r scripts/docs_site/requirements.txt
 
-      # THE drift gate. Regenerates every derived artifact -- six config matrices,
-      # agent manifest + codemap, api-surface's table, suite-matrix,
-      # thesis-weaknesses, native pages, llms.txt/README capability counts, README
-      # callouts -- and fails if the tree moved, printing what to commit.
-      - name: Regenerate the derived-docs battery; fail if the tree drifted
-        run: uv run python scripts/regen_docs.py --check
-        env:
-          POLARS_SKIP_CPU_CHECK: "1"
-          GOLDENMATCH_NATIVE: "0"
-          GOLDENCHECK_NATIVE: "0"
-          GOLDENFLOW_NATIVE: "0"
-          GOLDENPIPE_NATIVE: "0"
-          INFERMAP_NATIVE: "0"
-          GOLDENANALYSIS_NATIVE: "0"
+      - name: Committed derived docs are current (regen; fail if the tree drifted)
+        run: uv run --no-sync python scripts/regen_docs.py --check
 
-      # Everything below asserts something --write CANNOT. The former
-      # `config_matrix` job (a 6-leg, ~12-minute matrix) also re-ran the per-artifact
-      # `--check`s, which the step above already covers for every package at once;
-      # only these non-redundant pieces survived the merge.
-
-      # Dead-env-knob crossref: the OTHER docs must not name a <PREFIX>_* knob the
-      # code no longer reads, and must not omit a canonical scorer/strategy. Not a
-      # drift check -- regenerating the matrix cannot detect a stale mention
-      # elsewhere -- and `--refs all` covers every package in one process, which is
-      # what made the per-package matrix unnecessary.
-      - name: Docs cross-reference vs the matrix (all packages)
-        run: uv run python scripts/gen_config_matrix.py --refs all
-        env:
-          POLARS_SKIP_CPU_CHECK: "1"
-          GOLDENMATCH_NATIVE: "0"
-          GOLDENCHECK_NATIVE: "0"
-          GOLDENFLOW_NATIVE: "0"
-          GOLDENPIPE_NATIVE: "0"
-          INFERMAP_NATIVE: "0"
-          GOLDENANALYSIS_NATIVE: "0"
+      # Not a drift check: the hand-written docs must not name a <PREFIX>_* knob
+      # the code no longer reads, nor omit a canonical scorer/strategy.
+      - name: Prose names only live config knobs and covers the canonical set
+        run: uv run --no-sync python scripts/gen_config_matrix.py --refs all
 
       # T1 default-routing auditor: HARD-fails on an owner-default kernel that
       # regressed to opt-in (the fs-default class); advisory on the rest.
       - name: Thesis conformance (default-routing auditor)
-        run: uv run python scripts/check_thesis_conformance.py --check
-        env:
-          POLARS_SKIP_CPU_CHECK: "1"
-          GOLDENMATCH_NATIVE: "0"
-          GOLDENCHECK_NATIVE: "0"
-          GOLDENFLOW_NATIVE: "0"
-          GOLDENPIPE_NATIVE: "0"
-          INFERMAP_NATIVE: "0"
-          GOLDENANALYSIS_NATIVE: "0"
+        run: uv run --no-sync python scripts/check_thesis_conformance.py --check
 
-      - name: Gate unit tests (generators, roster, entry point, count checker)
+      - name: Doc lockstep (roster, changelog/version, install claims, badges, pointers)
+        run: uv run --no-sync python scripts/check_docs_consistency.py
+      - name: Doc sections (canonical per-section shape and titles)
+        run: uv run --no-sync python scripts/check_docs_sections.py
+      - name: Benchmark claims match their source of truth
+        run: uv run --no-sync python scripts/check_benchmark_claims.py
+
+      - name: Build the site strictly (pages, generated tables, links, anchors, repo URLs)
+        run: uv run --no-sync python scripts/build_docs_site.py --check
+
+      - name: Gate unit tests
         run: |
-          uv run pytest \
+          uv run --no-sync pytest \
+            scripts/test_docs_site.py scripts/test_docs_sections.py \
             scripts/test_config_matrix.py scripts/test_agent_codemap.py \
-            scripts/test_docs_sections.py scripts/test_api_surface.py \
-            scripts/test_roster.py scripts/test_regen_docs.py \
-            scripts/test_llms_counts.py scripts/test_suite_matrix.py \
-            scripts/test_thesis_weaknesses.py scripts/test_thesis_conformance.py -q
-        env:
-          POLARS_SKIP_CPU_CHECK: "1"
-          GOLDENMATCH_NATIVE: "0"
-          GOLDENCHECK_NATIVE: "0"
-          GOLDENFLOW_NATIVE: "0"
-          GOLDENPIPE_NATIVE: "0"
-          INFERMAP_NATIVE: "0"
-          GOLDENANALYSIS_NATIVE: "0"
+            scripts/test_api_surface.py scripts/test_roster.py \
+            scripts/test_regen_docs.py scripts/test_llms_counts.py \
+            scripts/test_suite_matrix.py scripts/test_thesis_weaknesses.py \
+            scripts/test_thesis_conformance.py -q
 
   # Diff-aware doc-staleness. TWO rules with DIFFERENT enforcement, so they are
   # two steps, not one continue-on-error job:
@@ -5325,9 +5250,7 @@ jobs:
       - spark_jvm_aarch64
       - pyright
       - version_consistency
-      - readme_callouts
-      - docs_consistency
-      - docs_render
+      - docs
       - ts_parity_freshness
       # api_parity + native_symbols guard cross-surface invariants (Python<->TS
       # tool/CLI/skill/scorer/transform parity; native symbol registration) but
@@ -5340,7 +5263,6 @@ jobs:
       - uv_lock
       - docs_sweep
       - scripts_lint
-      - docs_regen
       - er_matcher
       # C3 (docs/superpowers/specs/2026-09-04-stage4b-full-rescue-triage.md
       # and siblings): the ratchet step is the real gate now, not just a

@@ -2,6 +2,17 @@
 
 Newest first. One entry per meaningful change to the network.
 
+## 2026-12-11 -- generated docs render at build time; one docs job
+- The six generated reference tables (config matrices, api-surface, suite-matrix,
+  thesis-weaknesses, native, config-linter) are no longer committed. Pages carry a
+  `{/* generated: <kind> */}` placeholder that the site builder fills from code
+  (`scripts/docs_site/generated.py`), so they cannot go stale. New ADR
+  [0070](../decisions/0070-render-generated-docs-at-build-time.md).
+- One `docs` CI job replaces `docs_consistency`, `docs_render`, `docs_regen` and
+  `readme_callouts`. `check_docs_links.py` is gone (the builder resolves repo-wide
+  docs URLs, anchors included). Author commands: `just docs`, `just docs-check`,
+  `just docs-site`.
+
 ## 2026-12-11 -- docs site leaves Mintlify: our builder, GitHub Pages, same URLs
 - `docs-site/` is now built by `scripts/build_docs_site.py` (package `scripts/docs_site/`)
   and served from GitHub Pages at `docs.bensevern.dev/docs/` (`pages.yml`). `docs_render`

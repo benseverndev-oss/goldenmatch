@@ -1,10 +1,8 @@
 ---
 title: "Native acceleration"
-description: "InferMap's optional compiled Rust/Arrow runtime — which components run native, the `INFERMAP_NATIVE` gate, and how parity is enforced. Generated from the native loader; do not edit by hand."
+description: "InferMap's optional compiled Rust/Arrow runtime — which components run native, the `INFERMAP_NATIVE` gate, and how parity is enforced. The component table is generated from the native loader."
 keywords: ["infermap", "native", "rust", "arrow", "pyo3", "performance", "reference-mode"]
 ---
-
-{/* GENERATED FILE — do not edit. Source of truth: infermap/infermap/_native_loader.py. Regenerate: python scripts/gen_native_docs.py --write */}
 
 InferMap is pure-Python by default. An optional compiled kernel (Rust + PyO3/Arrow, crate `packages/rust/extensions/infermap-native`) accelerates the CPU-heavy components below. Under reference-mode the compiled path is the reference implementation and pure-Python is the byte-identical fallback — output is the same either way; native only changes wall-clock.
 
@@ -24,18 +22,7 @@ The kernel is discovered two ways, in order: the in-tree build `infermap._native
 
 ## Components
 
-Each component maps to the native kernel symbol(s) its `auto` call site invokes (the *floor* symbol first — a component is native-capable when **any** listed symbol is present, so an older wheel stays wheel-skew safe). A ✓ in **Parity-signed** marks a component that cleared the byte-exact sign-off recorded in `_GATED_ON`.
-
-| Component | Kernel symbol(s) | Parity-signed |
-|---|---|---|
-| `detect_domain` | `detect_domain` | ✓ |
-| `detect_identity_layers` | `detect_identity_layers` | ✓ |
-| `exact_score` | `exact_score` | ✓ |
-| `fuzzy_name_score` | `fuzzy_name_score` | ✓ |
-| `initialism_score` | `initialism_score` | ✓ |
-| `profile_score` | `profile_score` | ✓ |
-| `pattern_match_types` | `pattern_match_types` | ✓ |
-| `linear_sum_assignment` | `linear_sum_assignment` | ✓ |
+{/* generated: native:infermap */}
 
 ## How parity stays honest
 

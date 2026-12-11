@@ -10,7 +10,7 @@ each grew its own hardcoded copy of the package list instead.
 
 The render symbols are therefore resolved LAZILY (PEP 562). ``from config_matrix
 import REGISTRY, PackageSpec`` and ``from config_matrix.registry import ...``
-stay stdlib-only; ``from config_matrix import write_docs`` (etc.) imports
+stay stdlib-only; ``from config_matrix import render_body`` (etc.) imports
 ``render`` on first access exactly as before.
 """
 from __future__ import annotations
@@ -21,23 +21,19 @@ from .registry import REGISTRY, PackageSpec
 
 if TYPE_CHECKING:  # pragma: no cover - import-time typing only
     from .render import (
-        docs_are_current,
-        render_generated_block,
+        render_body,
         scan_env_vars,
-        write_docs,
     )
 
 _RENDER_EXPORTS = frozenset(
-    {"docs_are_current", "render_generated_block", "scan_env_vars", "write_docs"}
+    {"render_body", "scan_env_vars"}
 )
 
 __all__ = [
     "REGISTRY",
     "PackageSpec",
-    "docs_are_current",
-    "render_generated_block",
+    "render_body",
     "scan_env_vars",
-    "write_docs",
 ]
 
 

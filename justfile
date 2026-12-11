@@ -23,24 +23,24 @@ build:
     pnpm turbo run build
     cd packages/rust/extensions && cargo build --workspace --release
 
-# Regenerate every derived doc (config matrices, agent manifest + codemap, api
-# surface, suite matrix, thesis weaknesses, native docs). Run it, review the
-# diff, commit. `uv run` is required, not stylistic: the generators import the
-# config classes to introspect them, so every workspace package must be
-# importable -- run `uv sync --all-packages` first in a fresh worktree.
+# The docs, in three recipes. Everything runs in the workspace (`uv sync
+# --all-packages` first in a fresh worktree): the site build renders the
+# reference tables (config matrices, api-surface, suite-matrix, native, ...)
+# from the packages' code at build time, and the regen step introspects them.
+#
+#   just docs         after any change: regenerate what is committed, then check the site
+#   just docs-check   exactly what CI's `docs` job gates on; changes nothing
+#   just docs-site    build and serve the site on http://localhost:8000/docs/
+
+docs_py := "uv run --with-requirements scripts/docs_site/requirements.txt python"
+
 docs:
-    uv run python scripts/regen_docs.py
+    {{docs_py}} scripts/regen_docs.py
+    {{docs_py}} scripts/build_docs_site.py --check
 
-# What CI gates on: regenerate, then fail if the committed tree drifted. ~30s --
-# nine generator processes, each importing the package tree.
 docs-check:
-    uv run python scripts/regen_docs.py --check
+    {{docs_py}} scripts/regen_docs.py --check
+    {{docs_py}} scripts/build_docs_site.py --check
 
-# Build the docs site (docs-site/) and serve it on http://localhost:8000/docs/.
-# The same builder pages.yml publishes with.
 docs-site:
-    uv run --no-project --with-requirements scripts/docs_site/requirements.txt python scripts/build_docs_site.py --out _site --serve
-
-# The strict site check CI's docs_render runs: components, fences, nav, links, anchors.
-docs-site-check:
-    uv run --no-project --with-requirements scripts/docs_site/requirements.txt python scripts/build_docs_site.py --check
+    {{docs_py}} scripts/build_docs_site.py --out _site --serve

@@ -25,10 +25,9 @@ It does the following (see ``.claude/doc-surfaces.md`` for the surface inventory
    only exist for a subset of packages, and version_consistency already gates
    server.json content.)
 
-3. docs-nav integrity: ``docs.json`` parses; every page referenced in the nav
-   resolves to an existing ``.mdx`` under ``docs-site/``; every ``.mdx`` under a
-   ``docs-site/<group>/`` directory is referenced somewhere in the nav (orphan
-   detection). Fully deterministic, high value.
+3. (docs-nav integrity moved to the site builder: ``build_docs_site.py --check``
+   fails on a nav entry with no page, a page missing from the nav, and every
+   broken link or anchor, which is strictly more than this gate checked.)
 
 4. changelog<->version: for each ``packages/python/<pkg>/CHANGELOG.md`` parse the
    most-recent RELEASED version heading (Keep-a-Changelog ``## [X.Y.Z]`` or the
@@ -173,28 +172,6 @@ def _iter_nav_pages(node: object, out: list[str]) -> None:
     elif isinstance(node, list):
         for v in node:
             _iter_nav_pages(v, out)
-
-
-def _collect_page_refs(node: object, out: list[str]) -> None:
-    """Collect only strings that are PAGE references (inside a ``pages`` array).
-
-    docs.json nav: a group/tab is a dict with a ``pages`` list whose entries are
-    either a page-slug string or a nested group dict. Labels live under ``tab`` /
-    ``group`` keys and are deliberately NOT collected here.
-    """
-    if isinstance(node, dict):
-        for key, val in node.items():
-            if key == "pages" and isinstance(val, list):
-                for item in val:
-                    if isinstance(item, str):
-                        out.append(item)
-                    else:
-                        _collect_page_refs(item, out)
-            else:
-                _collect_page_refs(val, out)
-    elif isinstance(node, list):
-        for v in node:
-            _collect_page_refs(v, out)
 
 
 def _iter_nav_groups(node: object, out: list[str]) -> None:
@@ -344,57 +321,6 @@ def check_roster_matrix(res: Result) -> None:
         "documented roster is published",
         not phantom,
         f"REGISTRY documents package(s) with no publish-*.yml: {phantom}" if phantom else "",
-    )
-
-
-# --------------------------------------------------------------------------- #
-# 3. docs-nav integrity
-# --------------------------------------------------------------------------- #
-def check_docs_nav_integrity(res: Result) -> None:
-    docs = load_docs_json()
-    if docs is None:
-        res.record("docs.json parses", False, "docs-site/docs.json missing")
-        return
-    res.record("docs.json parses", True, "")
-
-    # The nav-page walker collects every string in the navigation tree: real
-    # page refs AND group/tab label strings ("Documentation", "GoldenMatch").
-    # Page refs live in a `"pages": [...]` array; labels live under `"tab"` /
-    # `"group"` keys. Walk the structure key-aware so we test ONLY page refs for
-    # file existence (a page ref with no matching .mdx is a broken link).
-    page_refs: list[str] = []
-    _collect_page_refs(docs.get("navigation"), page_refs)
-
-    referenced: set[str] = set()
-    broken: list[str] = []
-    for ref in page_refs:
-        if (DOCS_SITE / f"{ref}.mdx").exists():
-            referenced.add(ref)
-        else:
-            broken.append(ref)
-    res.record(
-        "docs.json nav -> every page resolves to an .mdx",
-        not broken,
-        f"nav page refs with no matching .mdx: {broken}" if broken else "",
-    )
-
-    # Orphan detection: every .mdx under docs-site/<group>/ must be referenced.
-    orphans: list[str] = []
-    for mdx in sorted(DOCS_SITE.rglob("*.mdx")):
-        rel = mdx.relative_to(DOCS_SITE)
-        parts = rel.parts
-        # Skip snippet/partial conventions if they ever appear.
-        if any(p in {"snippets", "_partials"} for p in parts) or rel.name.startswith("_"):
-            continue
-        slug = rel.with_suffix("").as_posix()  # nav refs use forward slashes; str() breaks on Windows
-        if slug not in referenced:
-            orphans.append(slug)
-    res.record(
-        "docs-site .mdx orphan detection",
-        not orphans,
-        f"unreferenced .mdx pages (add to docs.json nav or delete): {orphans}"
-        if orphans
-        else "",
     )
 
 
@@ -758,12 +684,11 @@ def main(argv: list[str] | None = None) -> int:
     # version_consistency stays: nothing GENERATES it, so a --check here is the
     # only way to run it. The readme_callouts and native_docs subgates are gone --
     # `regen_docs.py` now WRITES both, so a --check for something `just docs`
-    # repairs told you to fix by hand what a generator owns. Their CI coverage is
-    # unchanged (the standalone `readme_callouts` job plus `docs_regen`).
+    # repairs told you to fix by hand what a generator owns. `regen_docs.py --check`
+    # in the `docs` CI job covers both.
     run_subgate(res, "version_consistency (subprocess)",
                 [str(SCRIPTS / "check_version_consistency.py")])
     check_roster_matrix(res)
-    check_docs_nav_integrity(res)
     check_changelog_versions(res)
     check_install_claims(res)
     check_aggregate_badges(res)
