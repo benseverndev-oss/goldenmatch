@@ -117,6 +117,5 @@ def test_a_removed_mention_of_a_live_flag_is_not_a_removed_flag():
     of a module; the rule saw a "-" line with the flag and failed, though
     goldenmatch/_api.py still reads it. Only a flag nothing names is removed.
     """
-    from check_docs_staleness import _still_referenced
     alive = _still_referenced("HEAD", {"GOLDENMATCH_CONFIG_LINT", "GOLDENMATCH_NO_SUCH_FLAG_XYZ"})
     assert alive == {"GOLDENMATCH_CONFIG_LINT"}
