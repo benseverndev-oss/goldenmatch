@@ -221,6 +221,14 @@
       {
         "label": "GitHub",
         "href": "https://github.com/benseverndev-oss/goldenmatch"
+      },
+      {
+        "label": "npm",
+        "href": "https://www.npmjs.com/package/goldenmatch"
+      },
+      {
+        "label": "crates.io",
+        "href": "https://crates.io/users/benzsevern"
       }
     ],
     "primary": {
