@@ -26,14 +26,45 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { enableWasm, disableWasm } from "../../src/core/wasm/index.js";
+import { enableWasm, disableWasm, WASM_COVERED_SCORERS } from "../../src/core/wasm/index.js";
+import { getScorerBackend } from "../../src/core/wasm/backend.js";
+import { scoreWasmBackend } from "../../src/core/scoreWasm.js";
+import { enableScoreWasm, disableScoreWasm } from "../../src/core/scoreWasm.js";
 import { scoreMatrix, scoreField } from "../../src/core/scorer.js";
 
 const artifact = fileURLToPath(
   new URL("../../src/core/wasm/artifacts/score_wasm_bg.wasm", import.meta.url),
 );
 const hasArtifact = existsSync(artifact);
-const d = hasArtifact ? describe : describe.skip;
+// Every block runs against BOTH ways the score kernel loads:
+//  - "inlined": the committed base64 module the batteries `goldenmatch` entry
+//    registers by DEFAULT (src/core/scoreWasm.ts). Always available, so these
+//    goldens gate the shipped default on every typescript-lane run.
+//  - "artifact": the opt-in async `enableWasm()` over the CI-built artifact
+//    (skips without it; the wasm_score lane builds it).
+interface Backend {
+  readonly name: string;
+  readonly available: boolean;
+  enable(): Promise<boolean>;
+  disable(): void;
+}
+const BACKENDS: readonly Backend[] = [
+  {
+    name: "inlined",
+    available: true,
+    enable: async () => {
+      enableScoreWasm();
+      return true;
+    },
+    disable: disableScoreWasm,
+  },
+  { name: "artifact", available: hasArtifact, enable: () => enableWasm(), disable: disableWasm },
+];
+function d(title: string, body: (backend: Backend) => void): void {
+  for (const b of BACKENDS) {
+    (b.available ? describe : describe.skip)(`${title} [${b.name}]`, () => body(b));
+  }
+}
 
 type Golden = readonly [scorer: string, a: string, b: string, expected: number];
 
@@ -62,12 +93,12 @@ const GOLDENS: readonly Golden[] = [
   ["token_sort", "John, Smith!", "smith john.", 1.0],
 ];
 
-d("WASM scorer matches rapidfuzz/Python goldens", () => {
+d("WASM scorer matches rapidfuzz/Python goldens", (B) => {
   beforeAll(async () => {
-    const ok = await enableWasm();
-    if (!ok) throw new Error("artifact present but enableWasm() failed");
+    const ok = await B.enable();
+    if (!ok) throw new Error(`${B.name}: enable failed`);
   });
-  afterAll(() => disableWasm());
+  afterAll(() => B.disable());
 
   for (const [scorer, a, b, expected] of GOLDENS) {
     it(`${scorer}("${a}","${b}") ≈ ${expected}`, () => {
@@ -97,12 +128,12 @@ const NAME_CASES: readonly NameCase[] = [
   ["name_freq_weighted_jw", "Xzzyqwb", "Xzzyqwc", "OOV borderline -> plain JW"],
 ];
 
-d("WASM name scorers match the pure-TS scoreField reference (4dp)", () => {
+d("WASM name scorers match the pure-TS scoreField reference (4dp)", (B) => {
   beforeAll(async () => {
-    const ok = await enableWasm();
-    if (!ok) throw new Error("artifact present but enableWasm() failed");
+    const ok = await B.enable();
+    if (!ok) throw new Error(`${B.name}: enable failed`);
   });
-  afterAll(() => disableWasm());
+  afterAll(() => B.disable());
 
   for (const [scorer, a, b, note] of NAME_CASES) {
     it(`${scorer}("${a}","${b}") ${note}`, () => {
@@ -134,12 +165,12 @@ const QGRAM_CASES: readonly QgramCase[] = [
   ["", "", "both empty -> identical short-circuit"],
 ];
 
-d("WASM qgram matches the pure-TS scoreField reference (exact)", () => {
+d("WASM qgram matches the pure-TS scoreField reference (exact)", (B) => {
   beforeAll(async () => {
-    const ok = await enableWasm();
-    if (!ok) throw new Error("artifact present but enableWasm() failed");
+    const ok = await B.enable();
+    if (!ok) throw new Error(`${B.name}: enable failed`);
   });
-  afterAll(() => disableWasm());
+  afterAll(() => B.disable());
 
   for (const [a, b, note] of QGRAM_CASES) {
     it(`qgram("${a}","${b}") ${note}`, () => {
@@ -172,12 +203,12 @@ const DATE_CASES: readonly DateCase[] = [
   ["12 May 1990", "12 May 1991", "both non-ISO -> levenshtein fallback"],
 ];
 
-d("WASM date matches the pure-TS scoreField reference (exact)", () => {
+d("WASM date matches the pure-TS scoreField reference (exact)", (B) => {
   beforeAll(async () => {
-    const ok = await enableWasm();
-    if (!ok) throw new Error("artifact present but enableWasm() failed");
+    const ok = await B.enable();
+    if (!ok) throw new Error(`${B.name}: enable failed`);
   });
-  afterAll(() => disableWasm());
+  afterAll(() => B.disable());
 
   for (const [a, b, note] of DATE_CASES) {
     it(`date("${a}","${b}") ${note}`, () => {
@@ -207,12 +238,12 @@ const DICE_CASES: readonly DiceCase[] = [
   ["f0f0a5", "a5f0f0", "partial overlap"],
 ];
 
-d("WASM dice matches the pure-TS scoreField reference (exact)", () => {
+d("WASM dice matches the pure-TS scoreField reference (exact)", (B) => {
   beforeAll(async () => {
-    const ok = await enableWasm();
-    if (!ok) throw new Error("artifact present but enableWasm() failed");
+    const ok = await B.enable();
+    if (!ok) throw new Error(`${B.name}: enable failed`);
   });
-  afterAll(() => disableWasm());
+  afterAll(() => B.disable());
 
   for (const [a, b, note] of DICE_CASES) {
     it(`dice("${a}","${b}") ${note}`, () => {
@@ -243,12 +274,12 @@ const JACCARD_CASES: readonly JaccardCase[] = [
   ["f0f0a5", "a5f0f0", "partial overlap"],
 ];
 
-d("WASM jaccard matches the pure-TS scoreField reference (exact)", () => {
+d("WASM jaccard matches the pure-TS scoreField reference (exact)", (B) => {
   beforeAll(async () => {
-    const ok = await enableWasm();
-    if (!ok) throw new Error("artifact present but enableWasm() failed");
+    const ok = await B.enable();
+    if (!ok) throw new Error(`${B.name}: enable failed`);
   });
-  afterAll(() => disableWasm());
+  afterAll(() => B.disable());
 
   for (const [a, b, note] of JACCARD_CASES) {
     it(`jaccard("${a}","${b}") ${note}`, () => {
@@ -279,12 +310,12 @@ const SOUNDEX_CASES: readonly SoundexCase[] = [
   ["café", "cafe", "accented vowel folds -> collide"],
 ];
 
-d("WASM soundex_match matches the pure-TS scoreField reference (exact)", () => {
+d("WASM soundex_match matches the pure-TS scoreField reference (exact)", (B) => {
   beforeAll(async () => {
-    const ok = await enableWasm();
-    if (!ok) throw new Error("artifact present but enableWasm() failed");
+    const ok = await B.enable();
+    if (!ok) throw new Error(`${B.name}: enable failed`);
   });
-  afterAll(() => disableWasm());
+  afterAll(() => B.disable());
 
   for (const [a, b, note] of SOUNDEX_CASES) {
     it(`soundex_match("${a}","${b}") ${note}`, () => {
@@ -328,12 +359,12 @@ const PHASH_CASES: readonly PhashCase[] = [
   ["zzzz", "1234", "non-hex -> 0.0"],
 ];
 
-d("WASM phash matches the pure-TS scoreField reference (exact)", () => {
+d("WASM phash matches the pure-TS scoreField reference (exact)", (B) => {
   beforeAll(async () => {
-    const ok = await enableWasm();
-    if (!ok) throw new Error("artifact present but enableWasm() failed");
+    const ok = await B.enable();
+    if (!ok) throw new Error(`${B.name}: enable failed`);
   });
-  afterAll(() => disableWasm());
+  afterAll(() => B.disable());
 
   for (const [a, b, note] of PHASH_CASES) {
     it(`phash("${a}","${b}") ${note}`, () => {
@@ -364,12 +395,12 @@ const RADIAL_CASES: readonly RadialCase[] = [
   ["zz", "0102", "non-hex -> 0.0"],
 ];
 
-d("WASM radial matches the pure-TS scoreField reference (4dp)", () => {
+d("WASM radial matches the pure-TS scoreField reference (4dp)", (B) => {
   beforeAll(async () => {
-    const ok = await enableWasm();
-    if (!ok) throw new Error("artifact present but enableWasm() failed");
+    const ok = await B.enable();
+    if (!ok) throw new Error(`${B.name}: enable failed`);
   });
-  afterAll(() => disableWasm());
+  afterAll(() => B.disable());
 
   for (const [a, b, note] of RADIAL_CASES) {
     it(`radial("${a}","${b}") ${note}`, () => {
@@ -397,12 +428,12 @@ const AUDIO_FP_CASES: readonly AudioFpCase[] = [
   ["nothex00", "12345678", "non-hex -> 0.0"],
 ];
 
-d("WASM audio_fp matches the pure-TS scoreField reference (exact)", () => {
+d("WASM audio_fp matches the pure-TS scoreField reference (exact)", (B) => {
   beforeAll(async () => {
-    const ok = await enableWasm();
-    if (!ok) throw new Error("artifact present but enableWasm() failed");
+    const ok = await B.enable();
+    if (!ok) throw new Error(`${B.name}: enable failed`);
   });
-  afterAll(() => disableWasm());
+  afterAll(() => B.disable());
 
   for (const [a, b, note] of AUDIO_FP_CASES) {
     it(`audio_fp("${a}","${b}") ${note}`, () => {
@@ -433,12 +464,12 @@ const INITIALISM_CASES: readonly InitialismCase[] = [
   ["Acme", "Acme", "no derivable initialism -> 0.0"],
 ];
 
-d("WASM initialism_match matches the pure-TS scoreField reference (exact)", () => {
+d("WASM initialism_match matches the pure-TS scoreField reference (exact)", (B) => {
   beforeAll(async () => {
-    const ok = await enableWasm();
-    if (!ok) throw new Error("artifact present but enableWasm() failed");
+    const ok = await B.enable();
+    if (!ok) throw new Error(`${B.name}: enable failed`);
   });
-  afterAll(() => disableWasm());
+  afterAll(() => B.disable());
 
   for (const [a, b, note] of INITIALISM_CASES) {
     it(`initialism_match("${a}","${b}") ${note}`, () => {
@@ -474,12 +505,12 @@ const ALIAS_CASES: readonly AliasCase[] = [
   ["", "", "empty canonical never matches -> 0.0"],
 ];
 
-d("WASM alias_match matches the pure-TS scoreField reference (exact)", () => {
+d("WASM alias_match matches the pure-TS scoreField reference (exact)", (B) => {
   beforeAll(async () => {
-    const ok = await enableWasm();
-    if (!ok) throw new Error("artifact present but enableWasm() failed");
+    const ok = await B.enable();
+    if (!ok) throw new Error(`${B.name}: enable failed`);
   });
-  afterAll(() => disableWasm());
+  afterAll(() => B.disable());
 
   for (const [a, b, note] of ALIAS_CASES) {
     it(`alias_match("${a}","${b}") ${note}`, () => {
@@ -512,12 +543,12 @@ const DATE_DIFF_CASES: readonly DateDiffCase[] = [
   ["1990-05-12", "not-a-date", "one side unparseable -> fallback"],
 ];
 
-d("WASM date_diff matches the pure-TS scoreField reference (exact)", () => {
+d("WASM date_diff matches the pure-TS scoreField reference (exact)", (B) => {
   beforeAll(async () => {
-    const ok = await enableWasm();
-    if (!ok) throw new Error("artifact present but enableWasm() failed");
+    const ok = await B.enable();
+    if (!ok) throw new Error(`${B.name}: enable failed`);
   });
-  afterAll(() => disableWasm());
+  afterAll(() => B.disable());
 
   for (const [a, b, note] of DATE_DIFF_CASES) {
     it(`date_diff("${a}","${b}") ${note}`, () => {
@@ -549,12 +580,12 @@ const GEO_CASES: readonly GeoCase[] = [
   ["40.0,-73.0", "notcoords", "one side unparseable -> 0.0"],
 ];
 
-d("WASM geo_haversine matches the pure-TS scoreField reference (4dp)", () => {
+d("WASM geo_haversine matches the pure-TS scoreField reference (4dp)", (B) => {
   beforeAll(async () => {
-    const ok = await enableWasm();
-    if (!ok) throw new Error("artifact present but enableWasm() failed");
+    const ok = await B.enable();
+    if (!ok) throw new Error(`${B.name}: enable failed`);
   });
-  afterAll(() => disableWasm());
+  afterAll(() => B.disable());
 
   for (const [a, b, note] of GEO_CASES) {
     it(`geo_haversine("${a}","${b}") ${note}`, () => {
@@ -587,12 +618,12 @@ const ARRAY_INTERSECT_CASES: readonly ArrayIntersectCase[] = [
   ["a|b", "", "one empty -> exact fallback 0.0"],
 ];
 
-d("WASM array_intersect matches the pure-TS scoreField reference (exact)", () => {
+d("WASM array_intersect matches the pure-TS scoreField reference (exact)", (B) => {
   beforeAll(async () => {
-    const ok = await enableWasm();
-    if (!ok) throw new Error("artifact present but enableWasm() failed");
+    const ok = await B.enable();
+    if (!ok) throw new Error(`${B.name}: enable failed`);
   });
-  afterAll(() => disableWasm());
+  afterAll(() => B.disable());
 
   for (const [a, b, note] of ARRAY_INTERSECT_CASES) {
     it(`array_intersect("${a}","${b}") ${note}`, () => {
@@ -623,12 +654,12 @@ const NUMERIC_DIFF_CASES: readonly NumericDiffCase[] = [
   ["abc", "def", "unparseable unequal -> 0.0"],
 ];
 
-d("WASM numeric_diff matches the pure-TS scoreField reference (exact)", () => {
+d("WASM numeric_diff matches the pure-TS scoreField reference (exact)", (B) => {
   beforeAll(async () => {
-    const ok = await enableWasm();
-    if (!ok) throw new Error("artifact present but enableWasm() failed");
+    const ok = await B.enable();
+    if (!ok) throw new Error(`${B.name}: enable failed`);
   });
-  afterAll(() => disableWasm());
+  afterAll(() => B.disable());
 
   for (const [a, b, note] of NUMERIC_DIFF_CASES) {
     it(`numeric_diff("${a}","${b}") ${note}`, () => {
@@ -660,12 +691,12 @@ const COSINE_CASES: readonly CosineCase[] = [
   ["x,y", "a,b", "unparseable unequal -> 0.0"],
 ];
 
-d("WASM cosine matches the pure-TS scoreField reference (12dp)", () => {
+d("WASM cosine matches the pure-TS scoreField reference (12dp)", (B) => {
   beforeAll(async () => {
-    const ok = await enableWasm();
-    if (!ok) throw new Error("artifact present but enableWasm() failed");
+    const ok = await B.enable();
+    if (!ok) throw new Error(`${B.name}: enable failed`);
   });
-  afterAll(() => disableWasm());
+  afterAll(() => B.disable());
 
   for (const [a, b, note] of COSINE_CASES) {
     it(`cosine("${a}","${b}") ${note}`, () => {
@@ -678,12 +709,12 @@ d("WASM cosine matches the pure-TS scoreField reference (12dp)", () => {
   }
 });
 
-d("WASM ensemble matches the pure-TS scoreField reference (4dp)", () => {
+d("WASM ensemble matches the pure-TS scoreField reference (4dp)", (B) => {
   beforeAll(async () => {
-    const ok = await enableWasm();
-    if (!ok) throw new Error("artifact present but enableWasm() failed");
+    const ok = await B.enable();
+    if (!ok) throw new Error(`${B.name}: enable failed`);
   });
-  afterAll(() => disableWasm());
+  afterAll(() => B.disable());
 
   for (const [a, b, note] of ENSEMBLE_CASES) {
     it(`ensemble("${a}","${b}") ${note}`, () => {
@@ -691,6 +722,33 @@ d("WASM ensemble matches the pure-TS scoreField reference (4dp)", () => {
       expect(ref).not.toBeNull();
       const m = scoreMatrix([a, b], "ensemble");
       expect(m[0]![1]!).toBeCloseTo(ref!, 4);
+    });
+  }
+});
+
+// The batteries default runs committed inlined bytes; the artifact is built from
+// the CURRENT score-core by the wasm_score lane. Same source, no fast-math, so the
+// two must agree bit-for-bit on every covered scorer. A score-core change that
+// was not followed by `node scripts/build_score_wasm.mjs` fails here.
+const STALENESS_VALUES: readonly string[] = [
+  "Jonathan Smith", "Jonathon Smyth", "smith, john", "William", "Bill", "Robert", "Bob",
+  "Acme Corp Inc.", "ACME Corporation", "IBM", "International Business Machines",
+  "123 Main St", "123 Main Street Apt 4", "café", "cafe", "", "  ", "2024-01-15", "2024-15-01",
+  "40.7128,-74.0060", "40.7306,-73.9352", "a;b;c", "b;c;d", "10.5", "11", "1.0,0.0,2.0", "0.5,0.5,1.0",
+  "ffd8a0b1c2d3e4f5", "ffd8a0b1c2d3e4f4", "Müller", "Mueller", "李小龙", "Smith-Jones",
+];
+(hasArtifact ? describe : describe.skip)("committed inlined score kernel == freshly built artifact", () => {
+  beforeAll(async () => {
+    const ok = await enableWasm({ require: true });
+    if (!ok) throw new Error("artifact present but enableWasm() failed");
+  });
+  afterAll(() => disableWasm());
+
+  for (const scorer of [...WASM_COVERED_SCORERS].sort()) {
+    it(`${scorer}: bit-identical score matrix`, () => {
+      const fresh = getScorerBackend()!.scoreMatrix(STALENESS_VALUES, scorer);
+      const inlined = scoreWasmBackend.scoreMatrix(STALENESS_VALUES, scorer);
+      expect(Array.from(inlined)).toEqual(Array.from(fresh));
     });
   }
 });

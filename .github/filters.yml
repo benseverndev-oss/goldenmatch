@@ -216,6 +216,13 @@ typescript:
 wasm_score:
   - 'packages/rust/extensions/score-wasm/**'
   - 'packages/rust/extensions/score-core/**'
+  # score-wasm links fs-core too; and the batteries default runs the SAME kernel
+  # from committed inlined bytes, which wasm-scorer.test.ts checks against the
+  # fresh artifact this lane builds (catches stale committed bytes).
+  - 'packages/rust/extensions/fs-core/**'
+  - 'packages/typescript/goldenmatch/src/core/scoreWasm.ts'
+  - 'packages/typescript/goldenmatch/src/core/_wasm/scoreWasm*'
+  - 'packages/typescript/goldenmatch/scripts/build_score_wasm.mjs'
   - 'packages/typescript/goldenmatch/src/core/wasm/**'
   - 'packages/typescript/goldenmatch/src/core/scorer.ts'
   - 'packages/typescript/goldenmatch/tests/parity/wasm-scorer.test.ts'

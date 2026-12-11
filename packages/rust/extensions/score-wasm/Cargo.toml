@@ -32,3 +32,17 @@ goldenmatch-fs-core = { path = "../fs-core" }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"
+
+# Size profile shared with fs-wasm / cluster-wasm. The score kernel is inlined
+# into the TS batteries bundle as base64 (src/core/_wasm/scoreWasmBytes.ts), so
+# its bytes are a published-bundle cost: opt-level="s" + lto takes the wasm from
+# ~1.30 MB to ~1.09 MB (measured 2026-12-11), with identical score output.
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+
+# wasm-opt (binaryen) is downloaded on demand by wasm-pack, which fails in
+# offline CI sandboxes; opt-level="s" + lto already give the size win.
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = false

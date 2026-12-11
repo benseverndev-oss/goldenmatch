@@ -54,6 +54,11 @@
       "import": "./dist/core/clusterWasm.js",
       "require": "./dist/core/clusterWasm.cjs"
     },
+    "./core/score-wasm": {
+      "types": "./dist/core/scoreWasm.d.ts",
+      "import": "./dist/core/scoreWasm.js",
+      "require": "./dist/core/scoreWasm.cjs"
+    },
     "./core/fingerprint-wasm": {
       "types": "./dist/core/fingerprintWasm.d.ts",
       "import": "./dist/core/fingerprintWasm.js",

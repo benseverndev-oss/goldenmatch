@@ -285,7 +285,7 @@ npx vitest run tests/parity/        # parity-only suite
 `src/core/**` MUST NOT import `node:*`. Node-only code lives in `src/node/`. Memory backed by SQLite is `src/node/memory/`; the edge-safe interface is `src/core/memory/`. This is enforced by build separation, not by lint — verify when adding new imports.
 
 ## Batteries (`.`) vs lean core (`./core`) — the two runtime entries (v1.26.0)
-The bare `goldenmatch` root (`src/index.ts`) is **batteries-included**: it re-exports all of `./core` AND registers the kernels whose default was measured, at import: fs-core (`enableFsWasmScoring()`, gated on the F1 delta in `tests/unit/fs-default-f1-measure.test.ts`) and cluster-core (`enableClusterWasm()`, output-identical, `dedupe()` wall neutral at 2k/10k/50k). Both compile lazily on first use. `goldenmatch/core` stays **lean + opt-in** (pure-TS, no wasm bytes); Workers must use it (workerd bans runtime wasm compile). `src/index.ts` is the ONE place the no-wasm-in-core rule is (deliberately) not applied. Every `parity/thesis_conformance.yaml` `owner_default` symbol must be registered there.
+The bare `goldenmatch` root (`src/index.ts`) is **batteries-included**: it re-exports all of `./core` AND registers the kernels whose default was measured, at import: fs-core (`enableFsWasmScoring()`, gated on the F1 delta in `tests/unit/fs-default-f1-measure.test.ts`) cluster-core (`enableClusterWasm()`, output-identical, wall neutral) and score-core (`enableScoreWasm()`, `src/core/scoreWasm.ts`: identical output, 1.45x/1.73x faster at 10k/50k, ~12 ms one-time compile so small runs are slower; +2 MB raw / +0.7 MB gz to the batteries bundle). All compile lazily on first use. `goldenmatch/core` stays **lean + opt-in** (pure-TS, no wasm bytes); Workers must use it (workerd bans runtime wasm compile). `src/index.ts` is the ONE place the no-wasm-in-core rule is (deliberately) not applied. Every `parity/thesis_conformance.yaml` `owner_default` symbol must be registered there.
 
 **Kernel registries MUST use `kernelSlot()` (`src/core/kernelSlot.ts`), never a module `let _backend`.** tsup bundles each entry separately (`splitting: false`), so a module variable is copied per bundle: an `enable*()` from a subpath wrote a copy `goldenmatch/core` never read, and tsup tree-shook the write. Every opt-in kernel was a no-op from npm while all src tests passed. `pnpm --filter goldenmatch run test:dist` (CI, after build) checks the BUILT bundles; a new registry adds a row to its `KERNELS` table. Bump a slot's version when its backend interface changes.
 
@@ -308,7 +308,8 @@ The bare `goldenmatch` root (`src/index.ts`) is **batteries-included**: it re-ex
   load zero wasm bytes (the loader/glue/bytes are behind a lazy dynamic import).
 - Swap is at the NxN matrix boundary (one JS↔WASM crossing per block), never
   per-pair (boundary cost would dwarf a single scorer).
-- The `.wasm` is NOT committed. Build locally: `bash packages/rust/extensions/
+- (The batteries default loads the same kernel from committed inlined bytes: `node scripts/build_score_wasm.mjs`; `wasm-scorer.test.ts` runs every golden on both.)
+- The async artifact is NOT committed. Build locally: `bash packages/rust/extensions/
   score-wasm/build_wasm.sh` (needs the rustup `wasm32-unknown-unknown` target +
   `wasm-bindgen-cli`; the script installs the cli at the Cargo.lock-pinned
   wasm-bindgen version), then `npm run build`. CI's `wasm_score` lane builds it

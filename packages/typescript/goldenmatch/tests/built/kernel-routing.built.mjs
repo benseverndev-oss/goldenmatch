@@ -29,6 +29,7 @@ const KERNELS = [
   ["fsScore", "core/fsScore", "enableFsWasmScoring", "disableFsWasmScoring"],
   ["graph", "core/graphWasm", "enableGraphWasm", "disableGraphWasm"],
   ["keyIntegrity", "core/keyIntegrityWasm", "enableKeyIntegrityWasm", "disableKeyIntegrityWasm"],
+  ["scorer", "core/scoreWasm", "enableScoreWasm", "disableScoreWasm"],
   ["sketch", "core/sketchWasm", "enableSketchWasm", "disableSketchWasm"],
   ["suggest", "core/suggestWasm", "enableSuggestWasm", "disableSuggestWasm"],
 ];
@@ -64,7 +65,7 @@ test("batteries entry: importing `goldenmatch` registers exactly the default ker
   // A cache-busting query forces the batteries module body (the registration
   // side effect) to run again even if an earlier test imported it.
   await import(`${dist}/index.js?fresh=${Date.now()}`);
-  const DEFAULT_ON = new Set(["fsScore", "cluster"]);
+  const DEFAULT_ON = new Set(["fsScore", "cluster", "scorer"]);
   for (const [name] of KERNELS) {
     if (DEFAULT_ON.has(name)) assert.notEqual(slot(name), null, `${name} should be on by default`);
     else assert.equal(slot(name), null, `${name} should stay opt-in`);
@@ -128,4 +129,35 @@ test("behavioral: the batteries entry and goldenmatch/core share one scorer slot
     batteries.disableWasm();
   }
   assert.equal(slot("scorer"), null, "disableWasm() from one bundle did not clear the shared slot");
+});
+
+test("behavioral: the batteries default scores through the inlined kernel, same result as pure-TS", async () => {
+  const sub = await import(`${dist}/core/scoreWasm.js`);
+  const core = await import(`${dist}/core/index.js`);
+  const values = ["Jonathan Smith", "Jonathon Smyth", "Smith, John", "William Bill"];
+  globalThis[slotKey("scorer")] = null;
+  const pureTs = core.scoreMatrix(values, "jaro_winkler");
+  sub.enableScoreWasm();
+  const real = slot("scorer");
+  let calls = 0;
+  globalThis[slotKey("scorer")] = {
+    scoreMatrix: (...args) => {
+      calls += 1;
+      return real.scoreMatrix(...args);
+    },
+  };
+  try {
+    const viaKernel = core.scoreMatrix(values, "jaro_winkler");
+    assert.equal(calls, 1, "core did not route scoreMatrix to the inlined kernel");
+    for (let i = 0; i < values.length; i++) {
+      for (let j = 0; j < values.length; j++) {
+        assert.ok(
+          Math.abs(viaKernel[i][j] - pureTs[i][j]) < 1e-4,
+          `jaro_winkler(${values[i]}, ${values[j]}): kernel ${viaKernel[i][j]} vs pure-TS ${pureTs[i][j]}`,
+        );
+      }
+    }
+  } finally {
+    sub.disableScoreWasm();
+  }
 });

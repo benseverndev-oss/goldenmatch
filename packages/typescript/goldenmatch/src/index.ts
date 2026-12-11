@@ -14,18 +14,25 @@
  *   identical to the pure-TS port (tests/parity/cluster-wasm.parity.test.ts), and
  *   end-to-end `dedupe()` wall time was neutral at 2k / 10k / 50k rows, so the
  *   reason to default it is one semantic owner, not speed.
+ * - `score_core`, the string-similarity scorers behind `scoreMatrix` (jaro_winkler,
+ *   levenshtein, token_sort, the name scorers, ...). Zero-config `dedupe()`
+ *   produced identical clusters and pair scores to the pure-TS scorers at 2k /
+ *   10k / 50k rows over 5 seeds, and ran 1.4-1.9x faster at 10k-50k (2026-12-11).
+ *   The pure-TS scorers stay the fallback for scorers the kernel doesn't cover.
  *
  * Cost of this default: the bare `goldenmatch` bundle carries the inlined wasm
- * (fs ~490 KB + cluster ~65 KB of base64). Both are registered eagerly but
+ * (fs ~490 KB + cluster ~65 KB + score ~1.97 MB of base64, ~670 KB of it after
+ * gzip for score). All are registered eagerly but
  * COMPILED LAZILY -- no wasm is instantiated until a kernel is first called -- so
  * merely importing `goldenmatch` stays cheap.
  *
  * Want the LEAN, wasm-free bundle (bundle-size-sensitive edge)? Import from
  * `goldenmatch/core` instead: identical API, pure-TS throughout, and you opt IN
- * per kernel (`enableFsWasmScoring()`, `enableClusterWasm()`, ...). Cloudflare
+ * per kernel (`enableFsWasmScoring()`, `enableClusterWasm()`, `enableScoreWasm()`, ...). Cloudflare
  * Workers ban runtime wasm compilation, so Workers callers must use
  * `goldenmatch/core`. Already on `goldenmatch` and want the old pure-TS behavior?
- * Call `disableFsWasmScoring()` / `disableClusterWasm()` once at startup.
+ * Call `disableFsWasmScoring()` / `disableClusterWasm()` / `disableScoreWasm()`
+ * once at startup.
  *
  * Kernel registries live in process-wide slots (src/core/kernelSlot.ts), so a
  * kernel enabled here is also seen by code imported from `goldenmatch/core`.
@@ -39,11 +46,14 @@ export * from "./core/index.js";
 // without reaching into the subpaths.
 export { enableFsWasmScoring, disableFsWasmScoring } from "./core/fsScore.js";
 export { enableClusterWasm, disableClusterWasm } from "./core/clusterWasm.js";
+export { enableScoreWasm, disableScoreWasm } from "./core/scoreWasm.js";
 
 import { enableFsWasmScoring as registerFsKernel } from "./core/fsScore.js";
 import { enableClusterWasm as registerClusterKernel } from "./core/clusterWasm.js";
+import { enableScoreWasm as registerScoreKernel } from "./core/scoreWasm.js";
 
 // Batteries-included default: register the shared kernels. Idempotent; no wasm
 // is instantiated until a kernel is first called.
 registerFsKernel();
 registerClusterKernel();
+registerScoreKernel();
