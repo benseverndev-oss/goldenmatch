@@ -29,6 +29,30 @@ PKG = REPO / "packages" / "python" / "goldenmatch" / "goldenmatch"
 DEST = PKG / ("_native.pyd" if sys.platform == "win32" else "_native.abi3.so")
 
 
+# macOS needs two settings maturin applies for you and a bare `cargo build` does not:
+#  - `-undefined dynamic_lookup`: a Python extension must leave the interpreter's
+#    symbols (`_PyBaseObject_Type`, ...) unresolved for the host python to supply
+#    at load time. Without it the link fails (under thin LTO the error names
+#    Rust `try_fold` symbols instead, which misleadingly looks like a cache bug).
+#  - no strip: rustc's default release `strip` leaves a binary the Apple
+#    toolchain (Command Line Tools 27, 2026-12) refuses to dlopen with
+#    "mis-aligned LINKEDIT string pool".
+MACOS_LINK_ARGS = "-C link-arg=-undefined -C link-arg=dynamic_lookup"
+
+
+def build_env(environ, platform: str, executable: str) -> dict[str, str]:
+    """The cargo environment for building the extension on ``platform``."""
+    env = dict(environ)
+    # Build against THIS interpreter so the abi3 artifact is importable here.
+    env["PYO3_PYTHON"] = executable
+    if platform == "darwin":
+        flags = env.get("RUSTFLAGS", "").strip()
+        if "dynamic_lookup" not in flags:
+            env["RUSTFLAGS"] = f"{flags} {MACOS_LINK_ARGS}".strip()
+        env.setdefault("CARGO_PROFILE_RELEASE_STRIP", "false")
+    return env
+
+
 def main() -> int:
     if shutil.which("cargo") is None:
         print("ERROR: cargo not found on PATH; cannot build the native ext.", file=sys.stderr)
@@ -37,9 +61,7 @@ def main() -> int:
         print(f"ERROR: native crate not found at {CRATE}", file=sys.stderr)
         return 1
 
-    env = dict(os.environ)
-    # Build against THIS interpreter so the abi3 artifact is importable here.
-    env["PYO3_PYTHON"] = sys.executable
+    env = build_env(os.environ, sys.platform, sys.executable)
 
     cmd = ["cargo", "build", "--release"]
     # `--offline` only when explicitly requested (e.g. a sandbox with a warm

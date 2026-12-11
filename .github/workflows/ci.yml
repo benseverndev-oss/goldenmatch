@@ -2726,6 +2726,8 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y libpython3-dev
           cargo test --no-default-features
+      - name: build_native.py platform settings (CI builds only on Linux; this pins macOS)
+        run: uv run --with pytest python -m pytest scripts/test_build_native.py -q
       - name: Build native extension into the package
         # No --offline: CI has network + a cold cache on first run.
         run: uv run python scripts/build_native.py
