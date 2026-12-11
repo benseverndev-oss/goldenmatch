@@ -1850,6 +1850,9 @@ jobs:
               and commit the result." >&2
             exit 1
           fi
+          # The backend imports goldenmatch-wasm-runtime, which resolves to its dist/:
+          # build it before vitest (the wasm_score lane does the same).
+          pnpm --filter goldenmatch-wasm-runtime build
           npx vitest run tests/parity/goldencheck-wasm.parity.test.ts tests/unit/goldencheck-wasm-reroute.test.ts tests/unit/goldencheck-wasm-relations.test.ts
       # Perceptual image-pHash wasm. Rebuild the inlined wasm from the live kernel
       # (DCT table) and run the BYTE-EXACT parity test (committed wasm vs the
@@ -1885,6 +1888,9 @@ jobs:
               packages/typescript/goldenprofile and commit the result." >&2
             exit 1
           fi
+          # The backend imports goldenmatch-wasm-runtime, which resolves to its dist/:
+          # build it before vitest (the wasm_score lane does the same).
+          pnpm --filter goldenmatch-wasm-runtime build
           npx vitest run tests/parity/goldenprofile-wasm.parity.test.ts
       # Same drift-guard pattern for the goldengraph (KG engine) wasm core.
       - name: Rebuild + verify embedded goldengraph wasm
@@ -1900,6 +1906,9 @@ jobs:
               packages/typescript/goldengraph and commit the result." >&2
             exit 1
           fi
+          # The backend imports goldenmatch-wasm-runtime, which resolves to its dist/:
+          # build it before vitest (the wasm_score lane does the same).
+          pnpm --filter goldenmatch-wasm-runtime build
           npx vitest run tests/parity/goldengraph-wasm.parity.test.ts
       # Same drift guard for the goldenhnsw wasm surface: rebuild the inlined
       # wasm + bindings + copy the golden fixture from the live kernel, diff ONLY
