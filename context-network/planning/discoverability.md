@@ -38,9 +38,9 @@ never asserted from memory.
   goldencheck, goldenflow, goldenpipe + the newly-added **goldenanalysis** and
   **infermap**), plus `packages/rust/extensions/llms.txt` and a new **suite-level
   root `/llms.txt`** (the llmstxt.org standard location, parallel to the root README).
-- **The docs site is Mintlify** (`docs-site/docs.json`), which **auto-generates and
-  serves `/llms.txt` + `/llms-full.txt`** at `docs.bensevern.dev` from the docs
-  content. The repo-root `llms.txt` is the GitHub/raw supplement, not the canonical
+- **The docs site** (`docs-site/`, built by `scripts/build_docs_site.py`)
+  **generates `/docs/llms.txt` + `/docs/llms-full.txt`** at `docs.bensevern.dev`
+  from the docs content (Mintlify did this until 2026-12). The repo-root `llms.txt` is the GitHub/raw supplement, not the canonical
   web-root file.
 - **Audit corrections applied to goldenmatch's llms.txt (both the canonical and
   `docs/` copies):** tagline now leads with beats-Splink + 100M scale; new Accuracy

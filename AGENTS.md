@@ -25,7 +25,7 @@ packages/
   actions/       reusable GitHub Actions
   dbt/           dbt models
 docs/            design docs, ADRs, specs (docs/superpowers/{specs,plans})
-docs-site/       the published docs site (Mintlify)
+docs-site/       the published docs site (built by scripts/build_docs_site.py)
 context-network/ project foundation, decisions, discovery — read for "why"
 scripts/         benches, gates, release tooling
 ```

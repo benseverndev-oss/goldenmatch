@@ -178,7 +178,7 @@ def _iter_nav_pages(node: object, out: list[str]) -> None:
 def _collect_page_refs(node: object, out: list[str]) -> None:
     """Collect only strings that are PAGE references (inside a ``pages`` array).
 
-    Mintlify nav: a group/tab is a dict with a ``pages`` list whose entries are
+    docs.json nav: a group/tab is a dict with a ``pages`` list whose entries are
     either a page-slug string or a nested group dict. Labels live under ``tab`` /
     ``group`` keys and are deliberately NOT collected here.
     """

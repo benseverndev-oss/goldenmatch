@@ -1022,7 +1022,7 @@ readme_callouts:
   - 'packages/python/goldenmatch/CHANGELOG.md'
   - 'scripts/sync_readme_callouts.py'
 docs:
-  # Doc-lockstep gates (scripts/check_docs_*.py) + the Mintlify render gate.
+  # Doc-lockstep gates (scripts/check_docs_*.py) + the docs render gate.
   # Trigger whenever any tracked doc surface OR the gate scripts themselves
   # change. The required `docs_consistency` and `docs_render` jobs and the
   # advisory `docs_staleness` job all gate on this.
@@ -1035,10 +1035,14 @@ docs:
   - 'scripts/check_docs_consistency.py'
   - 'scripts/check_docs_links.py'
   - 'scripts/check_docs_sections.py'
+  # The site builder docs_render runs (and pages.yml publishes with).
+  - 'scripts/build_docs_site.py'
+  - 'scripts/docs_site/**'
+  - 'scripts/test_docs_site.py'
   # The canonical package roster both of those gates now derive from (it
   # replaced six hardcoded copies). Listed narrowly rather than as
   # scripts/config_matrix/** so a render.py edit does not drag in the
-  # 8-minute Mintlify render job.
+  # docs jobs.
   - 'scripts/config_matrix/roster.py'
   - 'scripts/config_matrix/registry.py'
   # native.mdx generation moved OUT of check_docs_consistency: regen_docs.py owns

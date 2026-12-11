@@ -1,6 +1,4 @@
 {
-  "$schema": "https://mintlify.com/docs.json",
-  "theme": "mint",
   "name": "Golden Suite",
   "description": "A polyglot data-quality and entity-resolution toolkit. Zero-config, AI-native, MIT-licensed.",
   "colors": {
@@ -9,12 +7,6 @@
     "dark": "#b8860b"
   },
   "favicon": "/favicon.svg",
-  "integrations": {
-    "posthog": {
-      "apiKey": "phc_REPLACE_WITH_POSTHOG_PROJECT_KEY",
-      "apiHost": "https://us.i.posthog.com"
-    }
-  },
   "navigation": {
     "tabs": [
       {
@@ -235,16 +227,6 @@
       "type": "button",
       "label": "PyPI",
       "href": "https://pypi.org/project/goldenmatch/"
-    }
-  },
-  "footer": {
-    "socials": {
-      "github": "https://github.com/benseverndev-oss/goldenmatch"
-    }
-  },
-  "seo": {
-    "metatags": {
-      "canonical": "https://docs.bensevern.dev"
     }
   }
 }

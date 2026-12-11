@@ -2,6 +2,13 @@
 
 Newest first. One entry per meaningful change to the network.
 
+## 2026-12-11 -- docs site leaves Mintlify: our builder, GitHub Pages, same URLs
+- `docs-site/` is now built by `scripts/build_docs_site.py` (package `scripts/docs_site/`)
+  and served from GitHub Pages at `docs.bensevern.dev/docs/` (`pages.yml`). `docs_render`
+  runs the builder's strict `--check` instead of `mint validate` / `mint broken-links`.
+  New ADR [0069](../decisions/0069-own-the-docs-site-builder.md). Every existing URL,
+  `llms.txt`, `.md` copy and heading anchor keeps resolving.
+
 ## 2026-11-20 -- goldenmatch 3.23.0: identity's pair-score view is Arrow-native
 - #3220: a 14M-record identity resolve OOMed a 32 GB box after scoring and clustering, in
   `_pair_score_view` -- every scored pair converted to Python. SP1's (#695) deferred identity

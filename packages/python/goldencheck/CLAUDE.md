@@ -336,7 +336,7 @@ Hosted on Railway, registered on Smithery:
 - Ruff line length: 100 chars
 - `__version__` is defined ONLY in `goldencheck/__init__.py` — `cli/main.py` imports it, don't add a second copy
 - Wiki repo: `git clone https://github.com/benseverndev-oss/goldencheck.wiki.git /tmp/goldencheck.wiki` — sync with `cp docs/wiki/*.md /tmp/goldencheck.wiki/ && cd /tmp/goldencheck.wiki && git add -A && git commit -m "docs: sync" && git push`
-- Docs: served from the shared Mintlify site (the pre-fold Jekyll/just-the-docs Pages workflow no longer exists)
+- Docs: served from the shared docs site, `docs-site/` (the pre-fold Jekyll/just-the-docs site no longer exists)
 - Jekyll link anchors: `{% link file.md %}#anchor` NOT `{% link file.md#anchor %}`
 - Classifier hint matching: hints ending with `_` are prefix-only (NOT substring) — `is_` matches `is_active` but NOT `diagnosis_desc`
 - `Finding.metadata` dict is used by pattern_consistency for structured pattern data — suppression reads it

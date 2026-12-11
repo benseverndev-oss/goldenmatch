@@ -226,7 +226,7 @@ This is the knob most people get wrong, so read the contract before you run a 10
   You bring the Ray cluster, GoldenMatch ships the pipeline, not the bootstrap. The GCP recipe is in [`docs/distributed-ray-cluster-setup.md`](https://github.com/benseverndev-oss/goldenmatch/blob/main/docs/distributed-ray-cluster-setup.md). At single-box scale the `bucket` backend is validated through 200M and is simpler, use it unless the data won't fit one box.
 </Note>
 
-### Fast path at scale (distribute only what doesn't fit)
+### Fast path at scale (distribute only what doesn't fit) {#fast-path-at-scale-distribute-only-what-doesnt-fit}
 
 The single most expensive distributed-tuning mistake is distributing a *stage* that fits in memory. **"The job is big" does not mean "every stage must be distributed."** Ask it per stage:
 
