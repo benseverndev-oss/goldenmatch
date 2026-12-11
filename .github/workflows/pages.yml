@@ -1,24 +1,30 @@
 name: pages
 
-# Publishes the Mintlify docs site (docs-site/) as static HTML to GitHub Pages:
-#   https://benseverndev-oss.github.io/goldenmatch/docs/
+# Builds the docs site (docs-site/, Mintlify MDX) as static HTML and serves it
+# from GitHub Pages at the custom domain:
+#   https://docs.bensevern.dev/docs/
 #
-# This mirrors docs.bensevern.dev. Mintlify stays the primary host, and its
-# render gate (`docs_render` in ci.yml) still validates every docs PR. This
+# GitHub Pages is the only host. Mintlify's hosted platform was retired
+# 2026-12; the domain moved to Pages so every existing URL (including the ones
+# baked into published PyPI / npm / crates.io releases and shipped llms.txt
+# files) keeps resolving. The source format and the CLI are still Mintlify:
+# `docs_render` in ci.yml validates every docs PR with `mint validate`, and this
 # workflow builds with `mint export`, which pre-renders every page in the
-# docs.json navigation into a zip of plain HTML, with a local search index.
+# docs.json navigation into plain HTML with a local search index.
 #
-# Why /goldenmatch/docs and not /goldenmatch: Pages serves this repo under
-# /goldenmatch/, and `mint export --base-path` refuses a base path that any page
-# path starts with. The GoldenMatch pages live at goldenmatch/*, so the site
-# goes one level down, and a redirect at /goldenmatch/ points into it.
+# The custom domain is a repo setting (Settings > Pages, or
+# `gh api -X PUT repos/benseverndev-oss/goldenmatch/pages -f cname=...`); a
+# CNAME file in the artifact is ignored for Actions deploys. DNS:
+# docs.bensevern.dev is a Cloudflare CNAME to benseverndev-oss.github.io
+# (DNS-only, so GitHub can issue the certificate). With the domain set,
+# benseverndev-oss.github.io/goldenmatch/* redirects here.
 #
-# What the export lacks next to the hosted site: Mintlify's AI assistant,
+# Pages live under /docs (not the root) because that is where Mintlify served
+# them: the root page redirects to /docs/, as it did before.
+#
+# What the export lacks next to the old hosted site: Mintlify's AI assistant,
 # analytics, the per-page `.md` alternates and sitemap.xml (their <link> tags
-# 404 here), and OpenAPI pages (skipped with --disable-openapi, as in CI).
-#
-# History: the Jekyll site this URL used to serve was retired in #749 when
-# Mintlify became canonical. This brings the URL back from the same source.
+# 404), and OpenAPI pages (skipped with --disable-openapi, as in CI).
 
 on:
   push:
@@ -39,7 +45,7 @@ concurrency:
 
 env:
   # Not the 4.2.930 that ci.yml's docs_render pins: that release has no
-  # `export --base-path`, which this site needs to live under a subpath.
+  # `export --base-path`, which this site needs to live under /docs.
   MINT_VERSION: 4.3.164
 
 jobs:
@@ -63,7 +69,7 @@ jobs:
         run: |
           pnpm dlx "mint@${MINT_VERSION}" export \
             --disable-openapi \
-            --base-path /goldenmatch/docs \
+            --base-path /docs \
             --output "$RUNNER_TEMP/docs-export.zip"
 
       - name: Stage the Pages tree
@@ -75,17 +81,17 @@ jobs:
           # Local-viewing helpers the export bundles; they don't belong online.
           rm -f "$site/docs/serve.js" "$site/docs/README.md" \
                 "$site/docs/Start Docs.bat" "$site/docs/Start Docs.command"
-          # /goldenmatch/ itself has no page: send it into the docs.
+          # The domain root has no page: send it into the docs, as Mintlify did.
           cat > "$site/index.html" <<'HTML'
           <!DOCTYPE html>
           <html lang="en">
           <head>
             <meta charset="utf-8">
             <title>Golden Suite docs</title>
-            <meta http-equiv="refresh" content="0; url=docs/">
-            <link rel="canonical" href="https://benseverndev-oss.github.io/goldenmatch/docs/">
+            <meta http-equiv="refresh" content="0; url=/docs/">
+            <link rel="canonical" href="https://docs.bensevern.dev/docs/">
           </head>
-          <body><a href="docs/">Golden Suite documentation</a></body>
+          <body><a href="/docs/">Golden Suite documentation</a></body>
           </html>
           HTML
           # Belt and braces: a deploy from an artifact doesn't run Jekyll, but
@@ -107,8 +113,8 @@ jobs:
             echo "::error::mint export produced only $pages pages"
             exit 1
           fi
-          grep -q '/goldenmatch/docs/_mintlify/' "$SITE/docs/index.html" \
-            || { echo "::error::asset URLs lack the /goldenmatch/docs base path"; exit 1; }
+          grep -q '"/docs/_mintlify/' "$SITE/docs/index.html" \
+            || { echo "::error::asset URLs lack the /docs base path"; exit 1; }
 
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9  # v5.0.0
         with:
