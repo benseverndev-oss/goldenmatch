@@ -161,14 +161,15 @@ export interface ScorerBackend {
   scoreMatrix(values: readonly string[], scorerName: string): Float64Array;
 }
 
-import { createBackendRegistry } from "goldenmatch-wasm-runtime";
+import { kernelSlot } from "../kernelSlot.js";
 
-const _registry = createBackendRegistry<ScorerBackend>();
+// Process-wide slot, not a per-bundle module variable: see kernelSlot.ts.
+const _slot = kernelSlot<ScorerBackend>("scorer");
 
 export function setScorerBackend(b: ScorerBackend | null): void {
-  _registry.set(b);
+  _slot.set(b);
 }
 
 export function getScorerBackend(): ScorerBackend | null {
-  return _registry.get();
+  return _slot.get();
 }

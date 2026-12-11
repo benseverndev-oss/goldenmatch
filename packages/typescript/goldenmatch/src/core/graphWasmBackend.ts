@@ -10,6 +10,7 @@
  * the `sketchWasmBackend` / `suggestWasmBackend` split and Python's default-OFF
  * native gate.
  */
+import { kernelSlot } from "./kernelSlot.js";
 
 /** The shared clustering primitive the wasm core implements. */
 export interface GraphWasmBackend {
@@ -25,24 +26,24 @@ export interface GraphWasmBackend {
   ): number[][];
 }
 
-let _backend: GraphWasmBackend | null = null;
+const _slot = kernelSlot<GraphWasmBackend>("graph");
 
 /** Register the wasm backend (called by the opt-in subpath's enable fn). */
 export function setGraphWasmBackend(backend: GraphWasmBackend): void {
-  _backend = backend;
+  _slot.set(backend);
 }
 
 /** The registered backend, or null when wasm is not enabled (the default). */
 export function getGraphWasmBackend(): GraphWasmBackend | null {
-  return _backend;
+  return _slot.get();
 }
 
 /** Clear the backend — restores the pure-TS path (test isolation / opt-out). */
 export function disableGraphWasm(): void {
-  _backend = null;
+  _slot.set(null);
 }
 
 /** True when the opt-in wasm backend is currently registered. */
 export function isGraphWasmEnabled(): boolean {
-  return _backend !== null;
+  return _slot.get() !== null;
 }

@@ -26,6 +26,7 @@
  * with the ~187 KB wasm — the documented "no wasm in the default core bundle"
  * discipline. `disableFsWasmScoring()` clears it (test isolation / opt-out).
  */
+import { kernelSlot } from "./kernelSlot.js";
 import type { Row, MatchkeyConfig, ScoredPair } from "./types.js";
 import type { EMResult } from "./probabilistic.js";
 
@@ -54,24 +55,24 @@ export interface FsScoreBackend {
   ): ScoredPair[];
 }
 
-let _backend: FsScoreBackend | null = null;
+const _slot = kernelSlot<FsScoreBackend>("fsScore");
 
 /** Register the wasm FS-scoring backend (called by the opt-in subpath's enable fn). */
 export function setFsScoreBackend(backend: FsScoreBackend): void {
-  _backend = backend;
+  _slot.set(backend);
 }
 
 /** The registered backend, or null when the reroute is not enabled (default). */
 export function getFsScoreBackend(): FsScoreBackend | null {
-  return _backend;
+  return _slot.get();
 }
 
 /** Clear the backend — restores the pure-TS path (test isolation / opt-out). */
 export function disableFsWasmScoring(): void {
-  _backend = null;
+  _slot.set(null);
 }
 
 /** True when the FS wasm reroute is currently registered. */
 export function isFsWasmScoringEnabled(): boolean {
-  return _backend !== null;
+  return _slot.get() !== null;
 }

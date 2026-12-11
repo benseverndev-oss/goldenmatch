@@ -2059,6 +2059,12 @@ jobs:
       # task per package on cold runs. Re-add `lint` here when ESLint lands and
       # the scripts diverge.
       - run: pnpm turbo run build test typecheck
+      # Runs against the BUILT goldenmatch bundles, which is the only place a
+      # cross-bundle kernel-registry split is visible (vitest runs src/ as one
+      # module graph). Separate step because turbo's `test` does not wait for the
+      # package's own `build`.
+      - name: goldenmatch dist kernel routing
+        run: pnpm --filter goldenmatch run test:dist
 
   wasm_score:
     needs: changes

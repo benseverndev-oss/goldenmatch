@@ -11,6 +11,7 @@
  * split (shared lean registry + consumer-owned heavy enable) and Python's
  * default-OFF native gate (`native_enabled("autoconfig")`).
  */
+import { kernelSlot } from "./kernelSlot.js";
 import type { ExecutionPlan } from "./executionPlan.js";
 import type {
   PlannerInput,
@@ -24,24 +25,24 @@ export interface AutoconfigWasmBackend {
   classifyColumns(cols: readonly CoreColumnStats[]): CoreColumnProfile[];
 }
 
-let _backend: AutoconfigWasmBackend | null = null;
+const _slot = kernelSlot<AutoconfigWasmBackend>("autoconfig");
 
 /** Register the wasm backend (called by the opt-in subpath's enable fn). */
 export function setAutoconfigWasmBackend(backend: AutoconfigWasmBackend): void {
-  _backend = backend;
+  _slot.set(backend);
 }
 
 /** The registered backend, or null when wasm is not enabled (the default). */
 export function getAutoconfigWasmBackend(): AutoconfigWasmBackend | null {
-  return _backend;
+  return _slot.get();
 }
 
 /** Clear the backend — restores the pure-TS path (test isolation / opt-out). */
 export function disableAutoconfigWasm(): void {
-  _backend = null;
+  _slot.set(null);
 }
 
 /** True when the opt-in wasm backend is currently registered. */
 export function isAutoconfigWasmEnabled(): boolean {
-  return _backend !== null;
+  return _slot.get() !== null;
 }

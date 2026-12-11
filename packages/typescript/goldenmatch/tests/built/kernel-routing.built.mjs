@@ -1,0 +1,131 @@
+// kernel-routing.built.mjs — does an opt-in kernel actually reach the code that
+// uses it, in the BUILT package?
+//
+// Run with `pnpm --filter goldenmatch run test:dist` AFTER `pnpm build`. It is
+// deliberately not a vitest `*.test.ts`: vitest runs against `src/` (one module
+// graph), where every registry is a single object and this bug cannot exist.
+//
+// The bug it guards (fixed via src/core/kernelSlot.ts): tsup builds each entry
+// as its own bundle (`splitting: false`), so a module-level registry was copied
+// into every bundle. `enableClusterWasm()` from `goldenmatch/core/cluster-wasm`
+// wrote its bundle's copy (and tsup tree-shook even that write away), while
+// `goldenmatch/core` read its own null copy. Every opt-in kernel was a silent
+// no-op for npm consumers while the src tests stayed green.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+import { dirname, resolve } from "node:path";
+
+const dist = resolve(dirname(fileURLToPath(import.meta.url)), "../../dist");
+const require = createRequire(import.meta.url);
+
+// [slot name, subpath bundle, enable export, disable export]
+const KERNELS = [
+  ["autoconfig", "core/autoconfigWasm", "enableAutoconfigWasm", "disableAutoconfigWasm"],
+  ["cluster", "core/clusterWasm", "enableClusterWasm", "disableClusterWasm"],
+  ["fingerprint", "core/fingerprintWasm", "enableFingerprintWasm", "disableFingerprintWasm"],
+  ["fsScore", "core/fsScore", "enableFsWasmScoring", "disableFsWasmScoring"],
+  ["graph", "core/graphWasm", "enableGraphWasm", "disableGraphWasm"],
+  ["keyIntegrity", "core/keyIntegrityWasm", "enableKeyIntegrityWasm", "disableKeyIntegrityWasm"],
+  ["sketch", "core/sketchWasm", "enableSketchWasm", "disableSketchWasm"],
+  ["suggest", "core/suggestWasm", "enableSuggestWasm", "disableSuggestWasm"],
+];
+
+// Must match KERNEL_SLOT_VERSIONS in src/core/kernelSlot.ts; the "readers" test
+// below fails if a version is bumped there but not here.
+const slotKey = (name) => Symbol.for(`goldenmatch.kernel.${name}.v1`);
+const slot = (name) => globalThis[slotKey(name)] ?? null;
+
+for (const [name, sub, enable, disable] of KERNELS) {
+  test(`${name}: enabling via the ${sub} subpath (ESM) fills the shared slot`, async () => {
+    const m = await import(`${dist}/${sub}.js`);
+    m[disable]();
+    assert.equal(slot(name), null);
+    m[enable]();
+    assert.notEqual(slot(name), null, `${enable}() registered nothing`);
+    m[disable]();
+    assert.equal(slot(name), null, `${disable}() left the backend registered`);
+  });
+
+  test(`${name}: enabling via the CJS subpath is visible to ESM code`, () => {
+    const m = require(`${dist}/${sub}.cjs`);
+    m[enable]();
+    assert.notEqual(slot(name), null);
+    m[disable]();
+  });
+}
+
+// Run before anything else touches the slots: node:test runs top-level tests in
+// file order, and the per-kernel tests above disable what they enable.
+test("batteries entry: importing `goldenmatch` registers exactly the default kernels", async () => {
+  for (const [name] of KERNELS) globalThis[slotKey(name)] = null;
+  // A cache-busting query forces the batteries module body (the registration
+  // side effect) to run again even if an earlier test imported it.
+  await import(`${dist}/index.js?fresh=${Date.now()}`);
+  const DEFAULT_ON = new Set(["fsScore", "cluster"]);
+  for (const [name] of KERNELS) {
+    if (DEFAULT_ON.has(name)) assert.notEqual(slot(name), null, `${name} should be on by default`);
+    else assert.equal(slot(name), null, `${name} should stay opt-in`);
+  }
+  for (const name of DEFAULT_ON) globalThis[slotKey(name)] = null;
+});
+
+test("every consumer bundle reads the shared slots, not a private copy", () => {
+  for (const bundle of ["core/index.js", "core/index.cjs", "index.js", "index.cjs"]) {
+    const src = readFileSync(`${dist}/${bundle}`, "utf8");
+    assert.match(src, /goldenmatch\.kernel\.\$\{name\}\.v\$\{/, `${bundle} lacks the slot helper`);
+    assert.doesNotMatch(src, /let _backend\d*\s*[;=]|var _backend\d*\s*[;=]/, `${bundle} still has a module-local backend`);
+  }
+  const versions = readFileSync(`${dist}/core/index.js`, "utf8").match(/KERNEL_SLOT_VERSIONS = \{([^}]*)\}/);
+  assert.ok(versions, "KERNEL_SLOT_VERSIONS not found in core bundle");
+  for (const v of versions[1].matchAll(/:\s*(\d+)/g)) {
+    assert.equal(v[1], "1", "a slot version was bumped: update slotKey() in this test");
+  }
+});
+
+test("behavioral: goldenmatch/core calls the cluster kernel the subpath registered", async () => {
+  const sub = await import(`${dist}/core/clusterWasm.js`);
+  const core = await import(`${dist}/core/index.js`);
+  sub.enableClusterWasm();
+  const real = slot("cluster");
+  let calls = 0;
+  globalThis[slotKey("cluster")] = {
+    ...real,
+    clusterConfidence: (...args) => {
+      calls += 1;
+      return real.clusterConfidence(...args);
+    },
+  };
+  const scores = new Map([
+    [core.pairKey(0, 1), 0.9],
+    [core.pairKey(1, 2), 0.8],
+  ]);
+  const viaKernel = core.computeClusterConfidence(scores, 3);
+  assert.equal(calls, 1, "core did not route computeClusterConfidence to the registered kernel");
+  sub.disableClusterWasm();
+  const viaPureTs = core.computeClusterConfidence(scores, 3);
+  assert.deepEqual(viaKernel, viaPureTs, "kernel and pure-TS disagree");
+});
+
+test("behavioral: the batteries entry and goldenmatch/core share one scorer slot", async () => {
+  const batteries = await import(`${dist}/index.js`);
+  const core = await import(`${dist}/core/index.js`);
+  let calls = 0;
+  const fake = {
+    scoreMatrix(values) {
+      calls += 1;
+      return new Float64Array(values.length * values.length).fill(0.5);
+    },
+  };
+  globalThis[slotKey("scorer")] = fake;
+  try {
+    core.scoreMatrix(["a", "b"], "jaro_winkler");
+    batteries.scoreMatrix(["a", "b"], "jaro_winkler");
+    assert.equal(calls, 2, "a bundle ignored the shared scorer slot");
+  } finally {
+    batteries.disableWasm();
+  }
+  assert.equal(slot("scorer"), null, "disableWasm() from one bundle did not clear the shared slot");
+});
