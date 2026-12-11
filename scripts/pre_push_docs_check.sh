@@ -4,7 +4,9 @@
 # Two CI gates fail for reasons a generator can fix locally in ~30s, but only
 # tell you about it after a push, a full CI cycle, and a blocked merge queue:
 #
-#   config_matrix / docs_regen  -- committed generated docs drifted from source
+#   docs (regen)                -- committed generated docs drifted from source
+#   docs (site build)           -- a page, or a table generated from code at
+#                                  build time, no longer renders or links cleanly
 #   docs_staleness (flag rule)  -- a GOLDENMATCH_* flag was added without a
 #                                  tuning.mdx entry (NOT auto-fixable: a human
 #                                  has to write the entry)
@@ -78,7 +80,7 @@ if [ "${GM_PREPUSH_PRINT_PLAN:-0}" = "1" ]; then
   exit 0
 fi
 
-echo "pre-push: checking derived docs (~30s; SKIP_DOCS_CHECK=1 to bypass)..." >&2
+echo "pre-push: checking derived docs and the site build (~40s; SKIP_DOCS_CHECK=1 to bypass)..." >&2
 
 # regen_docs.py regenerates into a scratch copy and diffs; it does not touch the
 # working tree. uv run is required rather than stylistic -- the generators import
@@ -100,6 +102,17 @@ if ! out=$(uv run python scripts/regen_docs.py --check 2>&1); then
   echo "" >&2
   echo "pre-push: committed generated docs are stale." >&2
   echo "          Run: just docs      (regenerates), then review the diff and commit." >&2
+  exit 1
+fi
+
+# The site build renders reference tables from the packages' code, so a code
+# change alone can break a page (a renamed knob, a dead link in a generated row).
+if ! out=$(uv run --with-requirements scripts/docs_site/requirements.txt \
+             python scripts/build_docs_site.py --check 2>&1); then
+  printf '%s\n' "$out" >&2
+  echo "" >&2
+  echo "pre-push: the docs site does not build cleanly (errors above)." >&2
+  echo "          Preview it with: just docs-site" >&2
   exit 1
 fi
 

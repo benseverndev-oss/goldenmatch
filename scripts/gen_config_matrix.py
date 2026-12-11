@@ -1,7 +1,6 @@
-"""Generate (or check) the per-package config-matrix docs from the live surface.
+"""Config-matrix tooling: print a package's generated matrix, gate the prose, build the manifest.
 
-  python scripts/gen_config_matrix.py --write [pkg|all]    # regenerate the block(s)
-  python scripts/gen_config_matrix.py --check [pkg|all]     # exit 1 if any is stale
+  python scripts/gen_config_matrix.py --print [pkg]         # print the generated matrix markdown
   python scripts/gen_config_matrix.py --refs  [pkg|all]     # exit 1 if a doc names a dead env knob OR omits a canonical scorer/strategy/...
   python scripts/gen_config_matrix.py --coverage [pkg|all]  # report NL-explanation coverage per package
   python scripts/gen_config_matrix.py --manifest            # regenerate the agent-navigation JSON (all packages)
@@ -14,9 +13,11 @@ packages importable, so it lives outside the per-package --check legs; its gate
 home is scripts/test_config_matrix.py (the full-workspace goldenmatch leg).
 
 Each suite package's config surface (pydantic tree / constructor kwargs / vocab
-constants / <PREFIX>_* env scan) is the source of truth; the committed page's
-generated block must match a fresh render. CI runs --check per package, so adding
-or removing a config knob without regenerating turns the merge queue red.
+constants / <PREFIX>_* env scan) is the source of truth. The matrix itself is not
+committed: docs-site/<pkg>/config-matrix.mdx holds the hand-written intro and a
+`{/* generated: config-matrix:<pkg> */}` placeholder, which the docs-site builder
+fills at build time. `--refs` still gates the hand-written prose pages, which can
+name a knob that no longer exists or miss one that does.
 """
 from __future__ import annotations
 
@@ -26,7 +27,7 @@ from config_matrix import REGISTRY
 from config_matrix.coverage import coverage, format_report
 from config_matrix.crossref import stale_env_refs, undocumented_vocab
 from config_matrix.manifest import MANIFEST_PATH, manifest_is_current, write_manifest
-from config_matrix.render import docs_are_current, write_docs
+from config_matrix.render import render_body
 
 
 def _targets(argv: list[str]) -> list[str]:
@@ -40,20 +41,9 @@ def _targets(argv: list[str]) -> list[str]:
 
 
 def main(argv: list[str]) -> int:
-    if "--check" in argv:
-        stale = []
+    if "--print" in argv:
         for name in _targets(argv):
-            spec = REGISTRY[name]
-            if docs_are_current(spec):
-                print(f"OK    {name}: {spec.doc_path}")
-            else:
-                stale.append(spec)
-                print(f"STALE {name}: {spec.doc_path}", file=sys.stderr)
-        if stale:
-            names = " ".join(s.name for s in stale)
-            print(f"::error::config matrix stale for: {names}. "
-                  f"Run: python scripts/gen_config_matrix.py --write {names}", file=sys.stderr)
-            return 1
+            print(render_body(REGISTRY[name]))
         return 0
     if "--refs" in argv:
         bad = []
@@ -76,10 +66,6 @@ def main(argv: list[str]) -> int:
     if "--coverage" in argv:
         for name in _targets(argv):
             print(format_report(name, coverage(REGISTRY[name])))
-        return 0
-    if "--write" in argv:
-        for name in _targets(argv):
-            print(f"wrote {write_docs(REGISTRY[name])}")
         return 0
     if "--manifest" in argv:
         for p in write_manifest():

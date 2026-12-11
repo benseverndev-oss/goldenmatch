@@ -9,10 +9,12 @@ import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .generated import GenerateError, fill
 from .layout import Site, load_site, page_url, redirect_html, render_layout
 from .markdown import llms_full_txt, llms_txt, page_markdown
 from .mdx import MdxError, Page, parse_page
 from .render import RenderEnv, pygments_css, render_page
+from .repo_urls import check_repo_urls
 
 THEME = Path(__file__).parent / "theme"
 # Files in docs-site/ that are source or tooling, not site assets.
@@ -81,8 +83,12 @@ def _section_redirects(order: list[str]) -> dict[str, str]:
 
 
 def build(src: Path, out: Path | None, *, base: str, site_url: str,
-          repo_root: Path) -> BuildResult:
-    """Build src (docs-site/) into out. With out=None, validate only."""
+          repo_root: Path, scan_repo: bool = False) -> BuildResult:
+    """Build src (docs-site/) into out. With out=None, validate only.
+
+    scan_repo also checks every docs URL written anywhere in the repo's tracked
+    files against the site just built (see repo_urls.py).
+    """
     res = BuildResult()
     try:
         dj = src / "docs.json"
@@ -100,9 +106,11 @@ def build(src: Path, out: Path | None, *, base: str, site_url: str,
                               f"{slug!r} but {rel} does not exist")
             continue
         try:
-            parsed[slug] = parse_page(f.read_text(encoding="utf-8"), slug, rel)
+            parsed[slug] = parse_page(fill(f.read_text(encoding="utf-8")), slug, rel)
         except MdxError as e:
             res.errors.append(str(e))
+        except GenerateError as e:
+            res.errors.append(f"{rel}: {e}")
     nav_set = set(site.order)
     for f in sorted(src.rglob("*.mdx")):
         slug = f.relative_to(src).with_suffix("").as_posix()
@@ -119,6 +127,10 @@ def build(src: Path, out: Path | None, *, base: str, site_url: str,
             continue
         built[slug] = Built(page, frag, env)
     res.errors.extend(_check_links(built, src))
+    if scan_repo and built:
+        res.errors.extend(check_repo_urls(
+            repo_root, site_url, base, set(built), set(_section_redirects(site.order)),
+            {slug: _all_ids(b.html) for slug, b in built.items()}))
     res.pages = len(built)
     if res.errors or out is None:
         return res

@@ -80,7 +80,7 @@ def _tree_is_clean() -> bool:
     reason="working tree already has uncommitted generated-doc changes",
 )
 def test_drift_probe_detects_a_modified_tracked_file():
-    page = ROOT / "docs-site" / "suite-matrix.mdx"
+    page = ROOT / "docs" / "agent-manifest.json"
     original = page.read_bytes()
     try:
         page.write_bytes(original + b"\ndrift\n")
@@ -97,18 +97,22 @@ def test_drift_probe_detects_a_modified_tracked_file():
 def test_drift_probe_detects_a_brand_new_untracked_file():
     """The Phase-1 regression: `git diff` sees only TRACKED changes.
 
-    A generator emitting a page that has never been committed -- the "onboard a
-    package" case -- left the gate green with the file sitting uncommitted. The
-    probe is `git status --porcelain` for exactly this.
+    A generator emitting a file that has never been committed -- the "onboard a
+    package" case, e.g. a new package's README with capability counts -- left the
+    gate green with the file sitting uncommitted. The probe is `git status
+    --porcelain` for exactly this.
     """
-    scratch = ROOT / "docs-site" / "reference" / "_drift_probe.mdx"
-    assert not scratch.exists()
+    probe_dir = ROOT / "packages" / "python" / "_drift_probe"
+    scratch = probe_dir / "README.md"
+    assert not probe_dir.exists()
     try:
+        probe_dir.mkdir()
         scratch.write_text("probe\n", encoding="utf-8")
         drifted = _drifted_paths()
         assert any("_drift_probe" in line for line in drifted), (
-            f"a brand-new generated page was not detected as drift: {drifted}"
+            f"a brand-new generated file was not detected as drift: {drifted}"
         )
     finally:
         scratch.unlink(missing_ok=True)
+        probe_dir.rmdir()
     assert not _drifted_paths(), "tree not restored after the untracked probe"

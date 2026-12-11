@@ -158,9 +158,9 @@ refusal-by-design exceptions name the docs in their message.
 `/docs`, and a path without it is a 404. Every one of the 135 `docs.bensevern.dev`
 URLs in the repo omitted it, so the entire pointer network was dead links — worse
 than no pointer, since a 404 sends the reader straight back to the source. Mintlify
-does generate the index we want, at `/docs/llms.txt`. Now gated: `check_docs_links.py`
-resolves every such URL in every tracked file against a real docs-site page
-(statically, so CI needs no network).
+does generate the index we want, at `/docs/llms.txt`. Now gated: the site builder's `--check`
+(`scripts/docs_site/repo_urls.py`) resolves every such URL in every tracked file against
+a real docs-site page and heading (statically, so CI needs no network).
 
 **2. `.gitattributes` marks `**/llms.txt` as `-diff`, so git treats them as binary
 and `git grep -I` SKIPS EVERY ONE.** This bit twice in one sitting: a repo-wide URL

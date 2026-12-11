@@ -19,7 +19,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from .render import MARKER_START, ROOT, _resolve_gloss, _resolve_vocab, scan_env_vars
+from .render import PLACEHOLDER_PREFIX, ROOT, _resolve_gloss, _resolve_vocab, scan_env_vars
 
 # Pages whose whole job is to describe old/removed knobs.
 _EXCLUDE_STEMS = re.compile(
@@ -57,12 +57,12 @@ def _prose_pages(spec) -> list[Path]:
 
 def _scannable_text(page: Path) -> str:
     """The prose region of a page to check for dead references. For the config
-    matrix, only the hand-authored region ABOVE the generated marker can rot --
-    the generated block is rendered from the source of truth, so scanning it would
-    be circular. Every other page is scanned whole."""
+    matrix, only the hand-authored region ABOVE the generated placeholder can rot --
+    the generated half is rendered from the source of truth at build time, so it is
+    not in the file. Every other page is scanned whole."""
     text = page.read_text(encoding="utf-8", errors="ignore")
     if page.name == "config-matrix.mdx":
-        cut = text.find(MARKER_START)
+        cut = text.find(PLACEHOLDER_PREFIX)
         if cut != -1:
             text = text[:cut]
     return text

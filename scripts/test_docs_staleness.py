@@ -15,7 +15,7 @@ the caller blows up on ``None``. These tests pin the encoding contract.
 
 from __future__ import annotations
 
-from check_docs_staleness import FLAG_SPECS, _documented_flags, _git
+from check_docs_staleness import FLAG_SPECS, _documented_flags, _git, _still_referenced
 
 # The flag rule is now registry-driven (one entry per package declaring a
 # `prose_flag_page`). goldenmatch is the only one today and is the package these
@@ -108,3 +108,14 @@ def test_flag_matcher_is_prefix_scoped():
     assert GM_FLAG_RE.findall("GOLDENMATCH_NATIVE and GOLDENCHECK_NATIVE") == [
         "GOLDENMATCH_NATIVE"
     ]
+
+
+def test_a_removed_mention_of_a_live_flag_is_not_a_removed_flag():
+    """Deleting a docstring that names a flag must not read as removing the flag.
+
+    #3352 moved the config-linter prose (which names GOLDENMATCH_CONFIG_LINT) out
+    of a module; the rule saw a "-" line with the flag and failed, though
+    goldenmatch/_api.py still reads it. Only a flag nothing names is removed.
+    """
+    alive = _still_referenced("HEAD", {"GOLDENMATCH_CONFIG_LINT", "GOLDENMATCH_NO_SUCH_FLAG_XYZ"})
+    assert alive == {"GOLDENMATCH_CONFIG_LINT"}

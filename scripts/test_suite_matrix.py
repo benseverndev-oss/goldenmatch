@@ -1,20 +1,19 @@
-"""Gate: the repo-level suite surface matrix must match the live cross-package
-surface (and render deterministically). Mirrors the `--check` CI run.
-Regenerate a stale page with: python scripts/gen_suite_matrix.py --write
+"""Gate: docs-site/suite-matrix.mdx is filled from gen_suite_matrix.render() at build time, so
+there is no committed copy to go stale. Pin the placeholder and determinism.
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 import gen_suite_matrix as g
 
+PAGE = Path(g.ROOT) / "docs-site" / "suite-matrix.mdx"
 
-def test_suite_matrix_current():
-    committed = g.PAGE.read_text(encoding="utf-8") if g.PAGE.exists() else ""
-    assert committed == g._compose(g.render_block()), (
-        "docs-site/suite-matrix.mdx is stale vs the live cross-package surface. "
-        "Run: python scripts/gen_suite_matrix.py --write"
-    )
+
+def test_suite_matrix_page_has_its_placeholder():
+    assert "{/* generated: suite-matrix */}" in PAGE.read_text(encoding="utf-8")
 
 
 def test_suite_matrix_deterministic():
-    # No memory addresses / set-ordering may leak into the generated block.
-    assert g.render_block() == g.render_block()
+    # No set-ordering / addresses may leak into the generated markdown.
+    assert g.render() == g.render()

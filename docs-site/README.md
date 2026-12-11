@@ -9,19 +9,19 @@ into static HTML. `.github/workflows/pages.yml` runs it on every change to
 `main` and deploys to GitHub Pages. There is no third-party docs platform or
 CLI involved.
 
-## Preview locally
+## Three commands
 
 ```bash
-just docs-site          # build into _site/ and serve http://localhost:8000/docs/
+just docs          # after any change: regenerate committed derived docs, check the site
+just docs-check    # exactly what CI's `docs` job gates on; changes nothing
+just docs-site     # build into _site/ and serve http://localhost:8000/docs/
 ```
 
-## Validate before pushing
+They run inside the workspace (`uv sync --all-packages` once in a fresh
+checkout), because some reference tables are rendered from the packages' code at
+build time (see below).
 
-```bash
-just docs-site-check    # what CI's docs_render runs
-```
-
-The check fails on anything that would render wrong or not at all:
+The site check fails on anything that would render wrong or not at all:
 
 - an unknown, unclosed or misplaced component, or an attribute it does not take
 - raw HTML other than `details`, `summary`, `br`, `sup`, `sub`, `kbd`, `abbr`
@@ -31,6 +31,8 @@ The check fails on anything that would render wrong or not at all:
   the builder does not read
 - an internal link to a page that does not exist, or to a `#anchor` no heading
   on that page carries
+- a `docs.bensevern.dev/docs/...` URL anywhere in the repo (package metadata,
+  shipped `llms.txt`, docstrings) that names a missing page or heading
 
 ## Writing pages
 
@@ -62,7 +64,31 @@ Other Markdown details:
   `## Heading text {#short-id}` when the text is awkward to link to.
 - A fence title shows above the code: ```` ```python example.py ````.
 - ```` ```mermaid ```` blocks render as diagrams.
-- `{/* ... */}` comments are stripped (the generated-block markers use them).
+- `{/* ... */}` comments are stripped.
+
+## Generated tables
+
+Reference tables that describe the code are rendered from it when the site is
+built, and never committed, so they cannot go stale. A page carries its
+hand-written prose plus one placeholder line where the table goes:
+
+```mdx
+{/* generated: config-matrix:goldenmatch */}
+```
+
+| Placeholder | Rendered by |
+|---|---|
+| `config-matrix:<pkg>` | `scripts/config_matrix/render.py` (pydantic config trees, CLI, MCP, env knobs) |
+| `api-surface` | `scripts/gen_api_surface.py` (versions and surface counts per package) |
+| `suite-matrix` | `scripts/gen_suite_matrix.py` (cross-package parity and gaps) |
+| `thesis-weaknesses` | `scripts/gen_thesis_weaknesses.py` (the thesis-conformance board) |
+| `native:<pkg>` | `scripts/gen_native_docs.py` (the native component table) |
+| `config-linter` | `goldenmatch.core.config_lint.docgen` (the linter's rules) |
+
+The builder checks the generated text like any other: a dead link in a
+generated row fails the build. To add a kind, register a renderer in
+`scripts/docs_site/generated.py`. Each `gen_*.py` prints its output when run on
+its own, for a quick look without a full build.
 
 ## What the build produces
 

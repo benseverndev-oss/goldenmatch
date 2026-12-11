@@ -6,9 +6,15 @@ name: pages
 # The site is ours end to end. scripts/build_docs_site.py (package
 # scripts/docs_site/) parses the pages, renders the HTML, and writes everything
 # the host serves: the pages, a search index, per-page `.md` copies, llms.txt,
-# llms-full.txt, sitemap.xml, section-root redirects and a 404 page. The
-# `docs_render` job in ci.yml runs the same builder with --check on every docs
-# PR, so a page that passes review renders the same here.
+# llms-full.txt, sitemap.xml, section-root redirects and a 404 page. The `docs`
+# job in ci.yml runs the same builder with --check on every PR it touches, so a
+# page that passes review renders the same here.
+#
+# Some reference tables (config matrices, api-surface, suite-matrix,
+# thesis-weaknesses, native, config-linter) are rendered from the packages' code
+# at build time (scripts/docs_site/generated.py) and never committed. So this
+# build installs the workspace, and it also redeploys when that code changes,
+# not only when a page does.
 #
 # History: Mintlify hosted these docs until 2026-12. The domain moved to Pages
 # so every existing URL keeps resolving, including the ones baked into published
@@ -28,6 +34,15 @@ on:
       - 'scripts/build_docs_site.py'
       - 'scripts/docs_site/**'
       - '.github/workflows/pages.yml'
+      # What the generated tables are rendered from (keep in step with the
+      # `docs` filter in .github/filters.yml).
+      - 'scripts/gen_*.py'
+      - 'scripts/config_matrix/**'
+      - 'scripts/check_thesis_conformance.py'
+      - 'packages/python/**'
+      - 'packages/rust/extensions/**/*.rs'
+      - 'packages/typescript/*/package.json'
+      - 'parity/**'
   workflow_dispatch:
 
 permissions:
@@ -42,23 +57,36 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
+    # Same as the ci.yml `docs` job: the generated tables describe pure-Python
+    # behaviour and must not depend on whether a native wheel loaded.
+    env:
+      POLARS_SKIP_CPU_CHECK: "1"
+      GOLDENMATCH_NATIVE: "0"
+      GOLDENCHECK_NATIVE: "0"
+      GOLDENFLOW_NATIVE: "0"
+      GOLDENPIPE_NATIVE: "0"
+      INFERMAP_NATIVE: "0"
+      GOLDENANALYSIS_NATIVE: "0"
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6
 
-      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405  # v6.2.0
+      - uses: astral-sh/setup-uv@caf0cab7a618c569241d31dcd442f54681755d39  # v3
         with:
-          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
 
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d  # v6.0.0
 
-      - name: Install the builder's pinned dependencies
-        run: python -m pip install -r scripts/docs_site/requirements.txt
+      - name: Install the workspace and the builder's pinned dependencies
+        run: |
+          uv sync --all-packages --no-install-package goldenmatch-native --no-install-package goldenflow-native
+          uv pip install -r scripts/docs_site/requirements.txt
 
       - name: Build the site
         # Strict: the build refuses to write anything if a page has a broken
         # component, link or anchor, so a half-built site cannot ship.
-        run: python scripts/build_docs_site.py --out "$RUNNER_TEMP/site"
+        run: uv run --no-sync python scripts/build_docs_site.py --out "$RUNNER_TEMP/site"
 
       - name: Refuse a hollow build
         # Belt and braces on top of the builder's own checks. The site has ~95

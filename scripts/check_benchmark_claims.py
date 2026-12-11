@@ -12,7 +12,7 @@ the metric's context token must also carry the declared value.
 LIMITATION: this enforces consistency with the declared value, not agreement with
 a fresh benchmark run. Changing a value is a deliberate edit that should follow a
 real run (authority: docs/benchmarks/). Stdlib-only, so it runs in the fast
-docs_consistency job with no package import.
+`docs` job with no package import.
 
 Run: python scripts/check_benchmark_claims.py
 """

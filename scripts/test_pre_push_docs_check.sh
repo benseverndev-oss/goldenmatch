@@ -3,9 +3,9 @@
 #
 # Exercises the decision the hook makes about WHICH refs to gate, via the
 # GM_PREPUSH_PRINT_PLAN seam, so it costs milliseconds instead of running the
-# doc generators. The generators are already covered by CI's config_matrix and
-# docs_regen jobs; what was never covered is this parsing, which is where the
-# tag bug lived.
+# doc generators. The generators and the site build are already covered by CI's
+# `docs` job; what was never covered is this parsing, which is where the tag bug
+# lived.
 set -eu
 
 ROOT=$(git rev-parse --show-toplevel)

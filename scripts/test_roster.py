@@ -80,7 +80,7 @@ def test_ci_package_matrices_are_declared_and_track_the_roster():
     """A hardcoded per-package job matrix is another copy of the roster.
 
     The `config_matrix` job's 6-leg matrix used to be one; that job was merged into
-    `docs_regen`, which covers every package in ONE process, so the list is gone.
+    `docs_regen` (now the `docs` job), which covers every package in ONE process.
     Two matrices remain and they are NOT the same kind of thing: `api_parity` gates
     every documented package (so it must equal the roster), while `native_symbols`
     is a deliberate subset (only packages shipping a native kernel). Anything new

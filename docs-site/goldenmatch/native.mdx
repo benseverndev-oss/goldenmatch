@@ -1,10 +1,8 @@
 ---
 title: "Native acceleration"
-description: "GoldenMatch's optional compiled Rust/Arrow runtime — which components run native, the `GOLDENMATCH_NATIVE` gate, and how parity is enforced. Generated from the native loader; do not edit by hand."
+description: "GoldenMatch's optional compiled Rust/Arrow runtime — which components run native, the `GOLDENMATCH_NATIVE` gate, and how parity is enforced. The component table is generated from the native loader."
 keywords: ["goldenmatch", "native", "rust", "arrow", "pyo3", "performance", "reference-mode"]
 ---
-
-{/* GENERATED FILE — do not edit. Source of truth: goldenmatch/goldenmatch/core/_native_loader.py. Regenerate: python scripts/gen_native_docs.py --write */}
 
 GoldenMatch is pure-Python by default. An optional compiled kernel (Rust + PyO3/Arrow, crate `packages/rust/extensions/native`) accelerates the CPU-heavy components below. Under reference-mode the compiled path is the reference implementation and pure-Python is the byte-identical fallback — output is the same either way; native only changes wall-clock.
 
@@ -26,24 +24,7 @@ The Fellegi-Sunter block-scoring path has its own gate, `GOLDENMATCH_FS_NATIVE` 
 
 ## Components
 
-Each component maps to the native kernel symbol(s) its `auto` call site invokes (the *floor* symbol first — a component is native-capable when **any** listed symbol is present, so an older wheel stays wheel-skew safe). A ✓ in **Parity-signed** marks a component that cleared the byte-exact sign-off recorded in `_GATED_ON`.
-
-| Component | Kernel symbol(s) | Parity-signed |
-|---|---|---|
-| `clustering` | `connected_components`, `mst_split_components` | ✓ |
-| `block_scoring` | `score_block_pairs_arrow` | ✓ |
-| `pairs` | `canonicalize_pairs`, `dedup_pairs_max_score` | ✓ |
-| `featurize` | `char_ngram_features` | ✓ |
-| `hashing` | `record_fingerprint`, `record_fingerprints_batch` | ✓ |
-| `field_scoring` | `score_field_matrix` | ✓ |
-| `autoconfig` | `autoconfig_decide_plan` | ✓ |
-| `sketch` | `sketch_simhash_band_hashes_batch` | ✓ |
-| `simhash` | `sketch_simhash_band_hashes_batch` |  |
-| `pprl_bloom` | `bloom_clk_batch` |  |
-| `perceptual` | `perceptual_phash_image` |  |
-| `documents` | `documents_parse_message_text`, `documents_schema_validate`, `documents_extract_instruction`, `documents_normalize_record`, `documents_template`, `documents_template_list`, `documents_classify_prompt`, `documents_parse_classify`, `documents_parse_structured` |  |
-| `sail_scoring` | `score_field_pairwise` |  |
-| `fs_em` | `train_em_from_counts_native`, `estimate_u_from_counts_native` |  |
+{/* generated: native:goldenmatch */}
 
 ## How parity stays honest
 

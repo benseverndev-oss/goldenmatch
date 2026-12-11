@@ -14,6 +14,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from docs_site import generated  # noqa: E402
 from docs_site.build import build  # noqa: E402
 from docs_site.markdown import flatten, md_url  # noqa: E402
 from docs_site.mdx import Chunk, Component, MdxError, parse_page  # noqa: E402
@@ -210,11 +211,105 @@ def test_full_output_layout(tmp_path):
 
 
 def test_real_site_checks_clean():
-    """The committed docs-site/ must pass the gate (what CI's docs_render runs)."""
+    """The committed docs-site/ must pass the gate (what CI's `docs` job runs).
+
+    Needs the workspace installed: the generated tables import the packages.
+    """
     res = build(ROOT / "docs-site", None, base="/docs", site_url="https://docs.bensevern.dev",
-                repo_root=ROOT)
+                repo_root=ROOT, scan_repo=True)
     assert not res.errors, "\n".join(res.errors)
     assert res.pages >= 90
+
+
+# ------------------------------------------------------------------ generated blocks
+
+def test_placeholder_is_filled_at_build_time(tmp_path, monkeypatch):
+    monkeypatch.setitem(generated.RENDERERS, "demo",
+                        lambda arg: f"## Rendered {arg}\n\n| a |\n|---|\n| 1 |\n")
+    res = _build(tmp_path, {"index": "Intro.\n\n{/* generated: demo:x */}\n\n## After\n"},
+                 [{"group": "G", "pages": ["index"]}])
+    assert not res.errors, res.errors
+    html = (tmp_path / "out" / "docs" / "index.html").read_text()
+    assert 'id="rendered-x"' in html and "<table>" in html and 'id="after"' in html
+    # the generated text reaches the agent surface too, not just the HTML
+    assert "## Rendered x" in (tmp_path / "out" / "docs" / "index.md").read_text()
+
+
+def test_generated_content_is_checked_like_authored_content(tmp_path, monkeypatch):
+    monkeypatch.setitem(generated.RENDERERS, "demo", lambda arg: "[dead](/nowhere)\n")
+    res = _build(tmp_path, {"index": "{/* generated: demo */}\n"},
+                 [{"group": "G", "pages": ["index"]}], out=False)
+    assert any("no page 'nowhere'" in e for e in res.errors), res.errors
+
+
+def test_unknown_or_failing_generated_block_is_an_error(tmp_path, monkeypatch):
+    def boom(arg):
+        raise ValueError("kaput")
+    monkeypatch.setitem(generated.RENDERERS, "boom", boom)
+    res = _build(tmp_path, {"index": "{/* generated: nope */}\n", "b": "{/* generated: boom */}\n"},
+                 [{"group": "G", "pages": ["index", "b"]}], out=False)
+    msgs = "\n".join(res.errors)
+    assert "unknown generated block 'nope'" in msgs
+    assert "generated block 'boom' failed: ValueError: kaput" in msgs
+
+
+def test_every_placeholder_in_the_real_site_names_a_known_renderer():
+    # Cheap, workspace-free: catches a typo'd placeholder before a full build.
+    kinds = {m.group(1).partition(":")[0]
+             for f in (ROOT / "docs-site").rglob("*.mdx")
+             for m in generated.PLACEHOLDER.finditer(f.read_text(encoding="utf-8"))}
+    assert kinds, "no generated placeholders found -- the scan is broken"
+    assert kinds <= set(generated.RENDERERS), kinds - set(generated.RENDERERS)
+
+
+def test_no_committed_generated_output():
+    # The old generators committed their output between `...:generated:start` and
+    # `...:generated:end` markers. Those blocks are what went stale; none may return.
+    stale = [f.relative_to(ROOT).as_posix() for f in (ROOT / "docs-site").rglob("*.mdx")
+             if ":generated:start" in f.read_text(encoding="utf-8")]
+    assert not stale, stale
+
+
+# ------------------------------------------------------------------ repo-wide docs URLs
+
+def _git_repo(tmp: Path, files: dict[str, str]) -> None:
+    import subprocess
+    for rel, text in files.items():
+        f = tmp / rel
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(text)
+    subprocess.run(["git", "init", "-q"], cwd=tmp, check=True)
+    subprocess.run(["git", "add", "-A"], cwd=tmp, check=True)
+
+
+def test_repo_urls_resolve_against_the_built_site(tmp_path):
+    from docs_site.repo_urls import check_repo_urls
+    site = "https://docs.example.dev"
+    good = f"{site}/docs/guide/a/ {site}/docs/guide/a#real {site}/docs/guide {site}/docs/llms.txt"
+    llms = {f"pkg{i}/llms.txt": f"see {site}/docs/guide/a.md\n" for i in range(10)}
+    _git_repo(tmp_path, {
+        "README.md": f"{good}\n{site} is the home.\n",
+        "pyproject.toml": f'Documentation = "{site}/guide/a"\n',        # missing /docs
+        "pkg/mod.py": f"# {site}/docs/guide/nope and {site}/docs/guide/a#gone\n",
+        **llms,
+    })
+    errs = check_repo_urls(tmp_path, site, "/docs", pages={"index", "guide/a"},
+                           section_roots={"guide"}, anchors={"guide/a": {"real"}})
+    msgs = "\n".join(errs)
+    assert "pyproject.toml" in msgs and "served under /docs" in msgs
+    assert "pkg/mod.py" in msgs and "no such docs page" in msgs
+    assert "has no heading with id 'gone'" in msgs
+    assert "README.md" not in msgs, msgs
+    assert len(errs) == 3, errs
+
+
+def test_repo_url_scan_refuses_to_pass_blind(tmp_path):
+    from docs_site.repo_urls import check_repo_urls
+    _git_repo(tmp_path, {"README.md": "no links here\n"})
+    errs = check_repo_urls(tmp_path, "https://docs.example.dev", "/docs", pages={"index"},
+                           section_roots=set(), anchors={})
+    assert any("found no docs.example.dev URLs" in e for e in errs)
+    assert any("llms.txt" in e for e in errs)
 
 
 def test_raw_html_allowlist(tmp_path):

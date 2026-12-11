@@ -1,22 +1,27 @@
-"""Gate: the api-surface capability matrix must match the live surface (versions +
-MCP counts from the manifests) and the inline figures that mirror it. Mirrors the
-`--check` CI run. Regenerate a stale table with:
-    python scripts/gen_api_surface.py --write
+"""Gate: the inline figures in api-surface.mdx's prose must match the live surface
+(MCP counts from the manifests), and the generated table must render
+deterministically. The table itself is filled in by the docs-site builder at build
+time, so it has no committed copy to go stale.
 """
 from __future__ import annotations
+
+from pathlib import Path
 
 import gen_api_surface as g
 
 
-def test_api_surface_current():
+def test_api_surface_inline_figures_current():
     problems = g.check()
     assert problems == [], (
-        "docs-site/reference/api-surface.mdx capability matrix is stale vs the live "
-        "surface. Run: python scripts/gen_api_surface.py --write\n  - "
-        + "\n  - ".join(problems)
+        "docs-site/reference/api-surface.mdx: an inline figure disagrees with the live "
+        "surface. Bump it by hand.\n  - " + "\n  - ".join(problems)
     )
 
 
+def test_api_surface_page_has_its_placeholder():
+    assert "{/* generated: api-surface */}" in Path(g.PAGE).read_text(encoding="utf-8")
+
+
 def test_api_surface_table_deterministic():
-    # No set-ordering / addresses may leak into the generated block.
-    assert g.render_block() == g.render_block()
+    # No set-ordering / addresses may leak into the generated table.
+    assert g.render_table() == g.render_table()
