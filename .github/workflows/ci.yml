@@ -4023,6 +4023,21 @@ jobs:
         with:
           workspaces: packages/rust/extensions
 
+      # The install below pulls ~120 MB of .debs, most of it the LLVM/clang
+      # toolchain libclang-dev drags in. On 2026-12-11 (#3349) the runner's Azure
+      # Ubuntu mirror crawled: PG 15 spent 37 min in this step (922 s on
+      # llvm-19-dev alone) while PG 16/17 took 3 min, and the job hit its 45-min
+      # timeout with a passing smoke test. Caching the archive takes the mirror
+      # out of the common path. The key rolls weekly so security updates still
+      # arrive; apt fetches anything newer than what the cache holds.
+      - name: Week stamp for the apt cache key
+        id: aptweek
+        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25  # v5.1.0
+        with:
+          path: ~/apt-archives
+          key: pgrx-apt-${{ runner.os }}-pg${{ matrix.pg }}-${{ steps.aptweek.outputs.week }}
+          restore-keys: pgrx-apt-${{ runner.os }}-pg${{ matrix.pg }}-
       - name: Install PG ${{ matrix.pg }} dev headers
         # The PostgreSQL apt repo carries every PG major in parallel. Required
         # because pgrx needs `pg_config` for the specific PG version it's
@@ -4036,7 +4051,12 @@ jobs:
           # needs pgdg + the Ubuntu base repos for the pgrx build.
           sudo rm -f /etc/apt/sources.list.d/*microsoft* /etc/apt/sources.list.d/*azure* || true
           sudo apt-get update
-          sudo apt-get install -y "postgresql-${PG_VERSION}" "postgresql-server-dev-${PG_VERSION}" libclang-dev
+          # .debs land in (and are reused from) the cached ~/apt-archives.
+          mkdir -p ~/apt-archives/partial
+          sudo apt-get install -y -o Dir::Cache::Archives="$HOME/apt-archives" \
+            "postgresql-${PG_VERSION}" "postgresql-server-dev-${PG_VERSION}" libclang-dev
+          sudo rm -rf ~/apt-archives/partial ~/apt-archives/lock
+          sudo chown -R "$(id -u):$(id -g)" ~/apt-archives
           sudo chmod a+rwx "/usr/share/postgresql/${PG_VERSION}/extension" "/usr/lib/postgresql/${PG_VERSION}/lib"
 
       - name: Install goldenmatch (Python bridge target)
