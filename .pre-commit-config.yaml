@@ -63,7 +63,7 @@ repos:
       # Regenerate the derived-docs battery (config-matrix, agent-manifest/codemap,
       # api-surface, suite-matrix, thesis-weaknesses, native docs) so a surface
       # change (new MCP tool / CLI command / scorer / config knob) can't land with
-      # a stale committed doc -- the `docs_regen` CI gate would otherwise redden.
+      # a stale committed doc -- the `docs` CI gate would otherwise redden.
       # Writes in place; if it changed files pre-commit fails, so `git add` +
       # recommit. SCOPED with `files:` so it only fires on doc-affecting source
       # (idempotent no-op otherwise) -- respecting the fast-commit principle above.
