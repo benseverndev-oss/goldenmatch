@@ -61,6 +61,7 @@ default_routing:
     owner_default:
       - enableFsWasmScoring   # fs_core default-on: registerFsKernel() at import (was the fs-default gap)
       - enableClusterWasm     # cluster_core default-on: output-identical to pure-TS, dedupe() wall neutral at 2k/10k/50k (2026-12-11)
+      - enableScoreWasm       # score_core default-on: identical clusters + pair scores, dedupe() 1.4-1.9x faster at 10k-50k (2026-12-11)
     opt_in:                   # edge-bundle discipline: reachable only via an explicit enable*() call
       - enableAutoconfigWasm
       - enableFingerprintWasm

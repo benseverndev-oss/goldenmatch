@@ -38,6 +38,11 @@ export default defineConfig({
     // shared core. ~40 KB inlined base64 as a separate subpath
     // (`goldenmatch/core/cluster-wasm`), out of the default core bundle.
     "core/clusterWasm": "src/core/clusterWasm.ts",
+    // The score-core string-similarity kernel compiled to wasm (the `scoreMatrix`
+    // backend). The batteries entry registers it by default; this subpath
+    // (`goldenmatch/core/score-wasm`) is the lean-core opt-in. ~1.97 MB inlined
+    // base64, out of the default core bundle.
+    "core/scoreWasm": "src/core/scoreWasm.ts",
     // Opt-in entry: the fingerprint-core canonical record-hash kernel compiled
     // to wasm, so `recordFingerprint` runs the shared core. ~155 KB inlined
     // base64 as a separate subpath (`goldenmatch/core/fingerprint-wasm`), out of
