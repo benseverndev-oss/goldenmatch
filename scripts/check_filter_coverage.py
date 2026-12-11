@@ -39,7 +39,9 @@ Run: python scripts/check_filter_coverage.py
 from __future__ import annotations
 
 import fnmatch
+import functools
 import re
+import subprocess
 from pathlib import Path
 
 import yaml
@@ -197,8 +199,8 @@ def _strip_shell_comment(line: str) -> str:
 def _extract_run_paths(run_text: str) -> set[str]:
     """Conservative repo-relative path extraction from a `run:` shell script:
     tokenize on whitespace/quotes/`=`/punctuation, keep tokens shaped like a
-    path (>=1 `/`, no shell metacharacters), keep only ones that exist on disk
-    relative to the repo root."""
+    path (>=1 `/`, no shell metacharacters), keep only ones git tracks (a file or
+    a directory holding one) relative to the repo root."""
     found: set[str] = set()
     for raw_line in run_text.splitlines():
         line = _strip_shell_comment(raw_line)
@@ -206,9 +208,39 @@ def _extract_run_paths(run_text: str) -> set[str]:
             tok = tok.strip("'\"`,;()")
             if not _PATH_SHAPE_RE.match(tok):
                 continue
-            if (REPO_ROOT / tok).exists():
+            if _is_repo_path(tok):
                 found.add(tok)
     return found
+
+
+@functools.lru_cache(maxsize=1)
+def _tracked_paths() -> frozenset[str] | None:
+    """Every git-tracked file plus each of its parent directories, or None
+    outside a git checkout. Resolving against the INDEX rather than the disk
+    keeps the result identical locally and in CI: a dev box has untracked
+    `.venv/bin/python`, build output, etc. that a fresh CI checkout does not,
+    and `exists()` turned those into phantom "uncovered source path" failures."""
+    try:
+        out = subprocess.run(
+            ["git", "ls-files", "-z"], cwd=REPO_ROOT, capture_output=True, check=True
+        ).stdout.decode("utf-8", "replace")
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    paths: set[str] = set()
+    for f in filter(None, out.split("\0")):
+        paths.add(f)
+        parts = f.split("/")
+        for i in range(1, len(parts)):
+            paths.add("/".join(parts[:i]))
+    return frozenset(paths)
+
+
+def _is_repo_path(tok: str) -> bool:
+    tracked = _tracked_paths()
+    if tracked is None:
+        return (REPO_ROOT / tok).exists()
+    norm = tok[2:] if tok.startswith("./") else tok
+    return norm.rstrip("/") in tracked
 
 
 def _output_to_filter_map(ci_spec: dict) -> dict[str, str]:

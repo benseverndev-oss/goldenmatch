@@ -69,3 +69,27 @@ def test_declared_runtime_reached_tests_exist_on_disk():
     # The ts_batteries fs-default class is the one that shipped opt-in-while-default;
     # it MUST carry the runtime gate (regression guard on the annotation itself).
     assert named >= 1, "expected at least one default_routing runtime_reached_test to be declared"
+
+
+def test_docs_filter_covers_every_default_routing_entry():
+    """The gate runs in the `docs` job; a default_routing entry file outside the
+    `docs` path filter means an edit to that file never runs the gate."""
+    import fnmatch
+    from pathlib import Path
+
+    import yaml
+
+    root = Path(__file__).resolve().parent.parent
+    filters = yaml.safe_load((root / ".github" / "filters.yml").read_text(encoding="utf-8"))
+    docs_globs = filters["docs"]
+    inv = yaml.safe_load((root / "parity" / "thesis_conformance.yaml").read_text(encoding="utf-8"))
+    entries = [b["entry"] for b in (inv.get("default_routing") or {}).values() if b.get("entry")]
+    assert entries, "no default_routing entries found"
+
+    def covered(path: str) -> bool:
+        # dorny/paths-filter uses picomatch; fnmatch's `*` also crosses `/`, which
+        # only over-approximates `**`, so an exact path or a matching glob passes.
+        return any(fnmatch.fnmatch(path, g) for g in docs_globs)
+
+    missing = [e for e in entries if not covered(e)]
+    assert not missing, f"add to the `docs` filter in .github/filters.yml: {missing}"
