@@ -250,6 +250,13 @@ jobs:
       - name: Validate CI path-filter coverage
         shell: bash
         run: python3 scripts/check_filter_coverage.py
+      # A job outside ci-required.needs can fail without blocking anything; every
+      # job must be required or declared advisory with a reason.
+      - name: Every job is required or declared advisory
+        shell: bash
+        run: |
+          python3 scripts/check_required_jobs.py
+          python3 -m pytest scripts/test_required_jobs.py -q
 
   python:
     needs: changes
@@ -2989,7 +2996,19 @@ jobs:
           fp = mod.record_fingerprint({"a": "x"})
           assert fp == "7381d5ba2dac5be0af49232a3209ab8d0dc2e4ed804a60ce533fdfe5254307e3", fp
           assert _native_loader.native_enabled("hashing") is True
-          print("OK: goldenmatch-native wheel loads via the split path; fingerprint vector matches")
+          # Every component the loader routes must be native on the BUILT wheel,
+          # with every symbol its call sites use. native_symbols reconciles source
+          # text only; this is the check that the shipped artifact exports them
+          # (a missing #[pyfunction] registration otherwise just falls back to
+          # pure Python under `auto`, silently, in every pip install).
+          bad = {}
+          for comp, syms in _native_loader._COMPONENT_SYMBOLS.items():
+              missing = [s for s in syms if not hasattr(mod, s)]
+              if missing or not _native_loader.native_enabled(comp):
+                  bad[comp] = missing or "native_enabled() is False"
+          assert not bad, f"built wheel does not serve these components natively: {bad}"
+          print(f"OK: goldenmatch-native wheel loads via the split path; fingerprint vector matches; "
+                f"all {len(_native_loader._COMPONENT_SYMBOLS)} routed components native")
           PY
 
   # GoldenFlow's optional native phone kernel is a standalone maturin workspace,
@@ -5199,6 +5218,26 @@ jobs:
     needs:
       - changes
       - workflow_lint
+      # 2026-12-11 CI audit: these deterministic conformance / gate lanes sat
+      # outside ci-required with no stated reason and a clean record on main (every
+      # run of the last 40 main + merge-queue runs that executed them passed), so a
+      # red one could not block anything. All are path-filtered (skipped == pass).
+      # scripts/check_required_jobs.py now fails on any job that is neither here
+      # nor in its ADVISORY map.
+      - dead_code
+      - goldenmatch_sweep_coverage
+      - shared_decisions
+      - unlocked_resolution
+      - wasm_score
+      - analysis_wasm
+      - infermap_wasm
+      - goldenpipe_wasm
+      - goldenanalysis_native
+      - infermap_native
+      - goldenflow_nopolars
+      - goldenmatch_frame_diff
+      - goldenpipe_native
+      - native_flow_wheel
       - goldenflow_duckdb
       - native_flow
       - throughput-gate

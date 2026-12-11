@@ -39,9 +39,10 @@ Modes:
   --strict    Make the ADVISORY invariants gating too (exit 1 on any drift).
   --json      Emit the scorecard as JSON instead of text.
 
-Deliberately NOT wired into ci-required: this is a visibility/roadmap instrument,
-like the advisory SQL surface. Wire it (add --strict to a lane) only when the team
-decides thesis-drift should block a PR.
+`--check` runs in the `docs` job, which IS in ci-required, so its GATING check (T1
+default-routing) blocks a PR; the ADVISORY invariants only block under --strict. The
+`docs` path filter lists every `default_routing` entry file this check parses
+(enforced by scripts/test_thesis_conformance.py), so an edit to one cannot skip it.
 """
 from __future__ import annotations
 

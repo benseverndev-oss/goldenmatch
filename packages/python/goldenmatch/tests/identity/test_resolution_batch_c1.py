@@ -28,6 +28,59 @@ def test_batch_is_versioned():
     assert b.contract_version == 3
 
 
+# The fields of each contract version: (name, annotation, default). The module
+# docstring makes a CONTRACT_VERSION bump mandatory for any field change, and the
+# test above only pinned the number, so a field could change under v3 and pass.
+# Changing a field now fails here until CONTRACT_VERSION is bumped AND the new
+# version's snapshot is added.
+_CONTRACT_FIELDS = {
+    3: [
+        ("run_id", "str", "''"),
+        ("dataset", "str | None", "None"),
+        ("matchkey_name", "str | None", "None"),
+        ("source_pk_col", "str | None", "None"),
+        ("controller_snapshot", "dict[str, Any] | None", "None"),
+        ("actor", "str", "'pipeline'"),
+        ("emit_singletons", "bool", "True"),
+        ("weak_confidence_threshold", "float", "0.6"),
+        ("field_strategies", "dict[str, Any] | None", "None"),
+        ("relationships", "list | None", "None"),
+        ("deterministic_merge_keys", "list | None", "None"),
+        ("config_id", "str | None", "None"),
+        ("config_schema_version", "int | None", "None"),
+        ("config_json", "str | None", "None"),
+        ("flush_rows", "int", "250000"),
+        ("contract_version", "int", "3"),
+        ("clusters", "Any", "None"),
+        ("cluster_frames", "Any", "None"),
+        ("df", "Any", "None"),
+        ("scored_pairs", "Any", "None"),
+        ("pair_score_view", "Any", "None"),
+    ],
+}
+
+
+def test_field_change_requires_contract_version_bump():
+    version = ResolutionBatch.CONTRACT_VERSION
+    assert version in _CONTRACT_FIELDS, (
+        f"CONTRACT_VERSION is {version} but this test has no field snapshot for it: "
+        f"add _CONTRACT_FIELDS[{version}] describing the new contract"
+    )
+    actual = [
+        (
+            f.name,
+            str(f.type),
+            "<factory>" if f.default_factory is not dataclasses.MISSING else repr(f.default),
+        )
+        for f in dataclasses.fields(ResolutionBatch)
+    ]
+    assert actual == _CONTRACT_FIELDS[version], (
+        f"ResolutionBatch fields changed under CONTRACT_VERSION {version}. The seam "
+        f"contract requires a version bump for any field change: bump CONTRACT_VERSION "
+        f"and add the new snapshot to _CONTRACT_FIELDS (keep the old one)."
+    )
+
+
 def test_batch_is_immutable():
     b = ResolutionBatch.from_args(run_id="r1")
     with pytest.raises(dataclasses.FrozenInstanceError):

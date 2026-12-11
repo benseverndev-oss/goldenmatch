@@ -26,6 +26,8 @@ any_workflow:
   - '.github/filters.yml'
   - 'scripts/check_workflow_yaml.py'
   - 'scripts/check_filter_coverage.py'
+  - 'scripts/check_required_jobs.py'
+  - 'scripts/test_required_jobs.py'
 # Agent-context docs: the CLAUDE.md files plus the operations notes the root file
 # links to. Its own filter rather than folding into `docs` so a CLAUDE.md edit runs
 # the cheap ref check without also triggering the 8-minute Mintlify render.
@@ -1056,6 +1058,12 @@ docs:
   - 'packages/rust/extensions/**/*.rs'
   - 'packages/typescript/*/package.json'
   - 'parity/**'
+  # check_thesis_conformance.py --check (this job) PARSES each default_routing
+  # entry file to verify the owner-default kernels are auto-registered; without
+  # these paths a TS-only edit that drops a registration skipped the gate.
+  # scripts/test_thesis_conformance.py fails if an entry is not listed here.
+  - 'packages/typescript/goldenmatch/src/index.ts'
+  - 'scripts/check_thesis_conformance.py'
   # Gate unit tests the job runs.
   - 'scripts/test_docs_site.py'
   - 'scripts/test_docs_sections.py'
