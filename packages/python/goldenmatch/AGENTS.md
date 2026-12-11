@@ -223,13 +223,12 @@ Hosted on Railway, registered on Smithery:
 - SQL-extension CI is IN this monorepo: `ci.yml`'s `rust_pgrx` lane (ci-required, PG 15/16/17, `cargo pgrx install` + psql smoke) builds/tests the Postgres extension; `release.yml` cuts the releases (goldenmatch-duckdb on its release-please PR; goldenmatch-pg by `mode=cut component=goldenmatch-pg` dispatch). No separate extensions-repo CI.
 - Trunk (pgt.dev) shut down July 2025 -- do not reference it for Postgres extension distribution
 - dbdev (database.dev) only supports SQL/PL/pgSQL extensions (TLE) -- compiled C extensions not eligible
-- Jekyll docs: `{{` in code blocks triggers Liquid template errors -- wrap with `{% raw %}` / `{% endraw %}`
 - `typing_extensions` on Ubuntu CI: system package at `/usr/lib/python3/dist-packages/` overrides pip install -- must `sudo rm -f` the system file first
 - pyo3 embeds Python linked at compile time -- CI must install goldenmatch into the same Python that Postgres uses
 - DuckDB UDF `con.sql()` without `.fetchone()` may not execute the UDF -- always fetch results
 - `json.dumps(clusters)` fails when cluster dict has tuple keys (pair_scores) -- use str() fallback
 - Coverage config in pyproject.toml: omit db/*, mcp/*, vertex_embedder, connectors/* (require external services)
-- GitHub Pages: docs workflow uses `actions/jekyll-build-pages` with source `./docs`, Just the Docs theme
+- GitHub Pages: `.github/workflows/pages.yml` publishes a static `mint export` of `docs-site/` to `benseverndev-oss.github.io/goldenmatch/docs/` (a mirror; Mintlify at docs.bensevern.dev is primary). There is no Jekyll site any more.
 - GitHub Release triggers publish.yml workflow which auto-publishes to PyPI via trusted publishing
 - Scored pairs are canonicalized as `(min(id_a, id_b), max(id_a, id_b))` throughout cluster.py, graph.py, chunked.py, ann_blocker.py -- any new code storing/looking up pairs must canonicalize too
 - v2.0 Learning Memory: PR #9 merged. Core modules shipped (store, corrections, learner). Remaining: pipeline integration (hook after scoring), collection point wiring (review_queue, boost_tab, unmerge, llm_scorer, agent_tools, REST), CLI subcommands (memory stats/learn/export/import), MCP tools. Spec: `docs/superpowers/specs/2026-03-26-learning-memory-design.md`. Plan: `docs/superpowers/plans/2026-03-26-learning-memory-implementation.md`
