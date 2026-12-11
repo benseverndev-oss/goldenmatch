@@ -115,6 +115,27 @@ def _documented_flags(head: str, page: str, flag_re: re.Pattern[str]) -> set[str
     return set(flag_re.findall(content))
 
 
+def _still_referenced(head: str, flags: set[str]) -> set[str]:
+    """Flags some non-test ``packages/python/**/*.py`` still names at ``head``.
+
+    A removed diff line that mentions a flag is not the flag being removed: a
+    docstring that described it can be deleted while the code keeps reading it
+    (#3352 moved the config-linter prose out of a module and tripped exactly
+    that). A flag counts as removed only when nothing in the source names it.
+    """
+    alive: set[str] = set()
+    for flag in sorted(flags):
+        try:
+            out = _git("grep", "-l", "-F", "-e", flag, head, "--",
+                       ":(glob)packages/python/**/*.py")
+        except RuntimeError:
+            continue  # git grep exits 1 on no match
+        paths = [ln.split(":", 1)[-1] for ln in out.splitlines() if ln.strip()]
+        if any(not _is_test_file(p) for p in paths):
+            alive.add(flag)
+    return alive
+
+
 def changed_files(base: str, head: str) -> list[str]:
     out = _git("diff", "--name-only", f"{base}...{head}")
     return [ln for ln in out.splitlines() if ln.strip()]
@@ -172,11 +193,12 @@ def check_flag_rule(base: str, head: str, files: list[str]) -> tuple[bool, list[
 
         # Suppress flags that have no actual doc drift:
         #  - an *added* flag already present in the page is already documented;
-        #  - a *removed* flag absent from the page is already undocumented.
+        #  - a *removed* flag absent from the page is already undocumented;
+        #  - a "removed" flag the source still reads was only a mention.
         # Only the complement is real drift the canonical reference must track.
         documented = _documented_flags(head, page, flag_re)
         drift_added = net_added - documented
-        drift_removed = net_removed & documented
+        drift_removed = (net_removed & documented) - _still_referenced(head, net_removed & documented)
         touched_flags = sorted(drift_added | drift_removed)
         if not touched_flags:
             msgs.append(
