@@ -242,3 +242,13 @@ def test_docs_json_rejects_unknown_keys(tmp_path):
     (src / "docs.json").write_text(json.dumps(cfg))
     res = build(src, None, base="/docs", site_url="https://x.dev", repo_root=tmp_path)
     assert any("does not support: ['integrations']" in e for e in res.errors)
+
+
+def test_edit_link_needs_a_real_github_host(tmp_path):
+    src = _site(tmp_path, {"index": "x\n"}, [{"group": "G", "pages": ["index"]}])
+    cfg = json.loads((src / "docs.json").read_text())
+    cfg["navbar"]["links"] = [{"label": "X", "href": "https://github.com.evil.example/o/r"}]
+    (src / "docs.json").write_text(json.dumps(cfg))
+    res = build(src, tmp_path / "out", base="/docs", site_url="https://x.dev", repo_root=tmp_path)
+    assert not res.errors
+    assert "Edit this page" not in (tmp_path / "out" / "docs" / "index.html").read_text()

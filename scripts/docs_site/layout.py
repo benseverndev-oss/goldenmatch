@@ -5,6 +5,7 @@ import html
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlparse
 
 from .mdx import MdxError
 
@@ -76,7 +77,10 @@ def load_site(docs_json: Path, display: str | None = None) -> Site:
     navbar = cfg.get("navbar", {})
     links = [(lk["label"], lk["href"]) for lk in navbar.get("links", [])]
     primary = navbar.get("primary")
-    repo = next((h for _, h in links if "github.com" in h), "")
+    # The repo link powers "Edit this page"; match on the parsed host, not a
+    # substring, so e.g. https://github.com.evil.example never qualifies.
+    repo = next((h.rstrip("/") for _, h in links
+                 if urlparse(h).scheme == "https" and urlparse(h).hostname == "github.com"), "")
     return Site(
         name=cfg.get("name", "Docs"),
         description=cfg.get("description", ""),
