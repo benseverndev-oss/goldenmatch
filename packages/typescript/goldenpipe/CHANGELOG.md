@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.5.4](https://github.com/benseverndev-oss/goldenmatch/compare/goldenpipe-js-v0.5.3...goldenpipe-js-v0.5.4) (2026-12-12)
+
+
+### Bug fixes
+
+* **ts:** goldengraph/goldenprofile/goldencheck wasm enable never reached the main entry ([#3358](https://github.com/benseverndev-oss/goldenmatch/issues/3358)) ([56888cc](https://github.com/benseverndev-oss/goldenmatch/commit/56888cc416b399e8fd798a3f7b809603cf0901dd))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * goldencheck bumped to 0.9.2
+    * goldenflow bumped to 0.20.2
+    * goldenmatch bumped to 1.30.0
+    * infermap bumped to 0.8.2
+
 ## [0.5.3](https://github.com/benseverndev-oss/goldenmatch/compare/goldenpipe-js-v0.5.2...goldenpipe-js-v0.5.3) (2026-12-10)
 
 
