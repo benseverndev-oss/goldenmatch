@@ -1,6 +1,6 @@
 {
   "name": "goldenmatch",
-  "version": "1.29.1",
+  "version": "1.30.0",
   "description": "Entity resolution toolkit — deduplicate, match, and create golden records",
   "type": "module",
   "exports": {

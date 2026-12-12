@@ -4,6 +4,18 @@ All notable changes to goldenmatch-js are documented in this file.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follows [Semantic Versioning](https://semver.org/) (strict after v1.0.0).
 
+## [1.30.0](https://github.com/benseverndev-oss/goldenmatch/compare/goldenmatch-js-v1.29.1...goldenmatch-js-v1.30.0) (2026-12-12)
+
+
+### Features
+
+* **ts:** default the string-similarity scorer kernel in the batteries entry ([#3359](https://github.com/benseverndev-oss/goldenmatch/issues/3359)) ([4f4be25](https://github.com/benseverndev-oss/goldenmatch/commit/4f4be2585bc14b8aa32f8d9c82b8b000d100c7bf))
+
+
+### Bug fixes
+
+* **ts:** opt-in kernels never routed in the published package; default the cluster kernel ([#3353](https://github.com/benseverndev-oss/goldenmatch/issues/3353)) ([c223697](https://github.com/benseverndev-oss/goldenmatch/commit/c223697bcb37d707fa865260e59344e2aa09bef3))
+
 ## [1.29.1](https://github.com/benseverndev-oss/goldenmatch/compare/goldenmatch-js-v1.29.0...goldenmatch-js-v1.29.1) (2026-12-08)
 
 
