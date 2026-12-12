@@ -8,6 +8,20 @@ follows [Semantic Versioning](https://semver.org/).
 > This file was started at 0.7.0. Releases before that are not reconstructed
 > here — see `git log -- packages/typescript/infermap` for the earlier history.
 
+## [0.8.2](https://github.com/benseverndev-oss/goldenmatch/compare/infermap-js-v0.8.1...infermap-js-v0.8.2) (2026-12-12)
+
+
+### Bug fixes
+
+* **ts:** goldengraph/goldenprofile/goldencheck wasm enable never reached the main entry ([#3358](https://github.com/benseverndev-oss/goldenmatch/issues/3358)) ([56888cc](https://github.com/benseverndev-oss/goldenmatch/commit/56888cc416b399e8fd798a3f7b809603cf0901dd))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * goldenmatch bumped to 1.30.0
+
 ## [0.8.1](https://github.com/benseverndev-oss/goldenmatch/compare/infermap-js-v0.8.0...infermap-js-v0.8.1) (2026-12-08)
 
 
