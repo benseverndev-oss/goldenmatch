@@ -90,7 +90,7 @@
     }
   },
   "devDependencies": {
-    "@types/node": "^25.9.12",
+    "@types/node": "^25.9.13",
     "goldenmatch-wasm-runtime": "workspace:^",
     "nodejs-polars": "^0.26.2",
     "rimraf": "^6.1.4",

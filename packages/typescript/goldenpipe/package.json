@@ -85,7 +85,7 @@
     }
   },
   "devDependencies": {
-    "@types/node": "^25.9.12",
+    "@types/node": "^25.9.13",
     "goldenmatch-wasm-runtime": "workspace:^",
     "rimraf": "^6.1.4",
     "tsup": "^8.5.1",
