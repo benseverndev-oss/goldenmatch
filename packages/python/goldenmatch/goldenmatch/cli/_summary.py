@@ -9,6 +9,7 @@ under ``--verbose``.
 from __future__ import annotations
 
 import functools
+import json
 import logging
 from collections.abc import Callable
 from typing import Any, TypeVar
@@ -59,3 +60,12 @@ def enable_verbose_logging() -> None:
 def print_summary(summary: dict[str, Any], *, verbose: bool = False) -> None:
     """The run summary, as plain text on stderr (stdout stays free for data)."""
     typer.echo(render_summary_text(summary, verbose=verbose), err=True)
+
+
+def emit_summary(summary: dict[str, Any], *, json_out: bool = False, verbose: bool = False) -> None:
+    """Under ``--json``, the summary is the one JSON document on stdout. Otherwise
+    it is text on stderr."""
+    if json_out:
+        typer.echo(json.dumps(summary, ensure_ascii=False))
+    else:
+        print_summary(summary, verbose=verbose)

@@ -2506,6 +2506,7 @@ def _tool_build_clusters(
     return {
         "cluster_count": len(clusters),
         "clusters": clusters[:_CLUSTER_RESPONSE_CAP],
+        "summary": result.to_dict(),
     }
 
 
@@ -2715,8 +2716,19 @@ def _tool_pprl_link(args: dict) -> dict:
     }
 
 
+def _mcp_never_prints() -> None:
+    """MCP never prints (ADR 0071): notices travel in the tool results, and on
+    the stdio transport stdout is the protocol channel. Called by the process
+    entry points only, never by ``create_server``, so building a server in a test
+    does not silence the rest of the process."""
+    from goldenmatch.output.contract.run import set_output
+
+    set_output(quiet=True)
+
+
 async def run_server(file_paths: list[str], config_path: str | None = None) -> None:
     """Run the MCP server over stdio."""
+    _mcp_never_prints()
     server = create_server(file_paths, config_path)
 
     async with stdio_server() as (read_stream, write_stream):
@@ -2913,6 +2925,8 @@ async def run_server_http(
     from collections.abc import AsyncIterator
 
     import uvicorn
+
+    _mcp_never_prints()
     from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
     from starlette.applications import Starlette
     from starlette.middleware import Middleware

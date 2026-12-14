@@ -496,6 +496,7 @@
           "purpose": "CLI glue for the output contract (ADR 0071).",
           "defines": [
             "cli_run",
+            "emit_summary",
             "enable_verbose_logging",
             "print_summary"
           ],
@@ -6898,6 +6899,7 @@
             "_dispatch",
             "_h",
             "_persist_session",
+            "_run_summary",
             "_serialize_result",
             "_to_frame",
             "_write_agent_correction",
@@ -7008,6 +7010,7 @@
             "_load_class_frames",
             "_load_clusters_json",
             "_load_rows_with_ids",
+            "_mcp_never_prints",
             "_resolve_alias",
             "_resolve_run_state",
             "_safe_path_or_error",
@@ -7093,6 +7096,7 @@
             "goldenmatch.mcp.identity_tools",
             "goldenmatch.mcp.memory_tools",
             "goldenmatch.mcp.routing_tools",
+            "goldenmatch.output.contract.run",
             "goldenmatch.pprl.autoconfig",
             "goldenmatch.pprl.protocol",
             "goldenmatch.semantic",

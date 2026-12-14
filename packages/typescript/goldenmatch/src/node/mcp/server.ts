@@ -109,6 +109,7 @@ import {
   AGENT_TOOL_NAMES,
   handleAgentTool,
 } from "./agent-tools.js";
+import { dedupeSummary, matchSummary, setOutput } from "../../core/outputRun.js";
 
 // ---------------------------------------------------------------------------
 // Tool definitions
@@ -914,6 +915,10 @@ export async function handleTool(
           unique_records: result.stats.uniqueRecords,
           golden_records_count: result.goldenRecords.length,
           output_written,
+          // The run summary (goldenmatch.run-summary/v1, ADR 0071).
+          summary: dedupeSummary(result, {
+            outputs: output_written ? [["golden", output_written]] : [],
+          }),
         };
       }
 
@@ -947,6 +952,9 @@ export async function handleTool(
           matched: result.matched.length,
           unmatched: result.unmatched.length,
           output_written,
+          summary: matchSummary(result, {
+            outputs: output_written ? [["matched", output_written]] : [],
+          }),
         };
       }
 
@@ -1193,6 +1201,7 @@ export async function handleTool(
         return {
           cluster_count: clusters.length,
           clusters: clusters.slice(0, 200),
+          summary: dedupeSummary(result),
         };
       }
 
@@ -1689,6 +1698,8 @@ function writeMessage(msg: Record<string, unknown>): void {
  * (via console.warn) but does not crash the loop.
  */
 export function startMcpServer(): void {
+  // MCP never prints (ADR 0071): notices travel in the tool results.
+  setOutput({ quiet: true });
   const rl = createInterface({ input: process.stdin, terminal: false });
 
   rl.on("line", (line: string) => {

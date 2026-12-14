@@ -14,6 +14,19 @@ Read these instead of inferring behaviour from the compiled `dist/`:
 - https://github.com/benseverndev-oss/goldenmatch -- source + issues.
 - Python sibling (the reference implementation): `pip install goldenmatch` -- same concepts, fuller surface.
 
+## Run summary and notices (one contract across surfaces)
+Every dedupe/match run (`dedupeSummary(result)` / `matchSummary(result)` from `goldenmatch/core`, `renderSummaryText()` for text, `goldenmatch-js dedupe --json`) produces one summary object, schema `goldenmatch.run-summary/v1`, identical across the Python and TypeScript APIs, both CLIs and both MCP servers:
+`{schema, command, status, records, entities, duplicate_groups, matched_records, unmatched_records, match_rate, confidence: {level: green|amber|red, reason} | null, outputs: [{kind, path, description}], notices: [{code, slug, level, message, fix}], next_steps: [{command, why}], elapsed_ms, version}` (`entities`/`duplicate_groups` on dedupe only, `unmatched_records` on match only; Python adds `native: {loaded, reason}`).
+Notices are what a user must know about a run. Codes are stable; match on `code`, not on wording:
+- `GM-W001` native-unavailable: running on the slow pure-Python fallback (the notice says why and how to fix it; `GOLDENMATCH_NATIVE=0` silences it)
+- `GM-W002` low-confidence-config: auto-config found no config it trusts; review the uncertain clusters or pass a config
+- `GM-W003` native-slow-path: the kernel is installed but scoring ran on the pure-Python fallback
+- `GM-W004` oversized-blocks-skipped: blocks over the size limit were skipped, so matches inside them were not found
+- `GM-W005` input-not-utf8: a file was read as Windows-1252
+- `GM-W006` fallback-link-cutoff: probabilistic matching used a default link cutoff and linked an unusually high share of records, so the cutoff is probably too loose
+- `GM-I001` data-quality-fixes: input was cleaned before matching (info)
+Agents: run the CLI with `--json` (stdout is that one document and nothing else; text summaries and diagnostics go to stderr) or read `summary` from the MCP tool result. `dedupe()`/`match()` results carry `notices` and `elapsedMs`. Warning notices print via `console.warn` once per process; `setOutput({ quiet: true })` or `GOLDENMATCH_QUIET=1` silences them while `result.notices` keeps them. Internal diagnostics are silent unless `setOutput({ verbose: true })`, `setOutput({ log })` or `GOLDENMATCH_VERBOSE=1`. TypeScript has no native kernel, so its summary has no `native` field and W001/W003 do not occur.
+
 ## Notes
 Edge-safe: runs in browsers, Cloudflare Workers, Vercel Edge and Deno. Optional WASM (`await enableWasm()`) swaps in the Rust score-core kernel; pure TS is the default and the classified fallback.
 
