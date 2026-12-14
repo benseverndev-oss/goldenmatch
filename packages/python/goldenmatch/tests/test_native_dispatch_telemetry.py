@@ -155,3 +155,33 @@ def test_match_df_attaches_native_summary():
     res = gm.match_df(target, reference, fuzzy={"name": 0.8})
     assert res.native is not None
     assert isinstance(res.native.ran_native, bool)
+
+
+# ── the GM-W003 notice (ADR 0071) ───────────────────────────────────────
+
+
+def test_slow_path_is_a_w003_notice_on_the_run(monkeypatch):
+    from goldenmatch.output.contract.run import run_context
+
+    monkeypatch.setattr(nl, "native_available", lambda: True)
+    monkeypatch.delenv("GOLDENMATCH_NATIVE", raising=False)
+    nl._record_dispatch("field_scoring", False)
+    s = nl.summarize_native_dispatch()
+    with run_context(echo=False) as ctx:
+        assert nl.warn_if_slow_path(s, once_key="w003") is True
+    (n,) = ctx.notices
+    assert n["code"] == "GM-W003"
+    assert f"{s.hot_path_fallback_calls}" in n["message"]
+
+
+def test_a_failing_w003_notice_never_breaks_the_run(monkeypatch):
+    import goldenmatch.output.contract.run as run
+
+    def boom(*_a, **_k):
+        raise RuntimeError("notice channel down")
+
+    monkeypatch.setattr(nl, "native_available", lambda: True)
+    monkeypatch.delenv("GOLDENMATCH_NATIVE", raising=False)
+    monkeypatch.setattr(run, "notice", boom)
+    nl._record_dispatch("field_scoring", False)
+    assert nl.warn_if_slow_path(nl.summarize_native_dispatch(), once_key="w003b") is True
