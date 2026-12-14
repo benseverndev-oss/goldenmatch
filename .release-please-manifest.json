@@ -34,6 +34,6 @@
   "packages/rust/extensions/goldenprofile-native": "0.1.0",
   "packages/python/goldensuite-mcp": "0.6.1",
   "packages/python/infermap": "0.7.1",
-  "packages/typescript/infermap": "0.8.1",
+  "packages/typescript/infermap": "0.8.2",
   "packages/rust/extensions/infermap-native": "0.2.0"
 }
