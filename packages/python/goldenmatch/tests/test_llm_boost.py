@@ -65,7 +65,8 @@ class TestBuildPrompt:
         assert "contact list" in prompt
         assert "John Smith" in prompt
         assert "Jon Smith" in prompt
-        assert "yes or no" in prompt
+        assert "same entity" in prompt.lower()
+        assert "yes or no" not in prompt.lower()
 
     def test_null_values(self):
         record_a = {"name": "John", "email": None}
@@ -289,32 +290,38 @@ def _openai_client(text):
     return client
 
 
-def _label(provider):
+def _label(provider, model="m"):
     from goldenmatch.core.llm_labeler import label_pair
 
-    return label_pair({"name": "John"}, {"name": "Jon"}, ["name"], "contact list", provider, "key", "m")
+    return label_pair({"name": "John"}, {"name": "Jon"}, ["name"], "contact list", provider, "key", model)
 
 
 class TestStructuredLabel:
-    def test_anthropic_forces_boolean_tool(self):
-        client = _anthropic_client([SimpleNamespace(type="tool_use", input={"same_entity": True})])
+    def test_anthropic_uses_native_structured_output(self):
+        client = _anthropic_client([SimpleNamespace(type="text", text='{"same_entity": true}')])
         with patch.dict("sys.modules", {"anthropic": _fake_sdk(client)}):
             assert _label("anthropic") is True
         kwargs = client.messages.create.call_args.kwargs
-        (tool,) = kwargs["tools"]
-        assert kwargs["tool_choice"] == {"type": "tool", "name": tool["name"]}
-        assert tool["input_schema"]["properties"] == {"same_entity": {"type": "boolean"}}
-        assert tool["input_schema"]["required"] == ["same_entity"]
+        assert "tools" not in kwargs
+        assert "tool_choice" not in kwargs
+        fmt = kwargs["output_config"]["format"]
+        assert fmt["type"] == "json_schema"
+        assert fmt["schema"]["properties"] == {"same_entity": {"type": "boolean"}}
+        assert fmt["schema"]["required"] == ["same_entity"]
+        assert fmt["schema"]["additionalProperties"] is False
 
-    def test_anthropic_false(self):
-        client = _anthropic_client([SimpleNamespace(type="tool_use", input={"same_entity": False})])
+    def test_anthropic_false_and_skips_thinking_blocks(self):
+        client = _anthropic_client([
+            SimpleNamespace(type="thinking", thinking="comparing records"),
+            SimpleNamespace(type="text", text='{"same_entity": false}'),
+        ])
         with patch.dict("sys.modules", {"anthropic": _fake_sdk(client)}):
             assert _label("anthropic") is False
 
     def test_openai_uses_strict_json_schema(self):
         client = _openai_client('{"same_entity": false}')
         with patch.dict("sys.modules", {"openai": _fake_sdk(client)}):
-            assert _label("openai") is False
+            assert _label("openai", model="gpt-4o-mini") is False
         kwargs = client.chat.completions.create.call_args.kwargs
         assert kwargs["temperature"] == 0
         fmt = kwargs["response_format"]
@@ -324,12 +331,26 @@ class TestStructuredLabel:
         assert schema["properties"] == {"same_entity": {"type": "boolean"}}
         assert schema["required"] == ["same_entity"]
 
+    @pytest.mark.parametrize("model", ["o1", "o3-mini", "o4-mini", "gpt-5", "openai/o4-mini"])
+    def test_openai_omits_temperature_for_reasoning_models(self, model):
+        client = _openai_client('{"same_entity": true}')
+        with patch.dict("sys.modules", {"openai": _fake_sdk(client)}):
+            assert _label("openai", model=model) is True
+        assert "temperature" not in client.chat.completions.create.call_args.kwargs
+
     def test_openai_true(self):
         client = _openai_client('{"same_entity": true}')
         with patch.dict("sys.modules", {"openai": _fake_sdk(client)}):
             assert _label("openai") is True
 
-    @pytest.mark.parametrize("text", ["", "yes", '{"same_entity": "yes"}', "{}", None])
+    @pytest.mark.parametrize(("text", "expected"), [("yes", True), ("Yes.", True), ("no", False), ("NO", False)])
+    def test_openai_falls_back_to_free_text_when_json_schema_ignored(self, text, expected):
+        client = _openai_client(text)
+        with patch.dict("sys.modules", {"openai": _fake_sdk(client)}):
+            assert _label("openai") is expected
+        assert client.chat.completions.create.call_count == 1
+
+    @pytest.mark.parametrize("text", ["", "maybe", '{"same_entity": "yes"}', "{}", None])
     def test_openai_unusable_answer_is_none_without_retry(self, text):
         client = _openai_client(text)
         with patch.dict("sys.modules", {"openai": _fake_sdk(client)}):
@@ -343,8 +364,9 @@ class TestStructuredLabel:
             assert _label("openai") is None
         assert client.chat.completions.create.call_count == 1
 
-    def test_anthropic_no_tool_call_is_none_without_retry(self):
-        client = _anthropic_client([SimpleNamespace(type="text", text="yes")])
+    @pytest.mark.parametrize("content", [[], [SimpleNamespace(type="text", text="maybe")], [SimpleNamespace(type="text", text="{}")]])
+    def test_anthropic_unusable_answer_is_none_without_retry(self, content):
+        client = _anthropic_client(content)
         with patch.dict("sys.modules", {"anthropic": _fake_sdk(client)}):
             assert _label("anthropic") is None
         assert client.messages.create.call_count == 1
@@ -355,7 +377,7 @@ class TestStructuredLabel:
         monkeypatch.setenv("ANTHROPIC_BASE_URL", "")
 
         oai_sdk = _fake_sdk(_openai_client('{"same_entity": true}'))
-        ant_sdk = _fake_sdk(_anthropic_client([SimpleNamespace(type="tool_use", input={"same_entity": True})]))
+        ant_sdk = _fake_sdk(_anthropic_client([SimpleNamespace(type="text", text='{"same_entity": true}')]))
         with patch.dict("sys.modules", {"openai": oai_sdk, "anthropic": ant_sdk}):
             assert _label("openai") is True
             assert _label("anthropic") is True

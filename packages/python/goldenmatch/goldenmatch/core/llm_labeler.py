@@ -66,7 +66,7 @@ def build_prompt(
         f"refer to the same real-world entity.\n\n"
         f"Record A:\n" + "\n".join(lines_a) + "\n\n"
         "Record B:\n" + "\n".join(lines_b) + "\n\n"
-        "Same entity? Reply with only: yes or no"
+        "Decide whether these two records are the same entity."
     )
 
 
@@ -191,7 +191,8 @@ _LABEL_SCHEMA = {
     "required": ["same_entity"],
     "additionalProperties": False,
 }
-_LABEL_TOOL = "record_match"
+_LABEL_SCHEMA_NAME = "record_match"
+_NO_TEMPERATURE_PREFIXES = ("o1", "o3", "o4", "gpt-5")
 
 
 def _same_entity(answer) -> bool | None:
@@ -201,45 +202,59 @@ def _same_entity(answer) -> bool | None:
     return None
 
 
+def _parse_structured_label(content: str | None) -> bool | None:
+    """Parse structured JSON `{same_entity: bool}`, falling back to yes/no text.
+
+    Local OpenAI-compatible servers (e.g. llama.cpp / llamafile) may ignore
+    `json_schema` and reply with plain `yes`/`no`; falling back only when JSON
+    decoding fails preserves compatibility without accepting malformed JSON.
+    """
+    text = content or ""
+    try:
+        return _same_entity(json.loads(text))
+    except (ValueError, TypeError):
+        return parse_response(text)
+
+
+def _supports_temperature(model: str) -> bool:
+    """Whether an OpenAI model accepts `temperature=0` (reasoning models reject it)."""
+    name = model.rsplit("/", 1)[-1].lower()
+    return not name.startswith(_NO_TEMPERATURE_PREFIXES)
+
+
 def _label_anthropic(prompt: str, api_key: str, model: str) -> bool | None:
-    """Ask Anthropic for the label as the input of one forced tool call."""
+    """Ask Anthropic for the label using native structured JSON output."""
     client = _anthropic_client(api_key)
     response = client.messages.create(
         model=model,
-        max_tokens=100,
-        tools=[{
-            "name": _LABEL_TOOL,
-            "description": "Record whether the two records are the same real-world entity.",
-            "input_schema": _LABEL_SCHEMA,
-        }],
-        tool_choice={"type": "tool", "name": _LABEL_TOOL},
+        max_tokens=50,
+        output_config={"format": {"type": "json_schema", "schema": _LABEL_SCHEMA}},
         messages=[{"role": "user", "content": prompt}],
     )
     for block in response.content:
-        if getattr(block, "type", None) == "tool_use":
-            return _same_entity(block.input)
+        if getattr(block, "type", None) == "text":
+            return _parse_structured_label(getattr(block, "text", None))
     return None
 
 
 def _label_openai(prompt: str, api_key: str, model: str) -> bool | None:
     """Ask OpenAI for the label as a strict JSON-schema response."""
     client = _openai_client(api_key)
-    response = client.chat.completions.create(
-        model=model,
-        max_tokens=50,
-        temperature=0,
-        messages=[{"role": "user", "content": prompt}],
-        response_format={
+    kwargs: dict = {
+        "model": model,
+        "max_tokens": 50,
+        "messages": [{"role": "user", "content": prompt}],
+        "response_format": {
             "type": "json_schema",
-            "json_schema": {"name": _LABEL_TOOL, "strict": True, "schema": _LABEL_SCHEMA},
+            "json_schema": {"name": _LABEL_SCHEMA_NAME, "strict": True, "schema": _LABEL_SCHEMA},
         },
-    )
+    }
+    if _supports_temperature(model):
+        kwargs["temperature"] = 0
+    response = client.chat.completions.create(**kwargs)
     if not response.choices:
         return None
-    try:
-        return _same_entity(json.loads(response.choices[0].message.content or ""))
-    except (ValueError, TypeError):
-        return None
+    return _parse_structured_label(response.choices[0].message.content)
 
 
 def _call_llm_with_retry(
