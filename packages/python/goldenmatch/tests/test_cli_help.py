@@ -56,15 +56,28 @@ def test_rare_options_are_hidden_and_filed_under_advanced(name):
 
 
 @pytest.mark.parametrize("name", ["dedupe", "match"])
-def test_help_all_shows_the_hidden_options(name):
-    env = {"TERMINAL_WIDTH": "300", "COLUMNS": "300"}
-    full = runner.invoke(app, [name, "--help-all"], env=env)
-    assert full.exit_code == 0
-    for flag in HIDDEN[name]:
-        assert flag in full.stdout, flag
-    short = runner.invoke(app, [name, "--help"], env=env)
-    assert short.exit_code == 0
-    assert len(short.stdout) < len(full.stdout)
+def test_help_all_shows_the_hidden_options(name, monkeypatch):
+    # Records which options are hidden at the moment help is rendered, rather
+    # than scraping Rich's output: under GITHUB_ACTIONS Typer forces colour,
+    # and the escape codes split flags like --preview-size.
+    shown: dict[str, bool] = {}
+
+    def fake_get_help(ctx: click.Context) -> str:
+        shown.update(
+            {p.opts[0]: not p.hidden for p in ctx.command.params if isinstance(p, click.Option)}
+        )
+        return ""
+
+    monkeypatch.setattr(click.Context, "get_help", fake_get_help)
+    assert _cmd(name).main(["--help-all"], prog_name=name, standalone_mode=False) == 0
+    assert all(shown[flag] for flag in HIDDEN[name]), shown
+    assert all(shown.values())
+
+
+@pytest.mark.parametrize("name", ["dedupe", "match"])
+@pytest.mark.parametrize("flag", ["--help", "--help-all"])
+def test_help_flags_exit_zero(name, flag):
+    assert runner.invoke(app, [name, flag]).exit_code == 0
 
 
 @pytest.mark.parametrize("name", ["dedupe", "match"])
