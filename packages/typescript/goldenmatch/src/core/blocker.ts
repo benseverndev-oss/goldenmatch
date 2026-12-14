@@ -82,6 +82,13 @@ function buildSortKey(
 // Static blocking
 // ---------------------------------------------------------------------------
 
+/** Counters a block builder fills in for the run summary (ADR 0071). Pass one
+ *  to learn what was dropped; blocking stays pure without it. */
+export interface BlockingStats {
+  /** Blocks over `maxBlockSize` dropped because `skipOversized` is set. */
+  skippedOversized: number;
+}
+
 /**
  * Group rows by blocking key. Skip blocks with fewer than 2 rows.
  * Handle oversized blocks per `config.skipOversized`.
@@ -89,6 +96,7 @@ function buildSortKey(
 export function buildStaticBlocks(
   rows: readonly Row[],
   config: BlockingConfig,
+  stats?: BlockingStats,
 ): BlockResult[] {
   if (rows.length < 2) return [];
 
@@ -114,6 +122,7 @@ export function buildStaticBlocks(
       if (group.length > config.maxBlockSize) {
         if (config.skipOversized) {
           // Skip oversized blocks
+          if (stats) stats.skippedOversized += 1;
           continue;
         }
         // Process anyway (caller is warned via the oversized size)
@@ -264,6 +273,7 @@ export function buildPerceptualBlocks(
 export function buildMultiPassBlocks(
   rows: readonly Row[],
   config: BlockingConfig,
+  stats?: BlockingStats,
 ): BlockResult[] {
   if (rows.length < 2) return [];
 
@@ -281,7 +291,7 @@ export function buildMultiPassBlocks(
       keys: [passConfig],
     };
 
-    const blocks = buildStaticBlocks(rows, tempConfig);
+    const blocks = buildStaticBlocks(rows, tempConfig, stats);
 
     for (const block of blocks) {
       if (!seenKeys.has(block.blockKey)) {
@@ -497,10 +507,11 @@ export function autoSplitBlock(
 export function buildAdaptiveBlocks(
   rows: readonly Row[],
   config: BlockingConfig,
+  stats?: BlockingStats,
 ): BlockResult[] {
   if (rows.length < 2) return [];
 
-  const primaryBlocks = buildStaticBlocks(rows, config);
+  const primaryBlocks = buildStaticBlocks(rows, config, stats);
   const subBlockKeys = config.subBlockKeys ?? [];
 
   const results: BlockResult[] = [];
@@ -683,6 +694,7 @@ export function selectBestBlockingKey(
 export function buildBlocks(
   rows: readonly Row[],
   config: BlockingConfig,
+  stats?: BlockingStats,
 ): BlockResult[] {
   if (rows.length < 2) return [];
 
@@ -703,7 +715,7 @@ export function buildBlocks(
 
   switch (effectiveConfig.strategy) {
     case "static":
-      return buildStaticBlocks(rows, effectiveConfig);
+      return buildStaticBlocks(rows, effectiveConfig, stats);
 
     case "lsh":
       return buildLshBlocks(rows, effectiveConfig);
@@ -712,13 +724,13 @@ export function buildBlocks(
       return buildPerceptualBlocks(rows, effectiveConfig);
 
     case "multi_pass":
-      return buildMultiPassBlocks(rows, effectiveConfig);
+      return buildMultiPassBlocks(rows, effectiveConfig, stats);
 
     case "sorted_neighborhood":
       return buildSortedNeighborhoodBlocks(rows, effectiveConfig);
 
     case "adaptive":
-      return buildAdaptiveBlocks(rows, effectiveConfig);
+      return buildAdaptiveBlocks(rows, effectiveConfig, stats);
 
     case "ann":
     case "ann_pairs":

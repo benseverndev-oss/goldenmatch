@@ -36,6 +36,7 @@ import {
   VALID_STRATEGIES,
   VALID_STANDARDIZERS,
 } from "../types.js";
+import { logWarn } from "../outputRun.js";
 
 // ---------------------------------------------------------------------------
 // String-union validation
@@ -293,7 +294,7 @@ function parseMatchkeyField(raw: unknown, ctx: string): MatchkeyField {
       !(VALID_SCORERS as ReadonlySet<string>).has(obj.scorer)
     ) {
       // eslint-disable-next-line no-console
-      console.warn(
+      logWarn(
         `Unknown scorer '${String(obj.scorer)}' on field '${fieldName}' ` +
           `(will be rejected at score-time if no plugin is registered).`,
       );

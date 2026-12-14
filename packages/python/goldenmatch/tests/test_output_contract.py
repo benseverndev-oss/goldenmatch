@@ -107,3 +107,24 @@ def test_every_catalog_entry_renders():
         }
         out = format_notice(code, params) if code in cat["notices"] else format_error(code, params)
         assert out["message"] and "{" not in out["message"], code
+
+
+# --- the summary builder -------------------------------------------------------
+
+_BUILD = json.loads((FIXTURES / "build_summary.json").read_text(encoding="utf-8"))["cases"]
+
+
+@pytest.mark.parametrize("case", _BUILD, ids=[c["name"] for c in _BUILD])
+def test_build_summary_fixture(case, monkeypatch):
+    from goldenmatch.output.contract.run import build_summary, describe_outputs
+
+    monkeypatch.setenv("GOLDENMATCH_NATIVE", "0")  # no runtime-specific notice
+    args = dict(case["args"])
+    command = args.pop("command")
+    if "outputs" in args:
+        args["outputs"] = describe_outputs([tuple(o) for o in args["outputs"]])
+    got = build_summary(command, **args)
+    got.pop("native")
+    got.pop("version")
+    assert got == case["expected"]
+    assert list(got) == list(case["expected"]), "key order is part of the contract"

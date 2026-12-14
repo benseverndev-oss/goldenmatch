@@ -240,6 +240,28 @@ export { runDedupePipeline, runMatchPipeline } from "./pipeline.js";
 
 export { dedupe, match, scoreStrings, scorePairRecord } from "./api.js";
 
+// Output contract (ADR 0071): run summaries and notices, rendered from the
+// catalog shared with the Python package.
+export {
+  renderSummaryText,
+  renderTemplate,
+  formatNotice,
+  formatError,
+  SUMMARY_SCHEMA,
+} from "./outputContract.js";
+export type { Notice, ContractError, RunSummary } from "./outputContract.js";
+export {
+  RunContext,
+  setOutput,
+  dedupeSummary,
+  matchSummary,
+  buildSummary,
+  describeOutputs,
+  renderNoticeText,
+  logWarn,
+} from "./outputRun.js";
+export type { SummaryOptions, OutputOptions } from "./outputRun.js";
+
 // ---------------------------------------------------------------------------
 // Config
 // ---------------------------------------------------------------------------

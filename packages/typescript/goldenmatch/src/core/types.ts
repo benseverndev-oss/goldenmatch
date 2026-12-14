@@ -3,6 +3,7 @@
  * Edge-safe: no Node.js imports, no `process`.
  */
 
+import type { Notice } from "./outputContract.js";
 import type {
   PreflightReport,
   PostflightReport,
@@ -478,6 +479,11 @@ export interface DedupeResult {
   /** Applied heal trail (one entry per accepted step), set only on the
    *  `dedupe({ heal: true })` path; undefined otherwise. */
   readonly healTrail?: readonly SerializedSuggestion[];
+  /** What the user should know about this run: catalog notices
+   *  `{code, slug, level, message, fix}` (ADR 0071). Set by `dedupe()`. */
+  readonly notices?: readonly Notice[];
+  /** Wall time of the `dedupe()` call, in milliseconds. */
+  readonly elapsedMs?: number;
 }
 
 export interface MatchResult {
@@ -488,6 +494,10 @@ export interface MatchResult {
   readonly postflightReport?: PostflightReport;
   /** Learning Memory outcome for this run. See `DedupeResult.memoryStats`. */
   readonly memoryStats?: CorrectionStats | null;
+  /** See `DedupeResult.notices`. Set by `match()`. */
+  readonly notices?: readonly Notice[];
+  /** Wall time of the `match()` call, in milliseconds. */
+  readonly elapsedMs?: number;
 }
 
 export interface FieldProvenance {

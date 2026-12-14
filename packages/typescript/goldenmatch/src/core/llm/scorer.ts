@@ -21,6 +21,7 @@ import {
   computeFieldHash,
   computeRecordHash,
 } from "../memory/hash.js";
+import { logWarn } from "../outputRun.js";
 
 // ---------------------------------------------------------------------------
 // Public result types
@@ -456,7 +457,7 @@ export async function scoreStringsWithLlm(
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     // eslint-disable-next-line no-console
-    console.warn("scoreStringsWithLlm failed:", message);
+    logWarn("scoreStringsWithLlm failed:", message);
     // Return score=0 (treats as "not matched") but surface the error so
     // operators can distinguish HTTP failures from genuine LLM "no" answers.
     return { score: 0, budget: budget.snapshot(), error: message };

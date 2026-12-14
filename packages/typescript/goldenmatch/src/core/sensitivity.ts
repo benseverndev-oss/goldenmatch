@@ -10,6 +10,7 @@ import { getMatchkeys, makeBlockingConfig } from "./types.js";
 import { runDedupePipeline } from "./pipeline.js";
 import { compareClusters } from "./compare-clusters.js";
 import type { CCMSResult } from "./compare-clusters.js";
+import { logWarn } from "./outputRun.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -148,7 +149,7 @@ export async function runSensitivity(
         twi = compareClusters(baselineRun.clusters, runResult.clusters).twi;
       } catch (err) {
         // eslint-disable-next-line no-console
-        console.warn(
+        logWarn(
           `TWI comparison failed for sweep point ${JSON.stringify(combo)}: ${
             err instanceof Error ? err.message : String(err)
           }`,
@@ -401,7 +402,7 @@ export async function runSensitivitySweep(
       } catch (exc) {
         // Per-point failure preserves partial results (Python catches + continues).
         // eslint-disable-next-line no-console
-        console.warn(
+        logWarn(
           `Sweep point ${param.field}=${value} failed: ${
             exc instanceof Error ? exc.message : String(exc)
           }`,

@@ -238,13 +238,15 @@ def build_summary(
     input_files: list[str] | None = None,
     steps: list[str] | None = None,
     elapsed_ms: int | None = None,
+    cli: str = "goldenmatch",
 ) -> dict[str, Any]:
     """The ``goldenmatch.run-summary/v1`` object for a finished run.
 
     ``next_steps`` are CLI commands, so they are offered only when the caller
     names the ``input_files`` they should run against: ``review`` whenever
     auto-config was not confident, plus any catalog ``next_steps`` keys in
-    ``steps``."""
+    ``steps``. ``cli`` is the command name they start with (the TypeScript
+    binary is ``goldenmatch-js``)."""
     from goldenmatch import __version__
 
     native = native_state()
@@ -263,7 +265,7 @@ def build_summary(
         for key in keys:
             tmpl = catalog_steps[key]
             next_steps.append({
-                "command": render_template(tmpl["command"], {"files": files}),
+                "command": render_template(tmpl["command"], {"cli": cli, "files": files}),
                 "why": tmpl["why"],
             })
 

@@ -6,6 +6,7 @@
  */
 
 import type { Row } from "./types.js";
+import { logWarn } from "./outputRun.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -83,7 +84,7 @@ function compileRule(rule: ValidationRule): (value: unknown) => boolean {
       re = new RegExp(pat);
     } catch (err) {
       // eslint-disable-next-line no-console
-      console.warn(
+      logWarn(
         `Invalid regex pattern for rule on column '${rule.column}': ${pat}. ` +
           `Error: ${err instanceof Error ? err.message : String(err)}. ` +
           `Rule will match no rows.`,

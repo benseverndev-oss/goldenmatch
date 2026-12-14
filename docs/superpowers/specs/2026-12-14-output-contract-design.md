@@ -148,7 +148,10 @@ cross-run comparisons, never from rendering.
   tests and degrades to a generic notice in production.
 - **Recording:** a context variable (Python) or run context (TypeScript) collects
   notices for the active run, deduplicated by code and message, and attaches
-  them to `result.notices` and the summary. A notice belongs to the innermost run:
+  them to `result.notices` and the summary. TypeScript passes its `RunContext`
+  explicitly (`dedupe()` makes one, or takes `options.runContext`): the only
+  ambient equivalent, `AsyncLocalStorage`, is `node:*` and not edge-safe, and a
+  module-level "current run" would mix up concurrent async runs. A notice belongs to the innermost run:
   the auto-config controller scores samples with nested `dedupe_df` calls, and what
   a sample hit must not reach the user's result. A nested call never prints.
 - **Showing:**
@@ -163,6 +166,11 @@ cross-run comparisons, never from rendering.
   `logger.warning` calls stop reaching stderr through Python's last-resort handler.
   Applications that configure logging still see everything. The CLI attaches a real
   handler to the library loggers only under `--verbose`.
+  TypeScript's library `console.warn` calls go through `logWarn`, which is silent
+  unless `setOutput({ verbose: true })`, `setOutput({ log })` (the application's own
+  logger) or `GOLDENMATCH_VERBOSE=1`. Generated wasm-bindgen glue and the node
+  servers (MCP, REST, A2A, `watchSync`) keep their own stderr logging: they are
+  applications, not library code.
 - The #3383 native-unavailable warning becomes `GM-W001`.
 
 ## 6. Errors and exit codes (Phase 4)

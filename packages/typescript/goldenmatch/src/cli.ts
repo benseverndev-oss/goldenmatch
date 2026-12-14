@@ -39,7 +39,9 @@ import {
   parseClustersJson,
 } from "./core/compare-clusters.js";
 import { runIncremental } from "./core/incremental.js";
-import { emitHealerSurface } from "./node/cli-healer.js";
+import { emitHealerSurface, healerHint } from "./node/cli-healer.js";
+import { RunContext, setOutput, dedupeSummary, matchSummary } from "./core/outputRun.js";
+import { renderSummaryText } from "./core/outputContract.js";
 import type { ClusterInfo, PairKey, Row } from "./core/types.js";
 import pkg from "../package.json" with { type: "json" };
 
@@ -96,6 +98,8 @@ interface SharedMatchOpts {
   threshold?: number;
   output?: string;
   format?: string;
+  quiet?: boolean;
+  verbose?: boolean;
 }
 
 interface DedupeCmdOpts extends SharedMatchOpts {
@@ -138,6 +142,25 @@ function writeOutputRows(
   }
 }
 
+/**
+ * Run a dedupe/match command body under the output contract (ADR 0071): the
+ * run's notices are collected for the summary instead of echoed as they happen,
+ * and `--quiet` silences everything but errors. Restores the process-level
+ * quiet setting afterwards, so a programmatic caller of `program` is unaffected.
+ */
+async function withRunOutput(
+  opts: { quiet?: boolean; verbose?: boolean },
+  body: (ctx: RunContext) => Promise<string>,
+): Promise<void> {
+  setOutput({ quiet: true, ...(opts.verbose ? { verbose: true } : {}) });
+  try {
+    const text = await body(new RunContext(false));
+    if (!opts.quiet) process.stderr.write(`${text}\n`);
+  } finally {
+    setOutput({ quiet: null, ...(opts.verbose ? { log: null } : {}) });
+  }
+}
+
 // ---------------------------------------------------------------------------
 // CLI definition
 // ---------------------------------------------------------------------------
@@ -172,39 +195,38 @@ program
     "--heal",
     "auto-apply the healer loop and run with the healed config",
   )
+  .option("-q, --quiet", "print nothing unless the run fails")
+  .option("-v, --verbose", "also show goldenmatch's internal diagnostics")
   .action(async (files: string[], opts: DedupeCmdOpts) => {
-    const rows = loadFilesWithSource(files);
-    const options = buildOptionsFromFlags(opts);
-    const result = await dedupe(rows, {
-      ...options,
-      ...(opts.suggest ? { suggest: true } : {}),
-      ...(opts.heal ? { heal: true } : {}),
+    await withRunOutput(opts, async (ctx) => {
+      const rows = loadFilesWithSource(files);
+      const options = buildOptionsFromFlags(opts);
+      const result = await dedupe(rows, {
+        ...options,
+        runContext: ctx,
+        ...(opts.suggest ? { suggest: true } : {}),
+        ...(opts.heal ? { heal: true } : {}),
+      });
+      const outputs: [string, string][] = [];
+      if (opts.output) {
+        writeOutputRows(opts.output, result.goldenRecords, opts.format ?? "csv");
+        outputs.push(["golden", opts.output]);
+      }
+      // --suggest / --heal print their own report; a default run offers
+      // --suggest as a next step when the free trigger fires.
+      emitHealerSurface(
+        result,
+        { suggest: opts.suggest === true, heal: opts.heal === true },
+        {
+          out: (s) => process.stdout.write(s),
+          err: (s) => process.stderr.write(s),
+        },
+      );
+      const steps = !opts.suggest && !opts.heal && healerHint(result) ? ["suggest"] : [];
+      return renderSummaryText(
+        dedupeSummary(result, { outputs, inputFiles: files, steps }),
+      );
     });
-    const pct = (result.stats.matchRate * 100).toFixed(1);
-    process.stdout.write(
-      `Dedupe complete: ${result.stats.totalRecords} records -> ${result.stats.totalClusters} clusters (${pct}% match rate)\n`,
-    );
-    if (opts.output) {
-      writeOutputRows(
-        opts.output,
-        result.goldenRecords,
-        opts.format ?? "csv",
-      );
-      process.stdout.write(
-        `Wrote ${result.goldenRecords.length} golden records to ${opts.output}\n`,
-      );
-    }
-    // Healer surface: --suggest / --heal print their output; the default run
-    // prints a free headroom hint to stderr, read off the result already
-    // produced above (no second dedupe).
-    emitHealerSurface(
-      result,
-      { suggest: opts.suggest === true, heal: opts.heal === true },
-      {
-        out: (s) => process.stdout.write(s),
-        err: (s) => process.stderr.write(s),
-      },
-    );
   });
 
 // ---------- match ----------
@@ -223,31 +245,33 @@ program
   .option("-t, --threshold <value>", "overall fuzzy threshold", parseFloat)
   .option("-o, --output <path>", "output path for matched records")
   .option("--format <format>", "output format: csv or json", "csv")
+  .option("-q, --quiet", "print nothing unless the run fails")
+  .option("-v, --verbose", "also show goldenmatch's internal diagnostics")
   .action(
     async (targetPath: string, referencePath: string, opts: SharedMatchOpts) => {
-      const targetRows = readFile(targetPath).map((row) => ({
-        ...row,
-        __source__: "target",
-      }));
-      const referenceRows = readFile(referencePath).map((row) => ({
-        ...row,
-        __source__: "reference",
-      }));
-      const options = buildOptionsFromFlags(opts);
-      const result = await match(targetRows, referenceRows, options);
-      process.stdout.write(
-        `Match complete: ${result.matched.length} matched, ${result.unmatched.length} unmatched\n`,
-      );
-      if (opts.output) {
-        writeOutputRows(
-          opts.output,
-          result.matched,
-          opts.format ?? "csv",
+      await withRunOutput(opts, async (ctx) => {
+        const targetRows = readFile(targetPath).map((row) => ({
+          ...row,
+          __source__: "target",
+        }));
+        const referenceRows = readFile(referencePath).map((row) => ({
+          ...row,
+          __source__: "reference",
+        }));
+        const options = buildOptionsFromFlags(opts);
+        const result = await match(targetRows, referenceRows, {
+          ...options,
+          runContext: ctx,
+        });
+        const outputs: [string, string][] = [];
+        if (opts.output) {
+          writeOutputRows(opts.output, result.matched, opts.format ?? "csv");
+          outputs.push(["matched", opts.output]);
+        }
+        return renderSummaryText(
+          matchSummary(result, { outputs, inputFiles: [targetPath, referencePath] }),
         );
-        process.stdout.write(
-          `Wrote ${result.matched.length} matched records to ${opts.output}\n`,
-        );
-      }
+      });
     },
   );
 

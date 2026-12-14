@@ -68,15 +68,15 @@
   },
   "next_steps": {
     "review": {
-      "command": "goldenmatch review {files}",
+      "command": "{cli} review {files}",
       "why": "check the uncertain clusters by hand"
     },
     "explain": {
-      "command": "goldenmatch explain {files} --cluster <id>",
+      "command": "{cli} explain {files} --cluster <id>",
       "why": "see why a cluster formed"
     },
     "suggest": {
-      "command": "goldenmatch dedupe {files} --suggest",
+      "command": "{cli} dedupe {files} --suggest",
       "why": "see config changes that may improve this result"
     }
   },

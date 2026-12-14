@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { parse as parseYaml } from "yaml";
-import { parseConfig, parseConfigYaml } from "../../src/core/index.js";
+import { parseConfig, parseConfigYaml, setOutput } from "../../src/core/index.js";
 
 describe("parseConfig", () => {
   it("accepts snake_case keys", () => {
@@ -266,10 +266,8 @@ describe("parseConfig", () => {
 
     it("unknown scorer only warns (does not throw)", () => {
       const warnings: string[] = [];
-      const origWarn = console.warn;
-      console.warn = (msg: unknown) => {
-        warnings.push(String(msg));
-      };
+      // Loader diagnostics go through logWarn (silent by default, ADR 0071).
+      setOutput({ log: (m) => warnings.push(m) });
       try {
         const raw = {
           matchkeys: [
@@ -291,16 +289,14 @@ describe("parseConfig", () => {
         expect(config.matchkeys?.[0]?.fields[0]?.scorer).toBe("my_plugin_scorer");
         expect(warnings.join(" ")).toContain("my_plugin_scorer");
       } finally {
-        console.warn = origWarn;
+        setOutput({ log: null });
       }
     });
 
     it("accepts valid known scorers without warning", () => {
       const warnings: string[] = [];
-      const origWarn = console.warn;
-      console.warn = (msg: unknown) => {
-        warnings.push(String(msg));
-      };
+      // Loader diagnostics go through logWarn (silent by default, ADR 0071).
+      setOutput({ log: (m) => warnings.push(m) });
       try {
         const raw = {
           matchkeys: [
@@ -321,7 +317,7 @@ describe("parseConfig", () => {
         parseConfig(raw);
         expect(warnings).toHaveLength(0);
       } finally {
-        console.warn = origWarn;
+        setOutput({ log: null });
       }
     });
   });
