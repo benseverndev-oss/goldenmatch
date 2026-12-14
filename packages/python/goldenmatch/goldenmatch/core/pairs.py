@@ -233,6 +233,32 @@ def dedup_pairs_max_score_arrow(pairs_df):  # pl.DataFrame -> pl.DataFrame
     })
 
 
+def _dedup_pairs_max_score_pyarrow(table):  # pa.Table -> pa.Table
+    """Pure-pyarrow canonical ``(min, max)`` + max-score dedup.
+
+    Same contract as :func:`dedup_pairs_max_score_columnar` (one row per
+    canonical pair, the max score, sorted ascending by ``(id_a, id_b)``) with no
+    polars and no native kernel, so the base-install fallback path runs.
+    """
+    import pyarrow as _pa
+    import pyarrow.compute as _pc
+
+    a, b = table.column("id_a"), table.column("id_b")
+    canon = _pa.table({
+        "id_a": _pc.min_element_wise(a, b),
+        "id_b": _pc.max_element_wise(a, b),
+        "score": table.column("score"),
+    })
+    out = canon.group_by(["id_a", "id_b"]).aggregate([("score", "max")])
+    out = out.rename_columns(["score" if n == "score_max" else n for n in out.column_names])
+    out = out.select(["id_a", "id_b", "score"]).sort_by([("id_a", "ascending"), ("id_b", "ascending")])
+    return out.cast(_pa.schema([
+        ("id_a", table.schema.field("id_a").type),
+        ("id_b", table.schema.field("id_b").type),
+        ("score", table.schema.field("score").type),
+    ]))
+
+
 def dedup_pairs_max_score_arrow_table(table):  # pa.Table -> pa.Table
     """Arrow-native max-score dedup, pa.Table in / pa.Table out -- NO polars.
 
@@ -240,18 +266,16 @@ def dedup_pairs_max_score_arrow_table(table):  # pa.Table -> pa.Table
     ``score_buckets_arrow``); this feeds the SAME Rust ``dedup_pairs_arrow``
     kernel ``dedup_pairs_max_score_arrow`` uses, but reads the columns straight
     off the table instead of round-tripping through a Polars frame. Same
-    canonical ``(min, max)`` + max-score contract. Falls back to the Polars
-    columnar path (materializing one arrow<->polars hop) only when the native
-    ``pairs`` kernel is unavailable."""
+    canonical ``(min, max)`` + max-score contract. Without the native ``pairs``
+    kernel it falls back to :func:`_dedup_pairs_max_score_pyarrow` -- NOT the
+    Polars columnar path: polars is an optional extra since 3.0, so a fallback
+    that imports it crashed every base install lacking the native wheel."""
     import pyarrow as _pa
 
     if table.num_rows == 0:
         return table
     if not native_enabled("pairs") or not hasattr(native_module(), "dedup_pairs_arrow"):
-        import polars as _pl
-        return dedup_pairs_max_score_columnar(
-            _pl.from_arrow(table)  # type: ignore[arg-type]
-        ).to_arrow()
+        return _dedup_pairs_max_score_pyarrow(table)
     _t = table.combine_chunks()
     a_out, b_out, s_out = native_module().dedup_pairs_arrow(
         _t.column("id_a").chunk(0),

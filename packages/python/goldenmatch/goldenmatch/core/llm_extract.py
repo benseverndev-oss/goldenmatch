@@ -18,6 +18,21 @@ from goldenmatch._polars_lazy import pl
 logger = logging.getLogger(__name__)
 
 
+def resolve_llm_provider() -> tuple[str | None, str | None]:
+    """The (provider, api_key) LLM extraction would use from the environment:
+    OpenAI first, then Anthropic, else ``(None, None)``. The pipeline checks this
+    BEFORE preparing a frame for :func:`llm_extract_features`, so a run with no
+    key skips that preparation (a polars coercion) instead of doing it and then
+    discarding it."""
+    key = os.environ.get("OPENAI_API_KEY")
+    if key:
+        return "openai", key
+    key = os.environ.get("ANTHROPIC_API_KEY")
+    if key:
+        return "anthropic", key
+    return None, None
+
+
 def llm_extract_features(
     df: pl.DataFrame,
     row_ids: list[int],
@@ -50,13 +65,7 @@ def llm_extract_features(
 
     # Auto-detect provider
     if not provider or not api_key:
-        api_key = os.environ.get("OPENAI_API_KEY")
-        if api_key:
-            provider = "openai"
-        else:
-            api_key = os.environ.get("ANTHROPIC_API_KEY")
-            if api_key:
-                provider = "anthropic"
+        provider, api_key = resolve_llm_provider()
 
     if not api_key:
         logger.warning("No API key for LLM extraction. Skipping %d records.", len(row_ids))
