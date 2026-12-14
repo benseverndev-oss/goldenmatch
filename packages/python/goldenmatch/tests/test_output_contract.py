@@ -142,11 +142,12 @@ _REPO = Path(__file__).resolve().parents[4]
         "packages/typescript/goldenmatch/llms.txt",
     ],
 )
-def test_llms_txt_lists_every_notice_code(llms):
+def test_llms_txt_lists_every_notice_and_error_code(llms):
     text = (_REPO / llms).read_text(encoding="utf-8")
     assert "goldenmatch.run-summary/v1" in text
+    cat = load_catalog()
     missing = [
-        code for code, n in load_catalog()["notices"].items()
+        code for code, n in {**cat["notices"], **cat["errors"]}.items()
         if f"`{code}` {n['slug']}" not in text
     ]
     assert not missing, f"{llms} does not document {missing}"

@@ -8,7 +8,15 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
-from goldenmatch.cli._summary import cli_run, emit_summary, enable_verbose_logging
+from goldenmatch.cli._summary import (
+    CliFailure,
+    check_inputs,
+    classify_exception,
+    cli_run,
+    describe_config_error,
+    emit_summary,
+    enable_verbose_logging,
+)
 from goldenmatch.config.loader import load_config
 
 console = Console()
@@ -61,7 +69,7 @@ def _resolve_column_maps(parsed_files, cfg):
     return result
 
 
-@cli_run
+@cli_run("dedupe")
 def dedupe_cmd(
     files: list[str] = typer.Argument(
         ..., help="Input files as path or path:source_name"
@@ -166,6 +174,10 @@ def dedupe_cmd(
     _ctrl_committed_config: object = None
     # Parse file:source pairs
     parsed_files = [_parse_file_source(f) for f in files]
+    check_inputs([
+        fp for raw, (fp, _name) in zip(files, parsed_files)
+        if "://" not in raw  # remote inputs are left to their readers
+    ])
 
     # Reject clearly-structured non-tabular inputs early with a helpful message.
     # Without this a .json/.xml file is routed to the text loader and surfaces as
@@ -196,14 +208,14 @@ def dedupe_cmd(
 
     # Load config - from file, project settings, or auto-detect
     if config:
+        # A failure is reported by cli_run, on stderr REGARDLESS of --quiet: a
+        # command that exits non-zero in silence cannot be diagnosed.
         try:
             cfg = load_config(config)
-        except (FileNotFoundError, ValueError) as exc:
-            # Fatal errors go to stderr REGARDLESS of --quiet: the flag hides
-            # progress, and a command that exits non-zero in silence cannot be
-            # diagnosed by whoever ran it.
-            err_console.print(f"[red]Config error:[/red] {exc}")
-            raise typer.Exit(code=1)
+        except FileNotFoundError:
+            raise CliFailure("GM-E004", path=config) from None
+        except ValueError as exc:
+            raise CliFailure("GM-E005", path=config, reason=describe_config_error(exc)) from None
     else:
         # Try project settings first
         from goldenmatch.config.settings import load_project_settings
@@ -233,8 +245,10 @@ def dedupe_cmd(
                 if verbose and not quiet:
                     console.print("[green]Auto-config complete.[/green]")
             except Exception as exc:
-                err_console.print(f"[red]Auto-config error:[/red] {exc}")
-                raise typer.Exit(code=1)
+                failure = classify_exception(exc)
+                if failure.code == "GM-E900":
+                    failure = CliFailure("GM-E007", reason=failure.params["reason"])
+                raise failure from None
 
             # Override model if specified
             if model:
@@ -418,11 +432,10 @@ def dedupe_cmd(
             llm_provider=llm_provider,
             llm_max_labels=llm_max_labels,
         )
-    except Exception as exc:
+    except Exception:
         if _excl_token is not None:
             _RUNTIME_EXCLUDE_COLUMNS.reset(_excl_token)
-        err_console.print(f"[red]Runtime error:[/red] {exc}")
-        raise typer.Exit(code=3)
+        raise  # cli_run turns it into a catalog error
     if _excl_token is not None:
         _RUNTIME_EXCLUDE_COLUMNS.reset(_excl_token)
 

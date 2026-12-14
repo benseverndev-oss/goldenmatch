@@ -495,12 +495,19 @@
           "file": "packages/python/goldenmatch/goldenmatch/cli/_summary.py",
           "purpose": "CLI glue for the output contract (ADR 0071).",
           "defines": [
+            "CliFailure",
+            "_one_line",
+            "_report_failure",
+            "check_inputs",
+            "classify_exception",
             "cli_run",
+            "describe_config_error",
             "emit_summary",
             "enable_verbose_logging",
             "print_summary"
           ],
           "imports": [
+            "goldenmatch.core.ingest",
             "goldenmatch.output.contract",
             "goldenmatch.output.contract.run"
           ]
@@ -3709,6 +3716,7 @@
           "file": "packages/python/goldenmatch/goldenmatch/core/ingest.py",
           "purpose": "File ingest utilities for GoldenMatch.",
           "defines": [
+            "MissingColumnsError",
             "_arrow_route_eligible",
             "_is_probably_utf8",
             "apply_column_map",
@@ -7159,6 +7167,7 @@
             "_native_notice",
             "_reset_shown_for_tests",
             "_shell_quote",
+            "build_error_summary",
             "build_summary",
             "current_run_context",
             "describe_outputs",

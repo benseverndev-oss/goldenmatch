@@ -27,6 +27,17 @@ Notices are what a user must know about a run. Codes are stable; match on `code`
 - `GM-I001` data-quality-fixes: input was cleaned before matching (info)
 Agents: run the CLI with `--json` (stdout is that one document and nothing else; text summaries and diagnostics go to stderr) or read `summary` from the MCP tool result. `dedupe()`/`match()` results carry `notices` and `elapsedMs`. Warning notices print via `console.warn` once per process; `setOutput({ quiet: true })` or `GOLDENMATCH_QUIET=1` silences them while `result.notices` keeps them. Internal diagnostics are silent unless `setOutput({ verbose: true })`, `setOutput({ log })` or `GOLDENMATCH_VERBOSE=1`. TypeScript has no native kernel, so its summary has no `native` field and W001/W003 do not occur.
 
+Failures of `dedupe`/`match` on both CLIs print `Error GM-E### (slug): <message>` and `  Fix: <fix>` on stderr, even under `--quiet`; with `--json` stdout also carries the error summary (`{schema, command, status: "error", error: {code, slug, exit, message, fix}, elapsed_ms, version}`). Exit codes: 0 success (a low-confidence run still exits 0; read its notices), 1 input problem, 2 usage, 3 internal error. Match on `code`:
+- `GM-E001` input-not-found (exit 1): an input file does not exist
+- `GM-E002` input-not-a-file (exit 1): an input path is a directory
+- `GM-E003` input-unreadable (exit 1): an input file cannot be read (format or permissions)
+- `GM-E004` config-not-found (exit 1): the config file does not exist
+- `GM-E005` config-invalid (exit 1): the config is not valid; the message names the setting
+- `GM-E006` column-not-found (exit 1): the config uses columns the input does not have; the fix lists the columns it does have
+- `GM-E007` autoconfig-failed (exit 1): auto-config could not choose a config for the data
+- `GM-E900` internal-error (exit 3): an internal error (a bug; the only case that asks for a bug report)
+The TypeScript CLI does not yet raise `GM-E006` or `GM-E007`: it runs no auto-config and does not check config columns against the input (#3388).
+
 ## Notes
 Edge-safe: runs in browsers, Cloudflare Workers, Vercel Edge and Deno. Optional WASM (`await enableWasm()`) swaps in the Rust score-core kernel; pure TS is the default and the classified fallback.
 

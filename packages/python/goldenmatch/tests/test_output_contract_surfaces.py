@@ -433,3 +433,130 @@ def test_creating_an_mcp_server_does_not_silence_the_process(monkeypatch):
 
     server.create_server()
     assert run.output_quiet() is False
+
+
+# --- errors and exit codes (ADR 0071 PR 5) -------------------------------------
+
+
+@pytest.mark.parametrize("command", ["dedupe", "match"])
+def test_a_missing_input_is_gm_e001_even_under_quiet(tmp_path, config_yaml, command):
+    missing = tmp_path / "nope.csv"
+    args = [command, str(missing)]
+    if command == "match":
+        args += ["--against", str(_write_csv(tmp_path / "ref.csv"))]
+    result = _cli([*args, "--config", str(config_yaml), "--quiet"])
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert result.stderr.splitlines()[0] == f"Error GM-E001 (input-not-found): Input file not found: {missing}"
+    assert result.stderr.splitlines()[1].startswith("  Fix: Check the path.")
+
+
+def test_a_directory_input_is_gm_e002(tmp_path):
+    result = _cli(["dedupe", str(tmp_path)])
+    assert result.exit_code == 1
+    assert result.stderr.startswith(f"Error GM-E002 (input-not-a-file): {tmp_path} is a directory")
+
+
+def test_an_invalid_config_names_the_setting(tmp_path):
+    data = _write_csv(tmp_path / "people.csv")
+    cfg = tmp_path / "c.yaml"
+    cfg.write_text("matchkeys:\n  - name: e\n    type: banana\n    fields:\n      - field: email\n")
+    result = _cli(["dedupe", str(data), "--config", str(cfg)])
+    assert result.exit_code == 1
+    assert result.stderr.splitlines()[0] == (
+        f"Error GM-E005 (config-invalid): {cfg} is not a valid config: "
+        "matchkeys.0.type: Input should be 'exact', 'weighted' or 'probabilistic'"
+    )
+
+
+def test_bad_yaml_says_where(tmp_path):
+    data = _write_csv(tmp_path / "people.csv")
+    cfg = tmp_path / "c.yaml"
+    cfg.write_text("matchkeys: [oops\n")
+    result = _cli(["dedupe", str(data), "--config", str(cfg)])
+    assert result.exit_code == 1
+    assert "YAML syntax error at line 2, column 1" in result.stderr
+
+
+def test_a_config_column_missing_from_the_input_is_gm_e006_not_a_crash(tmp_path):
+    data = _write_csv(tmp_path / "people.csv")
+    cfg = tmp_path / "c.yaml"
+    cfg.write_text("matchkeys:\n  - name: e\n    type: exact\n    fields:\n      - field: phone\n")
+    result = _cli(["dedupe", str(data), "--config", str(cfg), "--output-dir", str(tmp_path / "o")])
+    assert result.exit_code == 1  # an input problem, not an internal error (was 3)
+    lines = result.stderr.splitlines()
+    assert lines[0] == "Error GM-E006 (column-not-found): The config uses columns the input does not have: phone."
+    assert lines[1].startswith("  Fix: Columns in the input: first_name, last_name, email")
+
+
+def test_an_unexpected_failure_is_gm_e900_exit_3(tmp_path, config_yaml, monkeypatch):
+    import goldenmatch.core.pipeline as pipeline
+
+    def boom(*_a, **_k):
+        raise KeyError("x")
+
+    monkeypatch.setattr(pipeline, "run_dedupe", boom)
+    data = _write_csv(tmp_path / "people.csv")
+    result = _cli(["dedupe", str(data), "--config", str(config_yaml), "--json"])
+    assert result.exit_code == 3
+    assert result.stderr.splitlines()[0] == "Error GM-E900 (internal-error): goldenmatch failed unexpectedly: KeyError: 'x'"
+    doc = json.loads(result.stdout)
+    assert (doc["status"], doc["error"]["code"], doc["error"]["exit"]) == ("error", "GM-E900", 3)
+    assert render_summary_text(doc) == result.stderr.rstrip("\n")
+
+
+def test_usage_errors_stay_exit_2(tmp_path):
+    result = _cli(["dedupe", str(_write_csv(tmp_path / "p.csv")), "--no-such-flag"])
+    assert result.exit_code == 2
+
+
+def test_exceptions_map_to_catalog_errors(tmp_path):
+    from goldenmatch.cli._summary import INPUT_FORMATS, CliFailure, classify_exception
+    from goldenmatch.core.ingest import MissingColumnsError
+
+    def code(exc):
+        f = classify_exception(exc)
+        return f.code, f.params
+
+    assert code(IsADirectoryError(21, "Is a directory", "d"))[0] == "GM-E002"
+    c, p = code(FileNotFoundError(2, "No such file", "x.csv"))
+    assert (c, p["path"]) == ("GM-E001", "x.csv")
+    c, p = code(PermissionError(13, "Permission denied", "y.csv"))
+    assert (c, p["path"], p["reason"], p["formats"]) == ("GM-E003", "y.csv", "Permission denied", INPUT_FORMATS)
+    c, p = code(MissingColumnsError(["a", "b"], ["c"]))
+    assert (c, p["missing"], p["available"]) == ("GM-E006", "a, b", "c")
+    assert issubclass(MissingColumnsError, ValueError)  # existing handlers still catch it
+    already = CliFailure("GM-E004", path="c.yaml")
+    assert classify_exception(already) is already
+    c, p = code(RuntimeError("line one\n  line two"))
+    assert (c, p["reason"]) == ("GM-E900", "RuntimeError: line one line two")
+
+
+def test_config_error_reasons_fall_back_to_one_line():
+    from goldenmatch.cli._summary import describe_config_error
+
+    class Weird(Exception):
+        def errors(self):
+            raise TypeError("not pydantic after all")
+
+    assert describe_config_error(Weird("odd\nshape")) == "odd shape"
+    assert describe_config_error(ValueError("x" * 400)).endswith("...")
+
+
+def test_remote_inputs_are_left_to_their_readers():
+    from goldenmatch.cli._summary import check_inputs
+
+    check_inputs(["s3://bucket/data.csv", "https://example.com/data.csv"])  # no raise
+
+
+def test_an_internal_error_under_verbose_prints_the_traceback(tmp_path, config_yaml, monkeypatch):
+    import goldenmatch.core.pipeline as pipeline
+
+    def boom(*_a, **_k):
+        raise KeyError("x")
+
+    monkeypatch.setattr(pipeline, "run_dedupe", boom)
+    result = _cli(["dedupe", str(_write_csv(tmp_path / "p.csv")), "--config", str(config_yaml), "--verbose"])
+    assert result.exit_code == 3
+    assert "Traceback (most recent call last)" in result.stderr
+    assert "Error GM-E900 (internal-error)" in result.stderr

@@ -18,6 +18,18 @@
     {"code": "GM-E001", "params": {"path": "nope.csv", "cwd": "/data"}, "expected": {
       "code": "GM-E001", "slug": "input-not-found", "exit": 1,
       "message": "Input file not found: nope.csv",
-      "fix": "Check the path. Relative paths resolve from /data."}}
+      "fix": "Check the path. Relative paths resolve from /data."}},
+    {"code": "GM-E005", "params": {"path": "c.yaml", "reason": "matchkeys.0.type: Input should be 'exact', 'weighted' or 'probabilistic'"}, "expected": {
+      "code": "GM-E005", "slug": "config-invalid", "exit": 1,
+      "message": "c.yaml is not a valid config: matchkeys.0.type: Input should be 'exact', 'weighted' or 'probabilistic'",
+      "fix": "Correct the setting named above, or leave out the config to let auto-config choose one."}},
+    {"code": "GM-E006", "params": {"missing": "phone", "available": "name, email"}, "expected": {
+      "code": "GM-E006", "slug": "column-not-found", "exit": 1,
+      "message": "The config uses columns the input does not have: phone.",
+      "fix": "Columns in the input: name, email. Rename the fields in the config to match."}},
+    {"code": "GM-E900", "params": {"reason": "KeyError: 'x'"}, "expected": {
+      "code": "GM-E900", "slug": "internal-error", "exit": 3,
+      "message": "goldenmatch failed unexpectedly: KeyError: 'x'",
+      "fix": "This is a bug in goldenmatch. Please report it with the command you ran and this message: https://github.com/benseverndev-oss/goldenmatch/issues/new"}}
   ]
 }

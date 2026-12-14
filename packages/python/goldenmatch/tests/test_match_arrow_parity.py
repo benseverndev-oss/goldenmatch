@@ -119,7 +119,7 @@ def test_match_df_arrow_is_polars_free() -> None:
 # `_run_match_pipeline` had an arrow lane the whole time; `run_match` just never
 # reached it, because it built a `pl.LazyFrame` from `load_file` and handed that
 # in. So `goldenmatch match` failed on a default install -- and invisibly, since
-# cli/match.py catches the ImportError, prints "Runtime error: ..." and exits 3.
+# the CLI reported the ImportError as a generic runtime error (now GM-E900, exit 3).
 #
 # The oracle here is the polars `match_df` lane on the same data: `run_match` no
 # longer HAS a polars variant to compare against.

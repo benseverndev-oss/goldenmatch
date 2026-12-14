@@ -31,6 +31,16 @@ Notices are what a user must know about a run. Codes are stable; match on `code`
 - `GM-I001` data-quality-fixes: input was cleaned before matching (info)
 Agents: run the CLI with `--json` (stdout is that one document and nothing else; text summaries and diagnostics go to stderr) or read `summary` from the MCP tool result. Warning notices print to stderr once per process from the API; `GOLDENMATCH_QUIET=1` silences them while `result.notices` keeps them.
 
+Failures of `dedupe`/`match` on both CLIs print `Error GM-E### (slug): <message>` and `  Fix: <fix>` on stderr, even under `--quiet`; with `--json` stdout also carries the error summary (`{schema, command, status: "error", error: {code, slug, exit, message, fix}, elapsed_ms, version}`). Exit codes: 0 success (a low-confidence run still exits 0; read its notices), 1 input problem, 2 usage, 3 internal error. Match on `code`:
+- `GM-E001` input-not-found (exit 1): an input file does not exist
+- `GM-E002` input-not-a-file (exit 1): an input path is a directory
+- `GM-E003` input-unreadable (exit 1): an input file cannot be read (format or permissions)
+- `GM-E004` config-not-found (exit 1): the config file does not exist
+- `GM-E005` config-invalid (exit 1): the config is not valid; the message names the setting
+- `GM-E006` column-not-found (exit 1): the config uses columns the input does not have; the fix lists the columns it does have
+- `GM-E007` autoconfig-failed (exit 1): auto-config could not choose a config for the data
+- `GM-E900` internal-error (exit 3): an internal error (a bug; the only case that asks for a bug report)
+
 ## Document ingest (run on unstructured input)
 GoldenMatch doesn't require structured data. Extract matchable records from PDFs/images (cards, forms, invoices, scanned directories) against a schema you control, then dedupe them. Two-step: `suggest_schema_from_file(sample)` proposes a schema (review it), `ingest_documents(paths, schema)` returns a DataFrame -> `dedupe_df(df, exclude_columns=["_source_file","_source_page","_extract_confidence"])`. Python: `from goldenmatch.documents import ingest_documents`. CLI: `goldenmatch ingest-docs {suggest-schema, run}`. MCP tools + A2A skills: `documents_suggest_schema`, `documents_ingest`. REST: `POST /api/v1/documents/{suggest-schema, ingest}`. Web UI: `/documents`. Needs `goldenmatch[documents]` + an OpenAI vision key (`OPENAI_API_KEY_PERSONAL`; default `gpt-4o`). Docs: https://docs.bensevern.dev/docs/goldenmatch/documents
 

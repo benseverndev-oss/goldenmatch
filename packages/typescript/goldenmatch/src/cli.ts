@@ -40,6 +40,7 @@ import {
 } from "./core/compare-clusters.js";
 import { runIncremental } from "./core/incremental.js";
 import { emitHealerSurface, healerHint } from "./node/cli-healer.js";
+import { checkInputs, classifyError, loadConfigOrFail, reportFailure } from "./node/cli-errors.js";
 import { RunContext, setOutput, dedupeSummary, matchSummary } from "./core/outputRun.js";
 import { renderSummaryText, type RunSummary } from "./core/outputContract.js";
 import type { ClusterInfo, PairKey, Row } from "./core/types.js";
@@ -116,7 +117,7 @@ function buildOptionsFromFlags(opts: SharedMatchOpts) {
     blocking?: string[];
     threshold?: number;
   } = {};
-  if (opts.config) out.config = loadConfigFile(opts.config);
+  if (opts.config) out.config = loadConfigOrFail(opts.config);
   if (opts.exact) out.exact = parseCsvList(opts.exact);
   if (opts.fuzzy) out.fuzzy = parseFuzzyArg(opts.fuzzy);
   if (opts.blocking) out.blocking = parseCsvList(opts.blocking);
@@ -150,16 +151,25 @@ function writeOutputRows(
  * quiet setting afterwards, so a programmatic caller of `program` is unaffected.
  */
 async function withRunOutput(
+  command: "dedupe" | "match",
   opts: { quiet?: boolean; verbose?: boolean; json?: boolean },
   body: (ctx: RunContext) => Promise<RunSummary>,
 ): Promise<void> {
   // --json: stdout carries the summary document and nothing else.
   const verbose = opts.verbose === true && opts.json !== true;
+  const startedMs = Date.now();
   setOutput({ quiet: true, ...(verbose ? { verbose: true } : {}) });
   try {
     const summary = await body(new RunContext(false));
     if (opts.json) process.stdout.write(`${JSON.stringify(summary)}\n`);
     else if (!opts.quiet) process.stderr.write(`${renderSummaryText(summary)}\n`);
+  } catch (err) {
+    // A failure is a catalog error (ADR 0071), shown even under --quiet.
+    const failure = classifyError(err);
+    if (failure.code === "GM-E900" && verbose && err instanceof Error && err.stack) {
+      process.stderr.write(`${err.stack}\n`);
+    }
+    process.exitCode = reportFailure(command, failure, { ...opts, startedMs });
   } finally {
     setOutput({ quiet: null, ...(verbose ? { log: null } : {}) });
   }
@@ -203,7 +213,8 @@ program
   .option("-v, --verbose", "also show goldenmatch's internal diagnostics")
   .option("--json", "print the run summary as one JSON document on stdout (goldenmatch.run-summary/v1) and nothing else")
   .action(async (files: string[], opts: DedupeCmdOpts) => {
-    await withRunOutput(opts, async (ctx) => {
+    await withRunOutput("dedupe", opts, async (ctx) => {
+      checkInputs(files);
       const rows = loadFilesWithSource(files);
       const options = buildOptionsFromFlags(opts);
       const result = await dedupe(rows, {
@@ -254,7 +265,8 @@ program
   .option("--json", "print the run summary as one JSON document on stdout (goldenmatch.run-summary/v1) and nothing else")
   .action(
     async (targetPath: string, referencePath: string, opts: SharedMatchOpts) => {
-      await withRunOutput(opts, async (ctx) => {
+      await withRunOutput("match", opts, async (ctx) => {
+        checkInputs([targetPath, referencePath]);
         const targetRows = readFile(targetPath).map((row) => ({
           ...row,
           __source__: "target",
