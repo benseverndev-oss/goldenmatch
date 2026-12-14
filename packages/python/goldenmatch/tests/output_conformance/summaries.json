@@ -1,0 +1,56 @@
+{
+  "about": "render_summary_text cases. `text` is the default level, `verbose_text` (when present) is verbose. Hand-written.",
+  "cases": [
+    {
+      "name": "dedupe with everything",
+      "summary": {
+        "schema": "goldenmatch.run-summary/v1", "command": "dedupe", "status": "ok",
+        "records": 4000, "entities": 312, "duplicate_groups": 312, "matched_records": 4000, "match_rate": 1.0,
+        "confidence": {"level": "red", "reason": "Clustering looks unstable."},
+        "native": {"loaded": true, "reason": null},
+        "outputs": [
+          {"kind": "deduplicated", "path": "out/run_deduplicated.csv", "description": "one row per entity"},
+          {"kind": "golden", "path": "out/run_golden.csv", "description": "golden records"}
+        ],
+        "notices": [
+          {"code": "GM-W002", "slug": "low-confidence-config", "level": "warning", "message": "Results may over-merge.", "fix": "Review them."},
+          {"code": "GM-I001", "slug": "example-info", "level": "info", "message": "An info note.", "fix": null}
+        ],
+        "next_steps": [{"command": "goldenmatch review out/", "why": "inspect the uncertain clusters"}],
+        "elapsed_ms": 4040, "version": "0.0.0"
+      },
+      "text": "Deduplicated 4,000 records into 312 entities (312 duplicate groups, 100% of records matched).\nConfidence: low. Clustering looks unstable.\nWarning GM-W002 (low-confidence-config): Results may over-merge.\n  Fix: Review them.\nWrote:\n  out/run_deduplicated.csv (one row per entity)\n  out/run_golden.csv (golden records)\nNext:\n  goldenmatch review out/ (inspect the uncertain clusters)",
+      "verbose_text": "Deduplicated 4,000 records into 312 entities (312 duplicate groups, 100% of records matched).\nConfidence: low. Clustering looks unstable.\nWarning GM-W002 (low-confidence-config): Results may over-merge.\n  Fix: Review them.\nNote GM-I001 (example-info): An info note.\nWrote:\n  out/run_deduplicated.csv (one row per entity)\n  out/run_golden.csv (golden records)\nNext:\n  goldenmatch review out/ (inspect the uncertain clusters)"
+    },
+    {
+      "name": "dedupe minimal, high confidence, small match rate",
+      "summary": {
+        "schema": "goldenmatch.run-summary/v1", "command": "dedupe", "status": "ok",
+        "records": 1234567, "entities": 1200000, "duplicate_groups": 30000, "matched_records": 55555, "match_rate": 0.045,
+        "confidence": {"level": "green", "reason": ""},
+        "native": {"loaded": true, "reason": null}, "outputs": [], "notices": [], "next_steps": [],
+        "elapsed_ms": 90500, "version": "0.0.0"
+      },
+      "text": "Deduplicated 1,234,567 records into 1,200,000 entities (30,000 duplicate groups, 4.5% of records matched).\nConfidence: high."
+    },
+    {
+      "name": "match, no confidence block",
+      "summary": {
+        "schema": "goldenmatch.run-summary/v1", "command": "match", "status": "ok",
+        "records": 2000, "matched_records": 1500, "unmatched_records": 500,
+        "native": {"loaded": false, "reason": "goldenmatch-native is not installed"},
+        "outputs": [], "notices": [], "next_steps": [], "elapsed_ms": 10, "version": "0.0.0"
+      },
+      "text": "Matched 2,000 records: 1,500 matched, 500 unmatched."
+    },
+    {
+      "name": "error",
+      "summary": {
+        "schema": "goldenmatch.run-summary/v1", "command": "dedupe", "status": "error",
+        "error": {"code": "GM-E001", "slug": "input-not-found", "exit": 1, "message": "Input file not found: nope.csv", "fix": "Check the path. Relative paths resolve from /data."},
+        "elapsed_ms": 5, "version": "0.0.0"
+      },
+      "text": "Error GM-E001 (input-not-found): Input file not found: nope.csv\n  Fix: Check the path. Relative paths resolve from /data."
+    }
+  ]
+}

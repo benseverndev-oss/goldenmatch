@@ -171,6 +171,11 @@ python_goldenanalysis:
   - 'packages/python/goldenanalysis/**'
 typescript:
   - 'packages/typescript/**'
+  # The output contract (ADR 0071): goldenmatch-js imports the catalog straight
+  # from the Python package and runs the shared conformance fixtures, so a
+  # change to either must re-run the TS lane.
+  - 'packages/python/goldenmatch/goldenmatch/output/contract/**'
+  - 'packages/python/goldenmatch/tests/output_conformance/**'
   - 'package.json'
   - 'pnpm-lock.yaml'
   - 'pnpm-workspace.yaml'

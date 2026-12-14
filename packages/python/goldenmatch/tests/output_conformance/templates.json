@@ -1,0 +1,29 @@
+{
+  "about": "render_template cases. Every renderer must produce `expected` exactly, or raise when `raises` is true. Hand-written: do not regenerate from an implementation.",
+  "cases": [
+    {"name": "int thousands", "template": "{n|int}", "params": {"n": 1234567}, "expected": "1,234,567"},
+    {"name": "int small", "template": "{n|int}", "params": {"n": 999}, "expected": "999"},
+    {"name": "int zero", "template": "{n|int}", "params": {"n": 0}, "expected": "0"},
+    {"name": "pct whole", "template": "{p|pct}", "params": {"p": 1.0}, "expected": "100%"},
+    {"name": "pct zero", "template": "{p|pct}", "params": {"p": 0}, "expected": "0%"},
+    {"name": "pct one decimal below 10", "template": "{p|pct}", "params": {"p": 0.045}, "expected": "4.5%"},
+    {"name": "pct tenths drop trailing zero", "template": "{p|pct}", "params": {"p": 0.08}, "expected": "8%"},
+    {"name": "pct rounds up into 10", "template": "{p|pct}", "params": {"p": 0.0999}, "expected": "10%"},
+    {"name": "pct tiny rounds to zero", "template": "{p|pct}", "params": {"p": 0.0004}, "expected": "0%"},
+    {"name": "pct half rounds up (not to even)", "template": "{p|pct}", "params": {"p": 0.125}, "expected": "13%"},
+    {"name": "pct float edge 0.145 is 14.4999...", "template": "{p|pct}", "params": {"p": 0.145}, "expected": "14%"},
+    {"name": "ms below a second", "template": "{t|ms}", "params": {"t": 999}, "expected": "999 ms"},
+    {"name": "ms one second", "template": "{t|ms}", "params": {"t": 1000}, "expected": "1.0 s"},
+    {"name": "ms tenths", "template": "{t|ms}", "params": {"t": 4040}, "expected": "4.0 s"},
+    {"name": "ms half rounds up", "template": "{t|ms}", "params": {"t": 4050}, "expected": "4.1 s"},
+    {"name": "ms just under a minute", "template": "{t|ms}", "params": {"t": 59999}, "expected": "1 min 0 s"},
+    {"name": "ms minutes", "template": "{t|ms}", "params": {"t": 90500}, "expected": "1 min 31 s"},
+    {"name": "plain str and int", "template": "{a} and {b}", "params": {"a": "x", "b": 3}, "expected": "x and 3"},
+    {"name": "no placeholders", "template": "Wrote:", "params": {}, "expected": "Wrote:"},
+    {"name": "missing parameter", "template": "{a}", "params": {}, "raises": true},
+    {"name": "unknown formatter", "template": "{a|money}", "params": {"a": 1}, "raises": true},
+    {"name": "raw float needs a formatter", "template": "{a}", "params": {"a": 0.5}, "raises": true},
+    {"name": "int formatter rejects float", "template": "{a|int}", "params": {"a": 1.5}, "raises": true},
+    {"name": "bool is not an int", "template": "{a|int}", "params": {"a": true}, "raises": true}
+  ]
+}

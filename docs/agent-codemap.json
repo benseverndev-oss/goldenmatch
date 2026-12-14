@@ -4,7 +4,7 @@
   "packages": {
     "goldenmatch": {
       "root": "packages/python/goldenmatch/goldenmatch",
-      "module_count": 485,
+      "module_count": 486,
       "modules": [
         {
           "module": "goldenmatch",
@@ -7091,6 +7091,22 @@
             "_quote",
             "_render",
             "write_csv_polars_parity"
+          ]
+        },
+        {
+          "module": "goldenmatch.output.contract",
+          "file": "packages/python/goldenmatch/goldenmatch/output/contract/__init__.py",
+          "purpose": "The output contract: one catalog for what every surface shows (ADR 0071).",
+          "defines": [
+            "_fmt_int",
+            "_fmt_ms",
+            "_fmt_pct",
+            "_half_up",
+            "format_error",
+            "format_notice",
+            "load_catalog",
+            "render_summary_text",
+            "render_template"
           ]
         },
         {
