@@ -189,6 +189,29 @@ Exit codes:
 
 Raw OS and Rust error text never appears without a catalog message around it.
 
+Shipped codes (catalog `errors`):
+
+| Code | Slug | Exit |
+|------|------|------|
+| GM-E001 | input-not-found | 1 |
+| GM-E002 | input-not-a-file | 1 |
+| GM-E003 | input-unreadable | 1 |
+| GM-E004 | config-not-found | 1 |
+| GM-E005 | config-invalid | 1 |
+| GM-E006 | column-not-found | 1 |
+| GM-E007 | autoconfig-failed | 1 |
+| GM-E900 | internal-error | 3 |
+
+- **Inputs** are checked before any work runs: missing, directory and (TypeScript)
+  unreadable format. Remote inputs (`s3://`, `https://`) are left to their readers.
+- **Config errors** name the setting: the pydantic location and message, or the YAML
+  line and column.
+- **Missing columns** are an input problem, exit 1. They used to exit 3 as an internal
+  error. `MissingColumnsError` is a `ValueError`, so existing handlers still catch it.
+- **Internal errors:** `--verbose` adds the traceback.
+- **TypeScript** raises no `GM-E006`/`GM-E007` yet: it runs no auto-config and does not
+  check config columns against the input (#3388).
+
 ## 7. Help (Phase 5)
 
 - Options are grouped into panels (Input, Matching, Output, Advanced).

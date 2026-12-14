@@ -21,6 +21,7 @@ import {
   renderTemplate,
   SUMMARY_SCHEMA,
   type ConfidenceLevel,
+  type ContractError,
   type Notice,
   type RunSummary,
 } from "./outputContract.js";
@@ -252,4 +253,21 @@ export function matchSummary(result: MatchResult, opts: SummaryOptions = {}): Ru
     elapsed_ms: result.elapsedMs ?? null,
     cli: opts.cli ?? "goldenmatch-js",
   });
+}
+
+/** The run summary of a failed run: `status: "error"` and the rendered catalog
+ *  error (`formatError`). Same shape as Python's `build_error_summary`. */
+export function buildErrorSummary(
+  command: "dedupe" | "match",
+  error: ContractError,
+  elapsedMs: number | null = null,
+): RunSummary {
+  return {
+    schema: SUMMARY_SCHEMA,
+    command,
+    status: "error",
+    error,
+    elapsed_ms: elapsedMs,
+    version: pkg.version,
+  } as unknown as RunSummary;
 }

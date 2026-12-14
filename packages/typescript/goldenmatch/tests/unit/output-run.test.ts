@@ -19,7 +19,8 @@ import {
   matchSummary,
   setOutput,
 } from "../../src/core/outputRun.js";
-import { renderSummaryText, SUMMARY_SCHEMA } from "../../src/core/outputContract.js";
+import { formatError, renderSummaryText, SUMMARY_SCHEMA } from "../../src/core/outputContract.js";
+import { CliFailure, classifyError } from "../../src/node/cli-errors.js";
 import { makeConfig, makeMatchkeyConfig, makeMatchkeyField } from "../../src/core/types.js";
 import { program } from "../../src/cli.js";
 import { handleTool } from "../../src/node/mcp/server.js";
@@ -335,5 +336,73 @@ describe("MCP tool results carry the run summary", () => {
     };
     expect(res.summary.command).toBe("match");
     expect(Number(res.summary.matched_records) + Number(res.summary.unmatched_records)).toBe(5);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// errors and exit codes (ADR 0071 PR 5)
+// ---------------------------------------------------------------------------
+
+async function runCliExit(args: string[]): Promise<{ stdout: string; stderr: string; exit: number }> {
+  const prev = process.exitCode;
+  process.exitCode = undefined;
+  try {
+    const out = await runCli(args);
+    return { ...out, exit: Number(process.exitCode ?? 0) };
+  } finally {
+    process.exitCode = prev;
+  }
+}
+
+describe("goldenmatch-js failures are catalog errors", () => {
+  it("a missing input is GM-E001, exit 1, shown even under --quiet", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "gm-err-"));
+    const missing = join(dir, "nope.csv");
+    const r = await runCliExit(["dedupe", missing, "-e", "email", "--quiet"]);
+    expect(r.exit).toBe(1);
+    expect(r.stdout).toBe("");
+    expect(r.stderr.split("\n")[0]).toBe(`Error GM-E001 (input-not-found): Input file not found: ${missing}`);
+    expect(r.stderr.split("\n")[1]).toMatch(/^ {2}Fix: Check the path\./);
+  });
+
+  it("a directory is GM-E002 and an unreadable format is GM-E003", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "gm-err-"));
+    expect((await runCliExit(["dedupe", dir])).stderr).toMatch(/^Error GM-E002 \(input-not-a-file\): /);
+    const yaml = join(dir, "x.yaml");
+    writeFileSync(yaml, "a: 1\n");
+    const r = await runCliExit(["dedupe", yaml]);
+    expect(r.exit).toBe(1);
+    expect(r.stderr.split("\n")[0]).toBe(`Error GM-E003 (input-unreadable): Could not read ${yaml}: unsupported format .yaml`);
+  });
+
+  it("config missing is GM-E004; broken YAML is GM-E005 with the line", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "gm-err-"));
+    const data = writeCsv(join(dir, "people.csv"), PEOPLE);
+    const missing = join(dir, "nope.yaml");
+    expect((await runCliExit(["dedupe", data, "-c", missing])).stderr.split("\n")[0]).toBe(
+      `Error GM-E004 (config-not-found): Config file not found: ${missing}`,
+    );
+    const bad = join(dir, "bad.yaml");
+    writeFileSync(bad, "matchkeys: [oops\n");
+    const r = await runCliExit(["match", data, data, "-c", bad]);
+    expect(r.exit).toBe(1);
+    expect(r.stderr).toContain(`Error GM-E005 (config-invalid): ${bad} is not a valid config: YAML syntax error at line 2`);
+  });
+
+  it("--json puts the error summary on stdout; it renders to the stderr text", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "gm-err-"));
+    const r = await runCliExit(["dedupe", join(dir, "nope.csv"), "--json"]);
+    expect(r.exit).toBe(1);
+    const doc = JSON.parse(r.stdout);
+    expect([doc.status, doc.error.code, doc.error.exit]).toEqual(["error", "GM-E001", 1]);
+    expect(renderSummaryText(doc)).toBe(r.stderr.replace(/\n$/, ""));
+  });
+
+  it("an unexpected failure is GM-E900, exit 3", () => {
+    const f = classifyError(new TypeError("x is undefined"));
+    expect([f.code, f.params.reason]).toEqual(["GM-E900", "TypeError: x is undefined"]);
+    expect(formatError(f.code, f.params).exit).toBe(3);
+    // A failure's message is the catalog message, for commands without catalog handling.
+    expect(new CliFailure("GM-E004", { path: "c.yaml" }).message).toBe("Config file not found: c.yaml");
   });
 });

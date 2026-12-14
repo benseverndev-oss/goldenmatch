@@ -130,6 +130,48 @@
       "exit": "input",
       "message": "Input file not found: {path}",
       "fix": "Check the path. Relative paths resolve from {cwd}."
+    },
+    "GM-E002": {
+      "slug": "input-not-a-file",
+      "exit": "input",
+      "message": "{path} is a directory, not a data file.",
+      "fix": "Pass the data file inside it."
+    },
+    "GM-E003": {
+      "slug": "input-unreadable",
+      "exit": "input",
+      "message": "Could not read {path}: {reason}",
+      "fix": "Check that the file is {formats}, and that you have permission to open it."
+    },
+    "GM-E004": {
+      "slug": "config-not-found",
+      "exit": "input",
+      "message": "Config file not found: {path}",
+      "fix": "Check the path, or leave out the config to let auto-config choose one."
+    },
+    "GM-E005": {
+      "slug": "config-invalid",
+      "exit": "input",
+      "message": "{path} is not a valid config: {reason}",
+      "fix": "Correct the setting named above, or leave out the config to let auto-config choose one."
+    },
+    "GM-E006": {
+      "slug": "column-not-found",
+      "exit": "input",
+      "message": "The config uses columns the input does not have: {missing}.",
+      "fix": "Columns in the input: {available}. Rename the fields in the config to match."
+    },
+    "GM-E007": {
+      "slug": "autoconfig-failed",
+      "exit": "input",
+      "message": "Auto-config could not choose a config for this data: {reason}",
+      "fix": "Pass a config, or check that the input has the columns you expect."
+    },
+    "GM-E900": {
+      "slug": "internal-error",
+      "exit": "internal",
+      "message": "goldenmatch failed unexpectedly: {reason}",
+      "fix": "This is a bug in goldenmatch. Please report it with the command you ran and this message: https://github.com/benseverndev-oss/goldenmatch/issues/new"
     }
   },
   "exit_codes": {

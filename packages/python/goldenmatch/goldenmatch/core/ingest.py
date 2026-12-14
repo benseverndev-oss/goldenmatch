@@ -18,6 +18,20 @@ logger = logging.getLogger(__name__)
 _TEXT_SUFFIXES = {".csv", ".txt", ".tsv", ".dat", ".tab", ".psv", ".log", ".asc"}
 
 
+
+class MissingColumnsError(ValueError):
+    """The config names columns the input does not have. A ``ValueError``, so
+    existing handlers still catch it; ``missing`` and ``available`` let a surface
+    report it as ``GM-E006`` (ADR 0071)."""
+
+    def __init__(self, missing: list[str], available: list[str]) -> None:
+        self.missing = list(missing)
+        self.available = list(available)
+        super().__init__(
+            f"Missing required columns: {self.missing}. Available columns: {self.available}"
+        )
+
+
 def _arrow_route_eligible(suffix: str, parse_mode: str, delimiter: str | None) -> bool:
     """True when ``suffix``/``parse_mode``/``delimiter`` hit a branch this
     function's polars path handles WITHOUT delegating to ``smart_load``.
@@ -312,4 +326,4 @@ def validate_columns(lf: pl.LazyFrame, required: list[str]) -> None:
     available = list(lf.collect_schema().names())
     missing = [c for c in required if c not in available]
     if missing:
-        raise ValueError(f"Missing required columns: {missing}. Available columns: {available}")
+        raise MissingColumnsError(missing, available)

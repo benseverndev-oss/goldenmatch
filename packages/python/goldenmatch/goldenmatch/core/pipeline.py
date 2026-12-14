@@ -2158,10 +2158,9 @@ def run_dedupe(
             # validate_columns parity: same message shape.
             _missing = [c for c in required if c not in frame.columns]
             if _missing:
-                raise ValueError(
-                    f"Missing required columns: {_missing}. "
-                    f"Available columns: {list(frame.columns)}"
-                )
+                from goldenmatch.core.ingest import MissingColumnsError
+
+                raise MissingColumnsError(_missing, list(frame.columns))
             frame = frame.with_literal_column("__source__", source_name)
             frame = frame.ensure_row_ids(offset=offset)
             offset += frame.height
@@ -5570,10 +5569,9 @@ def run_dedupe_df(
         _available = list(frame.columns)
         _missing = [c for c in required if c not in _available]
         if _missing:
-            raise ValueError(
-                f"Missing required columns: {_missing}. "
-                f"Available columns: {_available}"
-            )
+            from goldenmatch.core.ingest import MissingColumnsError
+
+            raise MissingColumnsError(_missing, _available)
     with stage("ingest_source_and_row_ids"):
         frame = frame.with_literal_column("__source__", source_name)
         frame = frame.ensure_row_ids(offset=0)

@@ -52,7 +52,7 @@ class TestMatchCmd:
             "--config", "/nonexistent/config.yaml",
         ])
         assert result.exit_code == 1
-        assert "Config error" in result.output
+        assert "Error GM-E004 (config-not-found): Config file not found: /nonexistent/config.yaml" in result.output
 
     def test_output_report(self, sample_csv, sample_csv_b, match_config):
         result = runner.invoke(app, [

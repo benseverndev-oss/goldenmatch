@@ -6,7 +6,15 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
-from goldenmatch.cli._summary import cli_run, emit_summary, enable_verbose_logging
+from goldenmatch.cli._summary import (
+    CliFailure,
+    check_inputs,
+    classify_exception,
+    cli_run,
+    describe_config_error,
+    emit_summary,
+    enable_verbose_logging,
+)
 from goldenmatch.cli.dedupe import _parse_file_source, _resolve_column_maps
 from goldenmatch.config.loader import load_config
 
@@ -14,7 +22,7 @@ console = Console()
 err_console = Console(stderr=True)
 
 
-@cli_run
+@cli_run("match")
 def match_cmd(
     target: str = typer.Argument(
         ..., help="Target file as path or path:source_name"
@@ -69,16 +77,20 @@ def match_cmd(
     # Parse target and reference files
     target_parsed = _parse_file_source(target)
     refs_parsed = [_parse_file_source(f) for f in against]
+    check_inputs([
+        fp for raw, (fp, _name) in zip([target, *against], [target_parsed, *refs_parsed])
+        if "://" not in raw  # remote inputs are left to their readers
+    ])
 
     # Load config - from file, or auto-detect from the target + references
     # (zero-config, mirroring `dedupe`).
     if config:
         try:
             cfg = load_config(config)
-        except (FileNotFoundError, ValueError) as exc:
-            if not quiet:
-                console.print(f"[red]Config error:[/red] {exc}")
-            raise typer.Exit(code=1)
+        except FileNotFoundError:
+            raise CliFailure("GM-E004", path=config) from None
+        except ValueError as exc:
+            raise CliFailure("GM-E005", path=config, reason=describe_config_error(exc)) from None
     else:
         from goldenmatch.core.autoconfig import auto_configure
         if verbose and not quiet:
@@ -86,9 +98,10 @@ def match_cmd(
         try:
             cfg = auto_configure([target_parsed, *refs_parsed])
         except Exception as exc:
-            if not quiet:
-                console.print(f"[red]Auto-config failed:[/red] {exc}")
-            raise typer.Exit(code=1)
+            failure = classify_exception(exc)
+            if failure.code == "GM-E900":
+                failure = CliFailure("GM-E007", reason=failure.params["reason"])
+            raise failure from None
 
     # Merge --exclude-columns into config (additive with YAML field).
     from goldenmatch._exclusions_schema import merge_exclude_columns_into_config
@@ -198,10 +211,8 @@ def match_cmd(
             output_report=output_report,
             match_mode=match_mode,
         )
-    except Exception as exc:
-        if not quiet:
-            console.print(f"[red]Runtime error:[/red] {exc}")
-        raise typer.Exit(code=3)
+    except Exception:
+        raise  # cli_run turns it into a catalog error
 
     # Print report
     if not quiet and results.get("report"):

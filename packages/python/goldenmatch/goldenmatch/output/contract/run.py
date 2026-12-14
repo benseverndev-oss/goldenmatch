@@ -298,3 +298,20 @@ def _shell_quote(s: str) -> str:
     import shlex
 
     return s if s and all(c.isalnum() or c in "-_./:@%+=," for c in s) else shlex.quote(s)
+
+
+def build_error_summary(
+    command: str, error: dict[str, Any], *, elapsed_ms: int | None = None
+) -> dict[str, Any]:
+    """The run summary of a failed run: ``status: "error"`` and the rendered
+    catalog error (``format_error``)."""
+    from goldenmatch import __version__
+
+    return {
+        "schema": SUMMARY_SCHEMA,
+        "command": command,
+        "status": "error",
+        "error": error,
+        "elapsed_ms": elapsed_ms,
+        "version": __version__,
+    }
