@@ -1,4 +1,25 @@
 import { defineConfig } from "tsup";
+import type { Plugin } from "esbuild";
+
+// The batteries entry (src/index.ts) re-exports `core/index` and registers the
+// fs / cluster / score kernels. With `splitting: false` esbuild would INLINE all
+// of them, so dist/index.{js,cjs} carried a full second copy of the core bundle
+// plus every default kernel's base64 (~2.5 MB) that dist/core/* already ships.
+// Keep those imports as runtime imports of the sibling dist files instead: the
+// kernel registries are process-wide slots (src/core/kernelSlot.ts), so state is
+// shared across bundles either way. Only imports FROM src/index.ts are rewritten.
+const BATTERIES_SIBLINGS = /^\.\/core\/(index|fsScore|clusterWasm|scoreWasm)\.js$/;
+const batteriesSiblings: Plugin = {
+  name: "batteries-siblings",
+  setup(build) {
+    build.onResolve({ filter: BATTERIES_SIBLINGS }, (args) => {
+      if (!/[\\/]src[\\/]index\.ts$/.test(args.importer)) return undefined;
+      // tsup runs this hook as esm for both formats, so the cjs bundle comes out
+      // requiring the .js files; scripts/trim_dist.mjs points it at .cjs.
+      return { path: args.path, external: true };
+    });
+  },
+};
 
 export default defineConfig({
   entry: {
@@ -96,7 +117,8 @@ export default defineConfig({
   splitting: false,
   treeshake: true,
   loader: { ".wasm": "copy" },
-  onSuccess: "node scripts/copy_wasm_artifact.mjs",
+  onSuccess: "node scripts/copy_wasm_artifact.mjs && node scripts/trim_dist.mjs",
+  esbuildPlugins: [batteriesSiblings],
   // Inline the tiny internal WASM plumbing (loader / enable-skeleton / registry)
   // so it is NOT a published runtime dep — it is not on npm and consumers never
   // import it directly. This bundles ONLY the plumbing; the wasm-bindgen glue
