@@ -21,7 +21,8 @@ import type {
 import { makeGoldenRulesConfig, getMatchkeys, makeBlockingConfig } from "./types.js";
 import { computeMatchkeys, addRowIds, addSourceColumn } from "./matchkey.js";
 import { applyStandardization } from "./standardize.js";
-import { buildBlocks } from "./blocker.js";
+import { buildBlocks, type BlockingStats } from "./blocker.js";
+import { logWarn, type RunContext } from "./outputRun.js";
 import {
   findExactMatches,
   scoreBlocksSequential,
@@ -56,6 +57,8 @@ export interface DedupeOptions {
   readonly memoryStore?: MemoryStore | null;
   /** Dataset label for memory operations. Defaults to "<DataFrame>". */
   readonly derivedDataset?: string;
+  /** Collects this run's notices for its summary (ADR 0071). */
+  readonly runContext?: RunContext;
 }
 
 // ---------------------------------------------------------------------------
@@ -244,7 +247,7 @@ async function _applyMemoryPre(
     }
   } catch (e) {
     // Swallow learner errors; never block scoring.
-    console.warn(`Memory learner failed: ${String(e)}`);
+    logWarn(`Memory learner failed: ${String(e)}`);
   }
 }
 
@@ -304,7 +307,7 @@ async function _applyMemoryPost(
     return [adjusted, stats];
   } catch (e) {
     const msg = String(e);
-    console.warn(`Memory applyCorrections failed: ${msg}`);
+    logWarn(`Memory applyCorrections failed: ${msg}`);
     return [
       scoredPairs.map((p) => ({ ...p })),
       {
@@ -409,6 +412,8 @@ export async function runDedupePipeline(
   const matchkeys: MatchkeyConfig[] = [...getMatchkeys(config)];
   const goldenRules = config.goldenRules ?? makeGoldenRulesConfig();
   const blockingConfig = config.blocking ?? makeBlockingConfig();
+  // Blocks dropped as oversized, reported once per run (GM-W004).
+  const blockingStats: BlockingStats = { skippedOversized: 0 };
   const acrossFilesOnly = options?.acrossFilesOnly ?? false;
   const memoryStore = options?.memoryStore ?? null;
   const derivedDataset = options?.derivedDataset ?? "<DataFrame>";
@@ -467,7 +472,7 @@ export async function runDedupePipeline(
       }
     } else if (mk.type === "weighted") {
       // Phase 2: weighted fuzzy matching — block then score
-      const blocks = buildBlocks(processed, blockingConfig);
+      const blocks = buildBlocks(processed, blockingConfig, blockingStats);
 
       const pairs = scoreBlocksSequential(blocks, mk, matchedPairKeys, {
         acrossFilesOnly,
@@ -479,7 +484,7 @@ export async function runDedupePipeline(
       }
     } else {
       // Phase 2b: genuine Fellegi-Sunter training + blocked scoring.
-      const blocks = buildBlocks(processed, blockingConfig);
+      const blocks = buildBlocks(processed, blockingConfig, blockingStats);
       const probabilistic = scoreProbabilisticBlocks(
         processed,
         blocks,
@@ -571,6 +576,10 @@ export async function runDedupePipeline(
     } else {
       unique.push(row);
     }
+  }
+
+  if (blockingStats.skippedOversized > 0) {
+    options?.runContext?.notice("GM-W004", { blocks: blockingStats.skippedOversized });
   }
 
   // ---- Step 9: Compute stats ----

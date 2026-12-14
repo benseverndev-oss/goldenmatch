@@ -5,7 +5,8 @@
  * Polars DataFrames become plain `Row[]` arrays (each row carries
  * `__row_id__` as a number).
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi, onTestFinished } from "vitest";
+import { setOutput } from "../../src/core/outputRun.js";
 
 import { InMemoryStore } from "../../src/core/memory/store.js";
 import {
@@ -258,6 +259,9 @@ describe("applyCorrections (re-anchor)", () => {
   });
 
   it("returns input unchanged with warning when __row_id__ column is missing", async () => {
+    // A library diagnostic: silent by default, visible under verbose (ADR 0071).
+    setOutput({ verbose: true });
+    onTestFinished(() => setOutput({ log: null }));
     const store = new InMemoryStore();
     const df1 = makeDf([
       { rowId: 1, name: "Acme Corp", zip: "10001" },

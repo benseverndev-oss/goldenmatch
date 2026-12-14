@@ -19,6 +19,7 @@ import { BudgetTracker, countTokensApprox } from "./budget.js";
 import type { BudgetSnapshot } from "./budget.js";
 import { llmScorePairs, LLMHttpError } from "./scorer.js";
 import type { LLMScoreResult } from "./scorer.js";
+import { logWarn } from "../outputRun.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -143,7 +144,7 @@ export async function llmClusterPairs(
         );
       } catch (err) {
         // eslint-disable-next-line no-console
-        console.warn(
+        logWarn(
           "llm_cluster call failed, falling back to pairwise:",
           err instanceof Error ? err.message : String(err),
         );

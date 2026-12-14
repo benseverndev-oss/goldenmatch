@@ -36,6 +36,7 @@ import type {
   CorrectionStats,
   MemoryStore,
 } from "./types.js";
+import { logWarn } from "../outputRun.js";
 
 // ---------------------------------------------------------------------------
 // Public types
@@ -146,7 +147,7 @@ export async function applyCorrections(
   const cols = df.length === 0 ? [] : Object.keys(df[0]!);
   if (df.length === 0 || !cols.includes(ROW_ID_COL)) {
     if (df.length > 0) {
-      console.warn(
+      logWarn(
         "DataFrame missing __row_id__ column, corrections cannot be applied",
       );
     }
@@ -274,7 +275,7 @@ export async function applyCorrections(
     const valsA = fieldVals.get(hit.resolvedA);
     const valsB = fieldVals.get(hit.resolvedB);
     if (valsA === undefined || valsB === undefined) {
-      console.warn(
+      logWarn(
         `Row ID(s) not in lookup for correction (${idA}, ${idB}), marking stale`,
       );
       adjusted.push([idA, idB, score]);

@@ -26,6 +26,7 @@ import { runDedupePipeline, runMatchPipeline } from "./pipeline.js";
 import { scoreField, scorePair, asString } from "./scorer.js";
 import { applyTransforms } from "./transforms.js";
 import { maybeSuggest, heal, serializeSuggestions } from "./suggest.js";
+import { RunContext } from "./outputRun.js";
 
 // ---------------------------------------------------------------------------
 // Options
@@ -56,6 +57,9 @@ export interface DedupeOptions {
   /** Apply-and-re-run the healer loop; returns the healed config + trail.
    *  Takes precedence over `suggest`. No-op unless wasm is registered. */
   readonly heal?: boolean;
+  /** Collect this run's notices here instead of a fresh context (the CLI
+   *  passes one with echo off and prints the notices in its summary). */
+  readonly runContext?: RunContext;
 }
 
 // ---------------------------------------------------------------------------
@@ -223,8 +227,19 @@ export async function dedupe(
   rows: readonly Row[],
   options?: DedupeOptions,
 ): Promise<DedupeResult> {
+  const ctx = options?.runContext ?? new RunContext();
+  const result = await dedupeRun(rows, options, ctx);
+  return { ...result, notices: [...ctx.notices], elapsedMs: ctx.elapsedMs() };
+}
+
+async function dedupeRun(
+  rows: readonly Row[],
+  options: DedupeOptions | undefined,
+  ctx: RunContext,
+): Promise<DedupeResult> {
   const config = buildConfigFromOptions(options);
   const result = await runDedupePipeline(rows, config, {
+    runContext: ctx,
     ...(options?.memoryStore !== undefined
       ? { memoryStore: options.memoryStore }
       : {}),
@@ -286,8 +301,10 @@ export async function match(
   reference: readonly Row[],
   options?: DedupeOptions,
 ): Promise<MatchResult> {
+  const ctx = options?.runContext ?? new RunContext();
   const config = buildConfigFromOptions(options);
-  return runMatchPipeline(target, reference, config, {
+  const result = await runMatchPipeline(target, reference, config, {
+    runContext: ctx,
     ...(options?.memoryStore !== undefined
       ? { memoryStore: options.memoryStore }
       : {}),
@@ -295,6 +312,7 @@ export async function match(
       ? { derivedDataset: options.derivedDataset }
       : {}),
   });
+  return { ...result, notices: [...ctx.notices], elapsedMs: ctx.elapsedMs() };
 }
 
 // ---------------------------------------------------------------------------

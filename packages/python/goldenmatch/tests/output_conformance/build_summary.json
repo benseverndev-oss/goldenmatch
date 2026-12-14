@@ -1,0 +1,60 @@
+{
+  "about": "build_summary inputs -> the summary object, minus volatile or runtime-specific fields (native, version). Hand-written; both languages must produce exactly this.",
+  "cases": [
+    {
+      "name": "dedupe with an explicit config",
+      "args": {
+        "command": "dedupe", "records": 5, "entities": 3, "duplicate_groups": 1, "matched_records": 3,
+        "outputs": [["deduplicated", "out/t_deduplicated.csv"], ["lineage", "out/t_lineage.json"]],
+        "input_files": ["people.csv"], "elapsed_ms": 812
+      },
+      "expected": {
+        "schema": "goldenmatch.run-summary/v1", "command": "dedupe", "status": "ok",
+        "records": 5, "entities": 3, "duplicate_groups": 1, "matched_records": 3, "match_rate": 0.6,
+        "confidence": null,
+        "outputs": [
+          {"kind": "deduplicated", "path": "out/t_deduplicated.csv", "description": "one row per entity"},
+          {"kind": "lineage", "path": "out/t_lineage.json", "description": "why each pair matched"}
+        ],
+        "notices": [], "next_steps": [], "elapsed_ms": 812
+      }
+    },
+    {
+      "name": "low confidence, a suggestion, quoted and unicode paths, the TS binary",
+      "args": {
+        "command": "dedupe", "records": 4000, "entities": 312, "duplicate_groups": 312, "matched_records": 4000,
+        "confidence": {"level": "red", "reason": "The clusters look unstable."},
+        "input_files": ["my data.csv", "José.csv"], "steps": ["suggest"], "cli": "goldenmatch-js"
+      },
+      "expected": {
+        "schema": "goldenmatch.run-summary/v1", "command": "dedupe", "status": "ok",
+        "records": 4000, "entities": 312, "duplicate_groups": 312, "matched_records": 4000, "match_rate": 1.0,
+        "confidence": {"level": "red", "reason": "The clusters look unstable."},
+        "outputs": [], "notices": [],
+        "next_steps": [
+          {"command": "goldenmatch-js review 'my data.csv' José.csv", "why": "check the uncertain clusters by hand"},
+          {"command": "goldenmatch-js dedupe 'my data.csv' José.csv --suggest", "why": "see config changes that may improve this result"}
+        ],
+        "elapsed_ms": null
+      }
+    },
+    {
+      "name": "match, with a quote inside a path",
+      "args": {
+        "command": "match", "records": 3, "matched_records": 2, "unmatched_records": 1,
+        "confidence": {"level": "amber", "reason": "Several checks are borderline."},
+        "input_files": ["it's.csv"]
+      },
+      "expected": {
+        "schema": "goldenmatch.run-summary/v1", "command": "match", "status": "ok",
+        "records": 3, "matched_records": 2, "unmatched_records": 1, "match_rate": 0.6666666666666666,
+        "confidence": {"level": "amber", "reason": "Several checks are borderline."},
+        "outputs": [], "notices": [],
+        "next_steps": [
+          {"command": "goldenmatch review 'it'\"'\"'s.csv'", "why": "check the uncertain clusters by hand"}
+        ],
+        "elapsed_ms": null
+      }
+    }
+  ]
+}

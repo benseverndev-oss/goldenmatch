@@ -5,7 +5,8 @@
  * Pure printing over an ALREADY-PRODUCED DedupeResult:
  *   --heal     -> print the applied trail + a "ran with the healed config" note.
  *   --suggest  -> print the serialized suggestions (kind -> rationale lines).
- *   (default)  -> print a one-line headroom hint to STDERR, ONLY when the free
+ *   (default)  -> print nothing; `healerHint` tells the CLI to add a
+ *                 `--suggest` next step to the run summary when the free
  *                 trigger fires. The trigger is read off `result.postflightReport`
  *                 via `headroomSignal` -- NEVER a second dedupe run (the cost
  *                 guarantee: the surface reuses the result `dedupe()` already
@@ -65,13 +66,14 @@ export function emitHealerSurface(
     return;
   }
 
-  // Default run: free one-line hint to STDERR, only when the trigger fires.
-  // Read off the already-produced postflight report -- no second dedupe.
-  const reason = headroomSignal(result.postflightReport);
-  if (reason !== null) {
-    writers.err(
-      `Hint: config may have headroom (${reason.detail}). ` +
-        "Re-run with --suggest for config suggestions, or --heal to auto-apply.\n",
-    );
-  }
+  // Default run: nothing here. The CLI offers `--suggest` as a next step in
+  // the run summary when `healerHint` says the free trigger fired.
+}
+
+/**
+ * Whether a default run should suggest `--suggest`: the free headroom trigger,
+ * read off the already-produced postflight report (never a second dedupe).
+ */
+export function healerHint(result: DedupeResult): boolean {
+  return headroomSignal(result.postflightReport) !== null;
 }

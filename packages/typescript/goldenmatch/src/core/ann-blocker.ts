@@ -12,6 +12,7 @@ import type { BlockResult, Row, ScoredPair } from "./types.js";
 import { makeScoredPair } from "./types.js";
 import { getEmbedder, type EmbedderOptions } from "./embedder.js";
 import { connectedComponents } from "./graphComponents.js";
+import { logWarn } from "./outputRun.js";
 
 // ---------------------------------------------------------------------------
 // Public option types
@@ -372,7 +373,7 @@ export interface CreateANNBlockerOptions extends ANNBlockerOptions {
   readonly efSearch?: number;
   /**
    * Override the warning sink when the fast-path is unavailable. Defaults to
-   * `console.warn`. Tests pass a spy here.
+   * `logWarn` (silent unless `setOutput({ verbose: true })`). Tests pass a spy here.
    */
   readonly onFallbackWarning?: (message: string) => void;
 }
@@ -416,7 +417,7 @@ export async function createANNBlocker(
   }
 
   if (!hnsw) {
-    const warn = options.onFallbackWarning ?? ((m: string) => console.warn(m));
+    const warn = options.onFallbackWarning ?? ((m: string) => logWarn(m));
     warn("hnswlib-node not installed; falling back to brute-force ANN");
     return new ANNBlocker(bruteOptions);
   }

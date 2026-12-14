@@ -17,6 +17,7 @@
 import type { BudgetConfig, MatchkeyConfig, Row, ScoredPair } from "./types.js";
 import { makeScoredPair } from "./types.js";
 import { BudgetTracker, countTokensApprox } from "./llm/budget.js";
+import { logWarn } from "./outputRun.js";
 
 // ---------------------------------------------------------------------------
 // Public types
@@ -430,7 +431,7 @@ export async function rerankPair(
       return await model.score(textA, textB);
     } catch (err) {
       // eslint-disable-next-line no-console
-      console.warn(
+      logWarn(
         "cross-encoder reranker failed, falling back to LLM:",
         err instanceof Error ? err.message : String(err),
       );
@@ -456,7 +457,7 @@ export async function rerankPair(
     return score ?? NaN;
   } catch (err) {
     // eslint-disable-next-line no-console
-    console.warn(
+    logWarn(
       "cross-encoder LLM score failed:",
       err instanceof Error ? err.message : String(err),
     );
@@ -532,7 +533,7 @@ export async function rerankTopPairs(
       ceModel = getCrossEncoderModel(options);
     } catch (err) {
       // eslint-disable-next-line no-console
-      console.warn(
+      logWarn(
         "cross-encoder load failed, falling back to LLM:",
         err instanceof Error ? err.message : String(err),
       );
@@ -560,7 +561,7 @@ export async function rerankTopPairs(
         continue;
       } catch (err) {
         // eslint-disable-next-line no-console
-        console.warn(
+        logWarn(
           "cross-encoder inference failed, falling back to LLM for remaining pairs:",
           err instanceof Error ? err.message : String(err),
         );
@@ -591,7 +592,7 @@ export async function rerankTopPairs(
       // Degrade gracefully: keep original score for this pair.
       if (!loggedLlmError) {
         // eslint-disable-next-line no-console
-        console.warn(
+        logWarn(
           "rerank LLM call failed for pair; keeping original score. First error:",
           err instanceof Error ? err.message : String(err),
         );

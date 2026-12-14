@@ -10,7 +10,7 @@
  * end-to-end default `dedupe()` + emit runs the pipeline exactly once.
  */
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { emitHealerSurface } from "../../src/node/cli-healer.js";
+import { emitHealerSurface, healerHint } from "../../src/node/cli-healer.js";
 import type { DedupeResult, SerializedSuggestion } from "../../src/core/types.js";
 import type { PostflightReport } from "../../src/core/autoconfigVerify.js";
 import { makeConfig } from "../../src/core/types.js";
@@ -156,17 +156,15 @@ describe("emitHealerSurface --heal", () => {
 // ---------------------------------------------------------------------------
 
 describe("emitHealerSurface default run", () => {
-  it("prints the headroom hint to STDERR when the trigger fires", () => {
+  it("prints nothing when the trigger fires; healerHint offers --suggest instead", () => {
     const w = writers();
     // Bimodal distribution (no unimodal advisory) => headroomSignal fires.
-    emitHealerSurface(
-      baseResult({ postflightReport: postflight({ adjustments: [], advisories: [] }) }),
-      {},
-      w.writers,
-    );
+    const result = baseResult({ postflightReport: postflight({ adjustments: [], advisories: [] }) });
+    emitHealerSurface(result, {}, w.writers);
     expect(w.out).toHaveLength(0);
-    expect(w.err.join("")).toContain("Hint: config may have headroom");
-    expect(w.err.join("")).toContain("--suggest");
+    // The hint now rides the run summary as a "Next:" step (ADR 0071).
+    expect(w.err).toHaveLength(0);
+    expect(healerHint(result)).toBe(true);
   });
 
   it("stays silent when the trigger does NOT fire (unimodal / healthy)", () => {
@@ -188,6 +186,7 @@ describe("emitHealerSurface default run", () => {
     const w = writers();
     emitHealerSurface(baseResult({}), {}, w.writers);
     expect(w.err).toHaveLength(0);
+    expect(healerHint(baseResult({}))).toBe(false);
   });
 });
 

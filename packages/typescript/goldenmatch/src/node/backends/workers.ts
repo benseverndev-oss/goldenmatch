@@ -27,6 +27,7 @@ import type {
   ScoredPair,
 } from "../../core/types.js";
 import { pairKey } from "../../core/cluster.js";
+import { logWarn } from "../../core/outputRun.js";
 
 export interface WorkerPoolOptions {
   /** Max blocks scored concurrently per batch. Defaults to 4. */
@@ -143,7 +144,7 @@ export async function scoreBlocksParallel(
     const m = mod as any;
     PiscinaCtor = m.Piscina ?? m.default ?? m;
   } catch {
-    console.warn(
+    logWarn(
       "piscina not installed; falling back to Promise.all concurrency. " +
         "Install `piscina` as a peer dep for true worker-thread parallelism.",
     );
