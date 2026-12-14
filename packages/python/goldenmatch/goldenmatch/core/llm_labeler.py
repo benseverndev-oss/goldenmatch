@@ -128,8 +128,12 @@ def estimate_cost(n_pairs: int, provider: str) -> float:
 
 # ── Single pair labeling ──────────────────────────────────────────────────
 
-def _call_anthropic(prompt: str, api_key: str, model: str) -> str:
-    """Call Anthropic API."""
+_DEFAULT_ANTHROPIC_BASE_URL = "https://api.anthropic.com"
+_DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1"
+
+
+def _anthropic_client(api_key: str):
+    """Build an Anthropic client, guarding against an empty ANTHROPIC_BASE_URL."""
     try:
         import anthropic
     except ImportError:
@@ -137,7 +141,30 @@ def _call_anthropic(prompt: str, api_key: str, model: str) -> str:
             "LLM boost requires the anthropic package. "
             "Install with: pip install goldenmatch[llm]"
         )
-    client = anthropic.Anthropic(api_key=api_key)
+    base_url = (os.environ.get("ANTHROPIC_BASE_URL") or "").strip() or _DEFAULT_ANTHROPIC_BASE_URL
+    return anthropic.Anthropic(api_key=api_key, base_url=base_url)
+
+
+def _openai_client(api_key: str):
+    """Build an OpenAI client, honoring GOLDENMATCH_LLM_BASE_URL / OPENAI_BASE_URL."""
+    try:
+        import openai
+    except ImportError:
+        raise ImportError(
+            "LLM boost requires the openai package. "
+            "Install with: pip install goldenmatch[llm]"
+        )
+    base_url = (
+        (os.environ.get("GOLDENMATCH_LLM_BASE_URL") or "").strip()
+        or (os.environ.get("OPENAI_BASE_URL") or "").strip()
+        or _DEFAULT_OPENAI_BASE_URL
+    )
+    return openai.OpenAI(api_key=api_key, base_url=base_url)
+
+
+def _call_anthropic(prompt: str, api_key: str, model: str) -> str:
+    """Call Anthropic API."""
+    client = _anthropic_client(api_key)
     response = client.messages.create(
         model=model,
         max_tokens=10,
@@ -148,14 +175,7 @@ def _call_anthropic(prompt: str, api_key: str, model: str) -> str:
 
 def _call_openai(prompt: str, api_key: str, model: str) -> str:
     """Call OpenAI API."""
-    try:
-        import openai
-    except ImportError:
-        raise ImportError(
-            "LLM boost requires the openai package. "
-            "Install with: pip install goldenmatch[llm]"
-        )
-    client = openai.OpenAI(api_key=api_key)
+    client = _openai_client(api_key)
     response = client.chat.completions.create(
         model=model,
         max_tokens=10,
@@ -164,15 +184,77 @@ def _call_openai(prompt: str, api_key: str, model: str) -> str:
     return response.choices[0].message.content
 
 
+# A required boolean, asked for as structured output: no free text to parse.
+_LABEL_SCHEMA = {
+    "type": "object",
+    "properties": {"same_entity": {"type": "boolean"}},
+    "required": ["same_entity"],
+    "additionalProperties": False,
+}
+_LABEL_TOOL = "record_match"
+
+
+def _same_entity(answer) -> bool | None:
+    """The `same_entity` boolean from a structured answer, or None if it is missing."""
+    if isinstance(answer, dict) and isinstance(answer.get("same_entity"), bool):
+        return answer["same_entity"]
+    return None
+
+
+def _label_anthropic(prompt: str, api_key: str, model: str) -> bool | None:
+    """Ask Anthropic for the label as the input of one forced tool call."""
+    client = _anthropic_client(api_key)
+    response = client.messages.create(
+        model=model,
+        max_tokens=100,
+        tools=[{
+            "name": _LABEL_TOOL,
+            "description": "Record whether the two records are the same real-world entity.",
+            "input_schema": _LABEL_SCHEMA,
+        }],
+        tool_choice={"type": "tool", "name": _LABEL_TOOL},
+        messages=[{"role": "user", "content": prompt}],
+    )
+    for block in response.content:
+        if getattr(block, "type", None) == "tool_use":
+            return _same_entity(block.input)
+    return None
+
+
+def _label_openai(prompt: str, api_key: str, model: str) -> bool | None:
+    """Ask OpenAI for the label as a strict JSON-schema response."""
+    client = _openai_client(api_key)
+    response = client.chat.completions.create(
+        model=model,
+        max_tokens=50,
+        temperature=0,
+        messages=[{"role": "user", "content": prompt}],
+        response_format={
+            "type": "json_schema",
+            "json_schema": {"name": _LABEL_TOOL, "strict": True, "schema": _LABEL_SCHEMA},
+        },
+    )
+    if not response.choices:
+        return None
+    try:
+        return _same_entity(json.loads(response.choices[0].message.content or ""))
+    except (ValueError, TypeError):
+        return None
+
+
 def _call_llm_with_retry(
     prompt: str, provider: str, api_key: str, model: str, max_retries: int = 3,
-) -> str:
-    """Call LLM with exponential backoff retry."""
-    call_fn = _call_anthropic if provider == "anthropic" else _call_openai
+    call_fn=None,
+):
+    """Call LLM with exponential backoff retry. Free text unless `call_fn` says otherwise."""
+    if call_fn is None:
+        call_fn = _call_anthropic if provider == "anthropic" else _call_openai
 
     for attempt in range(max_retries):
         try:
             return call_fn(prompt, api_key, model)
+        except ImportError:
+            raise
         except Exception as e:
             if attempt == max_retries - 1:
                 raise
@@ -186,18 +268,10 @@ def label_pair(
     record_a: dict, record_b: dict, columns: list[str],
     context: str, provider: str, api_key: str, model: str,
 ) -> bool | None:
-    """Ask the LLM if two records are the same entity."""
+    """Ask the LLM if two records are the same entity. None if it gave no usable answer."""
     prompt = build_prompt(record_a, record_b, columns, context)
-    response = _call_llm_with_retry(prompt, provider, api_key, model)
-    result = parse_response(response)
-
-    if result is None:
-        # Retry with stricter prompt
-        strict_prompt = prompt + "\n\nYou must reply with exactly one word: yes or no"
-        response = _call_llm_with_retry(strict_prompt, provider, api_key, model)
-        result = parse_response(response)
-
-    return result
+    call_fn = _label_anthropic if provider == "anthropic" else _label_openai
+    return _call_llm_with_retry(prompt, provider, api_key, model, call_fn=call_fn)
 
 
 # ── Batch labeling ────────────────────────────────────────────────────────

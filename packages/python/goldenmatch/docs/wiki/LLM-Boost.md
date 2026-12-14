@@ -13,6 +13,8 @@ export ANTHROPIC_API_KEY=sk-ant-...
 export OPENAI_API_KEY=sk-...
 ```
 
+Each pair is labeled as structured output: a required `same_entity` boolean (a forced tool call on Anthropic, a strict JSON schema at `temperature=0` on OpenAI), so there is no free-text reply to parse. To send labeling calls through a compatible proxy or gateway, set `ANTHROPIC_BASE_URL` or `OPENAI_BASE_URL` (or `GOLDENMATCH_LLM_BASE_URL` for OpenAI-compatible endpoints).
+
 ## Usage
 
 ```bash
