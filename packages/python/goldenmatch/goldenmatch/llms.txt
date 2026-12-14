@@ -22,7 +22,7 @@ Every interface above returns the same JSON shape from `goldenmatch.web.controll
 GoldenMatch doesn't require structured data. Extract matchable records from PDFs/images (cards, forms, invoices, scanned directories) against a schema you control, then dedupe them. Two-step: `suggest_schema_from_file(sample)` proposes a schema (review it), `ingest_documents(paths, schema)` returns a DataFrame -> `dedupe_df(df, exclude_columns=["_source_file","_source_page","_extract_confidence"])`. Python: `from goldenmatch.documents import ingest_documents`. CLI: `goldenmatch ingest-docs {suggest-schema, run}`. MCP tools + A2A skills: `documents_suggest_schema`, `documents_ingest`. REST: `POST /api/v1/documents/{suggest-schema, ingest}`. Web UI: `/documents`. Needs `goldenmatch[documents]` + an OpenAI vision key (`OPENAI_API_KEY_PERSONAL`; default `gpt-4o`). Docs: https://docs.bensevern.dev/docs/goldenmatch/documents
 
 ## Install
-- `pip install goldenmatch` (native acceleration ships by default on common platforms)
+- `pip install goldenmatch` (native acceleration ships by default on macOS, Windows x64 and glibc Linux x86_64/arm64). Verify with `goldenmatch info` (`Native kernel: loaded`); without it everything runs on a pure-Python fallback several times to tens of times slower. Don't install with `--no-deps`.
 - Document ingest (PDF/image -> records): `pip install goldenmatch[documents]`
 - TypeScript: `npm install goldenmatch`
 - Quality scanning: `pip install goldenmatch[quality]`
@@ -144,7 +144,7 @@ GoldenMatch is the headline package of a 6-package suite that composes into one 
 - `config_weaknesses` (#1064, v2.2.0): deterministic, offline config-critique tool — explains where an auto-built config is risky and maps each finding to one concrete fix.
 - Correlated survivorship (#1047/#1055, v2.1.0): `FieldGroupSpec` + `DomainPack.groups` keep correlated fields (street/city/postcode) in lock-step from one winning source; `anchor`/`allow_fill` group-winner strategy; provenance surfaced through lineage, explain, MCP, review queue.
 - Chunked PPRL linkage (#1054, v2.1.0): streams Party B in blocks; peak memory ~9-14x lower, byte-identical output.
-- Native-dispatch telemetry (#1048, v2.1.0): `result.native` reports whether the scoring hot path used the Rust kernel; warns on a silently-slow Python fallback.
+- Native-dispatch telemetry (#1048, v2.1.0): `result.native` reports whether the scoring hot path used the Rust kernel; warns on a silently-slow Python fallback. If the kernel is missing entirely, the first run logs one WARNING naming the reason (not installed / no wheel for this platform / failed to load) and the fix, and `result.native.unavailable_reason` carries it; `GOLDENMATCH_NATIVE=0` chooses pure Python deliberately and silences it.
 
 ## Docs
 - [Full docs](https://docs.bensevern.dev/docs/goldenmatch/overview): 22 guides

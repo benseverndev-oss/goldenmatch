@@ -294,6 +294,91 @@ def reset_native_dispatch_log() -> None:
     _DISPATCH_LOG.clear()
 
 
+_UNAVAILABLE_WARNED = False
+
+
+def _unsupported_platform() -> str | None:
+    """Describe this platform if ``goldenmatch-native`` publishes NO prebuilt
+    wheel for it, else ``None``. Mirrors the wheels release.yml builds: abi3
+    cp311 for macOS (x86_64 + arm64), Windows AMD64, and manylinux_2_28 glibc
+    Linux x86_64 / aarch64. Keep in step with the dependency marker in
+    pyproject.toml."""
+    import platform
+    import sys
+    import sysconfig
+
+    if sysconfig.get_config_var("Py_GIL_DISABLED"):
+        return "free-threaded Python (abi3 wheels cannot load on it)"
+    machine = platform.machine()
+    if sys.platform == "darwin":
+        return None
+    if sys.platform == "win32":
+        return None if machine.upper() == "AMD64" else f"Windows on {machine}"
+    if sys.platform.startswith("linux"):
+        if machine not in ("x86_64", "aarch64"):
+            return f"Linux on {machine}"
+        libc, version = platform.libc_ver()
+        if libc != "glibc":
+            return "Linux with musl libc (e.g. Alpine); the wheels need glibc"
+        try:
+            if tuple(int(x) for x in version.split(".")[:2]) < (2, 28):
+                return f"Linux with glibc {version}; the wheels need glibc 2.28+"
+        except ValueError:
+            pass
+        return None
+    return f"{sys.platform} on {machine}"
+
+
+def native_unavailable_reason() -> str | None:
+    """Why the native kernel is not loaded, or ``None`` when it is.
+
+    One of: the wheel is installed but failed to load; there is no prebuilt
+    wheel for this platform; or ``goldenmatch-native`` simply is not installed
+    (e.g. ``pip install --no-deps``). Surfaced in the slow-path warning,
+    ``result.native`` and ``goldenmatch info``.
+    """
+    if _native is not None:
+        return None
+    if _NATIVE_IMPORT_ERROR is not None:
+        err = _NATIVE_IMPORT_ERROR
+        return f"goldenmatch-native is installed but failed to load ({type(err).__name__}: {err})"
+    plat = _unsupported_platform()
+    if plat is not None:
+        return f"no prebuilt goldenmatch-native wheel for {plat}"
+    return "goldenmatch-native is not installed"
+
+
+def _native_fix_hint() -> str:
+    if _NATIVE_IMPORT_ERROR is not None:
+        return "reinstall it: pip install --force-reinstall goldenmatch-native"
+    if _unsupported_platform() is not None:
+        return (
+            "pip install goldenmatch-native builds it from source, which needs a "
+            "Rust toolchain (https://rustup.rs)"
+        )
+    return "pip install goldenmatch-native (or reinstall goldenmatch without --no-deps)"
+
+
+def _warn_native_unavailable() -> None:
+    """Once per process, when a dispatch runs with no kernel loaded under
+    ``auto``: say so, why, and how to fix it. Lives on the dispatch gate so
+    every entry point (Python API, CLI, MCP) gets it. Before this the missing
+    kernel was silent: the slow-path warning only covered "kernel loaded but
+    unused", so users and their agents ran 6-28x slower without being told."""
+    global _UNAVAILABLE_WARNED
+    if _UNAVAILABLE_WARNED or _native is not None:
+        return
+    _UNAVAILABLE_WARNED = True
+    logger.warning(
+        "goldenmatch is running WITHOUT its native (Rust) kernel, on the "
+        "pure-Python fallback, which is several times to tens of times slower. "
+        "Reason: %s. Fix: %s. Set GOLDENMATCH_NATIVE=0 to choose the pure-Python "
+        "path deliberately and silence this warning.",
+        native_unavailable_reason(),
+        _native_fix_hint(),
+    )
+
+
 def native_module() -> Any:
     """The imported ``goldenmatch._native`` module (typed ``Any`` — its kernels
     are dynamically loaded), or ``None`` if unavailable. Call sites must guard
@@ -341,7 +426,9 @@ def native_enabled(component: str, symbol: str | None = None) -> bool:
     # auto / unset: Rust is the reference -- run native wherever the component's
     # kernel symbol exists on this wheel; pure-Python is the lossy fallback. The
     # only auto exceptions are _FALLBACK_ONLY (known-divergent kernels).
-    if _native is not None and not _AUTO_HINT_LOGGED:
+    if _native is None:
+        _warn_native_unavailable()
+    elif not _AUTO_HINT_LOGGED:
         _AUTO_HINT_LOGGED = True
         logger.info(
             "goldenmatch native kernel available; running under GOLDENMATCH_NATIVE=auto "
@@ -390,6 +477,8 @@ class NativeDispatchSummary:
         hot_path_native: the scoring hot path ran ENTIRELY on the kernel (every
             hot-path dispatch went native, none fell back). The signal #1048
             wanted: ``True`` means scoring really used the kernel.
+        unavailable_reason: why the kernel is not loaded (no wheel for this
+            platform, not installed, failed to load), or None when it is.
     """
 
     available: bool
@@ -398,6 +487,8 @@ class NativeDispatchSummary:
     ran_native: bool = False
     hot_path_exercised: bool = False
     hot_path_native: bool = False
+    # Why the kernel is not loaded (None when it is): see native_unavailable_reason().
+    unavailable_reason: str | None = None
 
     @property
     def hot_path_native_calls(self) -> int:
@@ -431,6 +522,7 @@ class NativeDispatchSummary:
         return (
             f"native(available={self.available}, mode={self.mode}, "
             f"ran_native={self.ran_native}, hot_path_native={self.hot_path_native}"
+            f"{'; unavailable: ' + self.unavailable_reason if self.unavailable_reason else ''}"
             f"{'; ' + comps if comps else ''})"
         )
 
@@ -476,6 +568,7 @@ def summarize_native_dispatch(
         ran_native=ran_native,
         hot_path_exercised=hot_exercised,
         hot_path_native=hot_native,
+        unavailable_reason=native_unavailable_reason(),
     )
 
 
@@ -538,5 +631,8 @@ def warn_if_slow_path(
 
 
 def reset_slow_path_warned() -> None:
-    """Clear the per-process slow-path warn-once guard (test isolation)."""
+    """Clear the per-process warn-once guards (slow path + kernel unavailable);
+    test isolation."""
     _SLOW_PATH_WARNED.clear()
+    global _UNAVAILABLE_WARNED
+    _UNAVAILABLE_WARNED = False

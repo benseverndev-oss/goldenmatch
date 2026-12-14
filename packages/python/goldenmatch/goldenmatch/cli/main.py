@@ -369,7 +369,7 @@ def score_cmd(
 
 @app.command("info")
 def info_cmd() -> None:
-    """Show package info: version + available scorers/strategies/blocking/transforms."""
+    """Show package info: version, native-kernel status, available scorers/strategies/blocking/transforms."""
     from typing import get_args
 
     from goldenmatch.config.schemas import (
@@ -385,6 +385,13 @@ def info_cmd() -> None:
     typer.echo(f"Strategies: {', '.join(sorted(VALID_STRATEGIES))}")
     typer.echo(f"Blocking: {', '.join(sorted(blocking))}")
     typer.echo(f"Transforms: {', '.join(sorted(VALID_SIMPLE_TRANSFORMS))}")
+    from goldenmatch.core._native_loader import native_unavailable_reason
+
+    _why = native_unavailable_reason()
+    typer.echo(
+        "Native kernel: loaded" if _why is None
+        else f"Native kernel: NOT loaded, running the slow pure-Python fallback ({_why})"
+    )
 
 
 @app.command("profile")
