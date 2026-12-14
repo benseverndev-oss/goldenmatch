@@ -1945,9 +1945,7 @@ def _match_counts(matched: Any, unmatched: Any) -> tuple[int, int]:
     cols = _frame_columns(matched)
     if "__row_id__" in cols:
         if hasattr(matched, "num_rows"):  # pa.Table
-            import pyarrow.compute as _pc
-
-            return int(_pc.count_distinct(matched.column("__row_id__")).as_py()), n_unmatched
+            return len(matched.column("__row_id__").unique()), n_unmatched
         return int(matched["__row_id__"].n_unique()), n_unmatched
     return _frame_height(matched), n_unmatched
 
