@@ -2654,18 +2654,25 @@
               "help": "Path to YAML config file (optional - auto-detects if omitted)"
             },
             {
-              "name": "--tui",
+              "name": "--across-files-only",
               "type": "boolean",
               "required": false,
               "default": "False",
-              "help": "Open the interactive review TUI instead of running directly (auto-config path only)."
+              "help": "Only match across different sources"
             },
             {
-              "name": "--no-tui",
+              "name": "--auto-fix",
               "type": "boolean",
               "required": false,
               "default": "False",
-              "help": "Deprecated: non-interactive is now the default. Accepted for back-compat (no-op)."
+              "help": "Run auto-fix before matching"
+            },
+            {
+              "name": "--exclude-columns",
+              "type": "text",
+              "required": false,
+              "default": "None",
+              "help": "Comma-separated columns to skip across the suite. GoldenMatch auto-config never picks these for matchkeys/blocking; GoldenFlow transforms skip them entirely. Layered with config.exclude_columns when both are present."
             },
             {
               "name": "--model",
@@ -2675,25 +2682,46 @@
               "help": "Override embedding model selection"
             },
             {
+              "name": "--auto-block",
+              "type": "boolean",
+              "required": false,
+              "default": "False",
+              "help": "Auto-suggest blocking keys"
+            },
+            {
+              "name": "--anomalies",
+              "type": "boolean",
+              "required": false,
+              "default": "False",
+              "help": "Detect suspicious/fake records"
+            },
+            {
+              "name": "--llm-boost",
+              "type": "boolean",
+              "required": false,
+              "default": "False",
+              "help": "Boost accuracy with LLM-labeled training data"
+            },
+            {
+              "name": "--llm-provider",
+              "type": "text",
+              "required": false,
+              "default": "None",
+              "help": "LLM provider: auto, anthropic, or openai"
+            },
+            {
+              "name": "--backend",
+              "type": "text",
+              "required": false,
+              "default": "None",
+              "help": "Processing backend: default, bucket, chunked, ray, duckdb"
+            },
+            {
               "name": "--preview",
               "type": "boolean",
               "required": false,
               "default": "False",
               "help": "Preview results without writing files"
-            },
-            {
-              "name": "--preview-size",
-              "type": "integer",
-              "required": false,
-              "default": "10000",
-              "help": "Number of records for preview sample"
-            },
-            {
-              "name": "--preview-random",
-              "type": "boolean",
-              "required": false,
-              "default": "False",
-              "help": "Deprecated no-op: accepted for back-compat but not applied (preview uses the first N)."
             },
             {
               "name": "--output-golden",
@@ -2752,27 +2780,6 @@
               "help": "Generate summary report"
             },
             {
-              "name": "--html-report",
-              "type": "boolean",
-              "required": false,
-              "default": "False",
-              "help": "Generate standalone HTML report"
-            },
-            {
-              "name": "--dashboard",
-              "type": "boolean",
-              "required": false,
-              "default": "False",
-              "help": "Generate before/after data quality dashboard"
-            },
-            {
-              "name": "--across-files-only",
-              "type": "boolean",
-              "required": false,
-              "default": "False",
-              "help": "Only match across different sources"
-            },
-            {
               "name": "--output-dir",
               "type": "text",
               "required": false,
@@ -2794,46 +2801,11 @@
               "help": "Run name for output files"
             },
             {
-              "name": "--auto-fix",
-              "type": "boolean",
-              "required": false,
-              "default": "False",
-              "help": "Run auto-fix before matching"
-            },
-            {
-              "name": "--auto-block",
-              "type": "boolean",
-              "required": false,
-              "default": "False",
-              "help": "Auto-suggest blocking keys"
-            },
-            {
-              "name": "--chunked",
-              "type": "boolean",
-              "required": false,
-              "default": "False",
-              "help": "Deprecated no-op: use --backend chunked for large-dataset chunked processing."
-            },
-            {
-              "name": "--chunk-size",
-              "type": "integer",
-              "required": false,
-              "default": "100000",
-              "help": "Records per chunk in chunked mode"
-            },
-            {
               "name": "--diff",
               "type": "boolean",
               "required": false,
               "default": "False",
               "help": "Generate before/after CSV diff"
-            },
-            {
-              "name": "--diff-html",
-              "type": "boolean",
-              "required": false,
-              "default": "False",
-              "help": "Deprecated no-op: accepted for back-compat but not generated; use --diff for a CSV diff."
             },
             {
               "name": "--merge-preview",
@@ -2843,60 +2815,32 @@
               "help": "Show merge preview (what will change) without writing"
             },
             {
-              "name": "--anomalies",
+              "name": "--verbose",
               "type": "boolean",
               "required": false,
               "default": "False",
-              "help": "Detect suspicious/fake records"
+              "help": "Also show progress, auto-config telemetry, info notes and goldenmatch's logs."
             },
             {
-              "name": "--anomaly-sensitivity",
-              "type": "text",
-              "required": false,
-              "default": "'medium'",
-              "help": "Deprecated no-op: accepted for back-compat but not applied (anomaly sensitivity is fixed)."
-            },
-            {
-              "name": "--llm-boost",
+              "name": "--quiet",
               "type": "boolean",
               "required": false,
               "default": "False",
-              "help": "Boost accuracy with LLM-labeled training data"
+              "help": "Print nothing unless the run fails."
             },
             {
-              "name": "--llm-retrain",
+              "name": "--json",
               "type": "boolean",
               "required": false,
               "default": "False",
-              "help": "Force re-labeling (ignore saved model)"
+              "help": "Print the run summary as one JSON document on stdout (goldenmatch.run-summary/v1) and nothing else."
             },
             {
-              "name": "--llm-provider",
-              "type": "text",
+              "name": "--tui",
+              "type": "boolean",
               "required": false,
-              "default": "None",
-              "help": "LLM provider: auto, anthropic, or openai"
-            },
-            {
-              "name": "--llm-max-labels",
-              "type": "integer",
-              "required": false,
-              "default": "500",
-              "help": "Max pairs to label with LLM"
-            },
-            {
-              "name": "--backend",
-              "type": "text",
-              "required": false,
-              "default": "None",
-              "help": "Processing backend: default, bucket, chunked, ray, duckdb"
-            },
-            {
-              "name": "--exclude-columns",
-              "type": "text",
-              "required": false,
-              "default": "None",
-              "help": "Comma-separated columns to skip across the suite. GoldenMatch auto-config never picks these for matchkeys/blocking; GoldenFlow transforms skip them entirely. Layered with config.exclude_columns when both are present."
+              "default": "False",
+              "help": "Open the interactive review TUI instead of running directly (auto-config path only)."
             },
             {
               "name": "--show-controller",
@@ -2920,25 +2864,88 @@
               "help": "Apply the suggestion heal loop and print the applied trail."
             },
             {
-              "name": "--verbose",
+              "name": "--no-tui",
               "type": "boolean",
               "required": false,
               "default": "False",
-              "help": "Also show progress, auto-config telemetry, info notes and goldenmatch's logs."
+              "help": "Deprecated: non-interactive is now the default. Accepted for back-compat (no-op)."
             },
             {
-              "name": "--quiet",
-              "type": "boolean",
+              "name": "--preview-size",
+              "type": "integer",
               "required": false,
-              "default": "False",
-              "help": "Print nothing unless the run fails."
+              "default": "10000",
+              "help": "Number of records for preview sample"
             },
             {
-              "name": "--json",
+              "name": "--preview-random",
               "type": "boolean",
               "required": false,
               "default": "False",
-              "help": "Print the run summary as one JSON document on stdout (goldenmatch.run-summary/v1) and nothing else."
+              "help": "Deprecated no-op: accepted for back-compat but not applied (preview uses the first N)."
+            },
+            {
+              "name": "--html-report",
+              "type": "boolean",
+              "required": false,
+              "default": "False",
+              "help": "Not implemented: accepted for back-compat, writes nothing."
+            },
+            {
+              "name": "--dashboard",
+              "type": "boolean",
+              "required": false,
+              "default": "False",
+              "help": "Not implemented: accepted for back-compat, writes nothing."
+            },
+            {
+              "name": "--chunked",
+              "type": "boolean",
+              "required": false,
+              "default": "False",
+              "help": "Deprecated no-op: use --backend chunked for large-dataset chunked processing."
+            },
+            {
+              "name": "--chunk-size",
+              "type": "integer",
+              "required": false,
+              "default": "100000",
+              "help": "Records per chunk in chunked mode"
+            },
+            {
+              "name": "--diff-html",
+              "type": "boolean",
+              "required": false,
+              "default": "False",
+              "help": "Deprecated no-op: accepted for back-compat but not generated; use --diff for a CSV diff."
+            },
+            {
+              "name": "--anomaly-sensitivity",
+              "type": "text",
+              "required": false,
+              "default": "'medium'",
+              "help": "Deprecated no-op: accepted for back-compat but not applied (anomaly sensitivity is fixed)."
+            },
+            {
+              "name": "--llm-retrain",
+              "type": "boolean",
+              "required": false,
+              "default": "False",
+              "help": "Force re-labeling (ignore saved model)"
+            },
+            {
+              "name": "--llm-max-labels",
+              "type": "integer",
+              "required": false,
+              "default": "500",
+              "help": "Max pairs to label with LLM"
+            },
+            {
+              "name": "--help-all",
+              "type": "boolean",
+              "required": false,
+              "default": "False",
+              "help": "Show every option, including rarely used ones, and exit."
             }
           ]
         },
@@ -4048,25 +4055,39 @@
               "help": "Path to YAML config file (optional - auto-detects if omitted)"
             },
             {
+              "name": "--auto-fix",
+              "type": "boolean",
+              "required": false,
+              "default": "False",
+              "help": "Run auto-fix before matching"
+            },
+            {
+              "name": "--exclude-columns",
+              "type": "text",
+              "required": false,
+              "default": "None",
+              "help": "Comma-separated columns to skip across the suite. GoldenMatch never picks these for matchkeys/blocking; GoldenFlow transforms skip them entirely."
+            },
+            {
+              "name": "--match-mode",
+              "type": "text",
+              "required": false,
+              "default": "'best'",
+              "help": "Match mode: best or all"
+            },
+            {
+              "name": "--auto-block",
+              "type": "boolean",
+              "required": false,
+              "default": "False",
+              "help": "Auto-suggest blocking keys"
+            },
+            {
               "name": "--preview",
               "type": "boolean",
               "required": false,
               "default": "False",
               "help": "Preview results without writing files"
-            },
-            {
-              "name": "--preview-size",
-              "type": "integer",
-              "required": false,
-              "default": "10000",
-              "help": "Number of records for preview sample"
-            },
-            {
-              "name": "--preview-random",
-              "type": "boolean",
-              "required": false,
-              "default": "False",
-              "help": "Deprecated no-op: accepted for back-compat but not applied (preview uses the first N)."
             },
             {
               "name": "--output-matched",
@@ -4104,13 +4125,6 @@
               "help": "Generate summary report"
             },
             {
-              "name": "--match-mode",
-              "type": "text",
-              "required": false,
-              "default": "'best'",
-              "help": "Match mode: best or all"
-            },
-            {
               "name": "--output-dir",
               "type": "text",
               "required": false,
@@ -4132,27 +4146,6 @@
               "help": "Run name for output files"
             },
             {
-              "name": "--auto-fix",
-              "type": "boolean",
-              "required": false,
-              "default": "False",
-              "help": "Run auto-fix before matching"
-            },
-            {
-              "name": "--auto-block",
-              "type": "boolean",
-              "required": false,
-              "default": "False",
-              "help": "Auto-suggest blocking keys"
-            },
-            {
-              "name": "--exclude-columns",
-              "type": "text",
-              "required": false,
-              "default": "None",
-              "help": "Comma-separated columns to skip across the suite. GoldenMatch never picks these for matchkeys/blocking; GoldenFlow transforms skip them entirely."
-            },
-            {
               "name": "--verbose",
               "type": "boolean",
               "required": false,
@@ -4172,6 +4165,27 @@
               "required": false,
               "default": "False",
               "help": "Print the run summary as one JSON document on stdout (goldenmatch.run-summary/v1) and nothing else."
+            },
+            {
+              "name": "--preview-size",
+              "type": "integer",
+              "required": false,
+              "default": "10000",
+              "help": "Number of records for preview sample"
+            },
+            {
+              "name": "--preview-random",
+              "type": "boolean",
+              "required": false,
+              "default": "False",
+              "help": "Deprecated no-op: accepted for back-compat but not applied (preview uses the first N)."
+            },
+            {
+              "name": "--help-all",
+              "type": "boolean",
+              "required": false,
+              "default": "False",
+              "help": "Show every option, including rarely used ones, and exit."
             }
           ]
         },

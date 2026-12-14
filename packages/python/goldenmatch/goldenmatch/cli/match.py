@@ -6,6 +6,7 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
+from goldenmatch.cli._help import ADVANCED, INPUT, MATCHING, OUTPUT, help_all_option
 from goldenmatch.cli._summary import (
     CliFailure,
     check_inputs,
@@ -28,25 +29,14 @@ def match_cmd(
         ..., help="Target file as path or path:source_name"
     ),
     against: list[str] = typer.Option(
-        ..., "--against", "-a", help="Reference files as path or path:source_name"
+        ..., "--against", "-a", help="Reference files as path or path:source_name",
+        rich_help_panel=INPUT,
     ),
     config: str | None = typer.Option(
-        None, "--config", "-c", help="Path to YAML config file (optional - auto-detects if omitted)"
+        None, "--config", "-c", help="Path to YAML config file (optional - auto-detects if omitted)",
+        rich_help_panel=INPUT,
     ),
-    preview: bool = typer.Option(False, "--preview", help="Preview results without writing files"),
-    preview_size: int = typer.Option(10000, "--preview-size", help="Number of records for preview sample"),
-    preview_random: bool = typer.Option(False, "--preview-random", help="Deprecated no-op: accepted for back-compat but not applied (preview uses the first N)."),
-    output_matched: bool = typer.Option(False, "--output-matched", help="Output matched records"),
-    output_unmatched: bool = typer.Option(False, "--output-unmatched", help="Output unmatched records"),
-    output_scores: bool = typer.Option(False, "--output-scores", help="Output score details"),
-    output_all: bool = typer.Option(False, "--output-all", help="Output all result types"),
-    output_report: bool = typer.Option(False, "--output-report", help="Generate summary report"),
-    match_mode: str = typer.Option("best", "--match-mode", help="Match mode: best or all"),
-    output_dir: str | None = typer.Option(None, "--output-dir", help="Output directory"),
-    format: str | None = typer.Option(None, "--format", "-f", help="Output format (csv, parquet)"),
-    run_name: str | None = typer.Option(None, "--run-name", help="Run name for output files"),
-    auto_fix: bool = typer.Option(False, "--auto-fix", help="Run auto-fix before matching"),
-    auto_block: bool = typer.Option(False, "--auto-block", help="Auto-suggest blocking keys"),
+    auto_fix: bool = typer.Option(False, "--auto-fix", help="Run auto-fix before matching", rich_help_panel=INPUT),
     exclude_columns: str | None = typer.Option(
         None, "--exclude-columns",
         help=(
@@ -54,19 +44,37 @@ def match_cmd(
             "GoldenMatch never picks these for matchkeys/blocking; "
             "GoldenFlow transforms skip them entirely."
         ),
+        rich_help_panel=INPUT,
     ),
+    match_mode: str = typer.Option("best", "--match-mode", help="Match mode: best or all", rich_help_panel=MATCHING),
+    auto_block: bool = typer.Option(False, "--auto-block", help="Auto-suggest blocking keys", rich_help_panel=MATCHING),
+    preview: bool = typer.Option(False, "--preview", help="Preview results without writing files", rich_help_panel=OUTPUT),
+    output_matched: bool = typer.Option(False, "--output-matched", help="Output matched records", rich_help_panel=OUTPUT),
+    output_unmatched: bool = typer.Option(False, "--output-unmatched", help="Output unmatched records", rich_help_panel=OUTPUT),
+    output_scores: bool = typer.Option(False, "--output-scores", help="Output score details", rich_help_panel=OUTPUT),
+    output_all: bool = typer.Option(False, "--output-all", help="Output all result types", rich_help_panel=OUTPUT),
+    output_report: bool = typer.Option(False, "--output-report", help="Generate summary report", rich_help_panel=OUTPUT),
+    output_dir: str | None = typer.Option(None, "--output-dir", help="Output directory", rich_help_panel=OUTPUT),
+    format: str | None = typer.Option(None, "--format", "-f", help="Output format (csv, parquet)", rich_help_panel=OUTPUT),
+    run_name: str | None = typer.Option(None, "--run-name", help="Run name for output files", rich_help_panel=OUTPUT),
     verbose: bool = typer.Option(
         False, "--verbose", "-v",
         help="Also show progress, info notes and goldenmatch's logs.",
+        rich_help_panel=OUTPUT,
     ),
     quiet: bool = typer.Option(
-        False, "--quiet", "-q", help="Print nothing unless the run fails."
+        False, "--quiet", "-q", help="Print nothing unless the run fails.",
+        rich_help_panel=OUTPUT,
     ),
     json_out: bool = typer.Option(
         False, "--json",
         help="Print the run summary as one JSON document on stdout "
         "(goldenmatch.run-summary/v1) and nothing else.",
+        rich_help_panel=OUTPUT,
     ),
+    preview_size: int = typer.Option(10000, "--preview-size", help="Number of records for preview sample", hidden=True, rich_help_panel=ADVANCED),
+    preview_random: bool = typer.Option(False, "--preview-random", help="Deprecated no-op: accepted for back-compat but not applied (preview uses the first N).", hidden=True, rich_help_panel=ADVANCED),
+    help_all: bool = help_all_option(),
 ) -> None:
     """Run list-matching: match a target file against reference files."""
     # --json: stdout carries the summary document and nothing else, so every

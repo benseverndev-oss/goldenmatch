@@ -242,4 +242,4 @@ WHERE g.is_current = true
 - Use `goldenmatch init` to generate the config interactively
 - Run `goldenmatch profile` on your staging table first to understand data quality
 - For incremental dbt models, pair with `goldenmatch sync` for efficient incremental matching
-- Use `--dashboard` flag to generate an HTML report for data quality review in CI
+- Use `--output-report` to write a summary report for data quality review in CI

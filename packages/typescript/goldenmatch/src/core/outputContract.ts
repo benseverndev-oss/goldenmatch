@@ -80,6 +80,16 @@ interface Catalog {
   notices: Record<string, CatalogEntry>;
   errors: Record<string, CatalogEntry>;
   exit_codes: Record<string, number>;
+  help: CatalogHelp;
+}
+
+/** CLI help wording: panel names, `--help-all`, each command's examples. */
+export interface CatalogHelp {
+  panels: Record<"input" | "matching" | "output" | "advanced", string>;
+  examples_heading: string;
+  help_all: string;
+  help_all_hint: string;
+  examples: Record<string, Record<string, { args: string; why: string }[]>>;
 }
 
 export const catalog: Catalog = catalogJson as Catalog;

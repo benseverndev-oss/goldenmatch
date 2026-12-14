@@ -219,6 +219,16 @@ Shipped codes (catalog `errors`):
 - Rarely used flags are hidden from `--help` and listed by `--help-all`.
 - The TypeScript CLI gets the same grouping, with group names taken from the catalog.
 
+Shipped (catalog `help`): panel names, the `--help-all` wording and hint, and
+each CLI's examples (`help.examples.<cli>.<command>`, since the two CLIs take
+different flags). Which flags to hide is per CLI and lives on the options.
+Python hides 11 rare or no-op `dedupe` flags and 2 `match` flags; TypeScript has
+none to hide, so its `--help-all` equals `--help` and it prints no hint. Examples
+are shell-style (`# what it does`, then the command), because Typer's Rich
+renderer strips leading spaces. Tests run every example on both CLIs.
+`--html-report` and `--dashboard` never wrote anything; their help now says so,
+they are hidden, and the docs no longer list them.
+
 ## 8. Phases and PRs
 
 | PR | Phase | Content |
