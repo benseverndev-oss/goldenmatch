@@ -34,7 +34,7 @@
   },
   "devDependencies": {
     "@types/js-yaml": "^4.0.9",
-    "@types/node": "^25.9.12",
+    "@types/node": "^25.9.13",
     "rimraf": "^6.1.4",
     "tsup": "^8.5.1",
     "typescript": "^6.0.3",
