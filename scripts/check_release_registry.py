@@ -271,6 +271,31 @@ def check(root: pathlib.Path) -> tuple[list[str], int]:
                     f"@.{key}, which release-please never matches; use @.{key}.value"
                 )
 
+    # A JS package that depends on another workspace package (`workspace:` range)
+    # needs that package BUILT before its own typecheck/build: the dependency
+    # resolves to its dist/. _build-js.yml builds workspace deps only when
+    # build_deps is set, so a missing flag passes CI (which builds the whole
+    # workspace with turbo) and fails at release time -- what hit goldengraph-js and
+    # goldenprofile-js 0.2.2 once they started importing goldenmatch-wasm-runtime.
+    for name, comp in registry.items():
+        if "js" not in comp.get("kinds", []) or not comp.get("path"):
+            continue
+        pkg_json = root / comp["path"] / "package.json"
+        if not pkg_json.exists():
+            continue
+        manifest_js = json.loads(pkg_json.read_text(encoding="utf-8"))
+        ws = sorted(
+            dep
+            for field in ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies")
+            for dep, rng in (manifest_js.get(field) or {}).items()
+            if isinstance(rng, str) and rng.startswith("workspace:")
+        )
+        if ws and not (comp.get("build") or {}).get("build_deps"):
+            problems.append(
+                f"{name}: depends on workspace package(s) {', '.join(ws)}, so its release build "
+                f'must build them first; set "build": {{"build_deps": true}} in {REGISTRY}'
+            )
+
     lock_file = root / "uv.lock"
     if lock_file.exists():
         lock = tomllib.loads(lock_file.read_text(encoding="utf-8"))
