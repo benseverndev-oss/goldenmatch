@@ -1,6 +1,6 @@
 {
   "name": "infermap",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "description": "Schema-to-schema field mapping engine. TypeScript port of the infermap Python library.",
   "keywords": [
     "schema",
