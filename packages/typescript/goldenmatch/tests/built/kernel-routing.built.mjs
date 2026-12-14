@@ -74,7 +74,7 @@ test("batteries entry: importing `goldenmatch` registers exactly the default ker
 });
 
 test("every consumer bundle reads the shared slots, not a private copy", () => {
-  for (const bundle of ["core/index.js", "core/index.cjs", "index.js", "index.cjs"]) {
+  for (const bundle of ["core/index.js", "core/index.cjs"]) {
     const src = readFileSync(`${dist}/${bundle}`, "utf8");
     assert.match(src, /goldenmatch\.kernel\.\$\{name\}\.v\$\{/, `${bundle} lacks the slot helper`);
     assert.doesNotMatch(src, /let _backend\d*\s*[;=]|var _backend\d*\s*[;=]/, `${bundle} still has a module-local backend`);
@@ -83,6 +83,23 @@ test("every consumer bundle reads the shared slots, not a private copy", () => {
   assert.ok(versions, "KERNEL_SLOT_VERSIONS not found in core bundle");
   for (const v of versions[1].matchAll(/:\s*(\d+)/g)) {
     assert.equal(v[1], "1", "a slot version was bumped: update slotKey() in this test");
+  }
+});
+
+test("the batteries entry imports its sibling bundles instead of inlining a second copy", () => {
+  // tsup.config.ts (batteries-siblings) + scripts/trim_dist.mjs. An inlined copy
+  // would carry core + every default kernel's base64 a second time (~3.4 MB).
+  for (const [bundle, ext, re] of [
+    ["index.js", "js", /from\s*['"]\.\/core\/(\w+)\.js['"]/g],
+    ["index.cjs", "cjs", /require\(['"]\.\/core\/(\w+)\.cjs['"]\)/g],
+  ]) {
+    const src = readFileSync(`${dist}/${bundle}`, "utf8");
+    const siblings = new Set([...src.matchAll(re)].map((m) => m[1]));
+    for (const name of ["index", "fsScore", "clusterWasm", "scoreWasm"]) {
+      assert.ok(siblings.has(name), `${bundle} does not import ./core/${name}.${ext}`);
+    }
+    assert.ok(src.length < 16_384, `${bundle} is ${src.length} bytes: core got inlined again`);
+    if (ext === "cjs") assert.doesNotMatch(src, /require\(['"]\.\/core\/[^'"]+\.js['"]\)/, "index.cjs requires an ESM file");
   }
 });
 
