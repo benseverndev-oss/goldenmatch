@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "summary": {
+    "schema": "goldenmatch.run-summary/v1",
+    "headline": {
+      "dedupe": "Deduplicated {records|int} records into {entities|int} entities ({duplicate_groups|int} duplicate groups, {match_rate|pct} of records matched).",
+      "match": "Matched {records|int} records: {matched_records|int} matched, {unmatched_records|int} unmatched."
+    },
+    "error_headline": "Error {code} ({slug}): {message}",
+    "confidence": {
+      "green": "Confidence: high.",
+      "amber": "Confidence: medium. {reason}",
+      "red": "Confidence: low. {reason}"
+    },
+    "notice_line": {
+      "warning": "Warning {code} ({slug}): {message}",
+      "info": "Note {code} ({slug}): {message}"
+    },
+    "fix_line": "  Fix: {fix}",
+    "outputs_heading": "Wrote:",
+    "output_line": "  {path} ({description})",
+    "next_heading": "Next:",
+    "next_line": "  {command} ({why})"
+  },
+  "notices": {
+    "GM-W001": {
+      "slug": "native-unavailable",
+      "level": "warning",
+      "message": "Running without the native (Rust) kernel, on the pure-Python fallback, which is several times to tens of times slower. Reason: {reason}.",
+      "fix": "{fix_hint} Set GOLDENMATCH_NATIVE=0 to choose pure Python deliberately and silence this."
+    },
+    "GM-W002": {
+      "slug": "low-confidence-config",
+      "level": "warning",
+      "message": "Auto-config could not find a configuration it trusts ({weakest} looks unreliable), so results may over- or under-merge.",
+      "fix": "Review the uncertain clusters with `goldenmatch review`, or pass a config with --config."
+    }
+  },
+  "errors": {
+    "GM-E001": {
+      "slug": "input-not-found",
+      "exit": "input",
+      "message": "Input file not found: {path}",
+      "fix": "Check the path. Relative paths resolve from {cwd}."
+    }
+  },
+  "exit_codes": {
+    "ok": 0,
+    "input": 1,
+    "usage": 2,
+    "internal": 3
+  }
+}

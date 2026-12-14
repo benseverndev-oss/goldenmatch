@@ -1,0 +1,25 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "build": {
+      "inputs": [
+        "src/**", "tsconfig*.json", "package.json", "tsup.config.*",
+        "$TURBO_ROOT$/packages/python/goldenmatch/goldenmatch/output/contract/catalog.json"
+      ]
+    },
+    "test": {
+      "inputs": [
+        "src/**", "tests/**", "vitest.config.*", "package.json",
+        "$TURBO_ROOT$/packages/python/goldenmatch/goldenmatch/output/contract/catalog.json",
+        "$TURBO_ROOT$/packages/python/goldenmatch/tests/output_conformance/**"
+      ]
+    },
+    "typecheck": {
+      "inputs": [
+        "src/**", "tests/**", "tsconfig*.json",
+        "$TURBO_ROOT$/packages/python/goldenmatch/goldenmatch/output/contract/catalog.json"
+      ]
+    }
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "about": "format_notice / format_error cases against catalog.json. Hand-written.",
+  "notices": [
+    {"code": "GM-W002", "params": {"weakest": "clustering"}, "expected": {
+      "code": "GM-W002", "slug": "low-confidence-config", "level": "warning",
+      "message": "Auto-config could not find a configuration it trusts (clustering looks unreliable), so results may over- or under-merge.",
+      "fix": "Review the uncertain clusters with `goldenmatch review`, or pass a config with --config."}},
+    {"code": "GM-W001", "params": {"reason": "goldenmatch-native is not installed", "fix_hint": "pip install goldenmatch-native."}, "expected": {
+      "code": "GM-W001", "slug": "native-unavailable", "level": "warning",
+      "message": "Running without the native (Rust) kernel, on the pure-Python fallback, which is several times to tens of times slower. Reason: goldenmatch-native is not installed.",
+      "fix": "pip install goldenmatch-native. Set GOLDENMATCH_NATIVE=0 to choose pure Python deliberately and silence this."}}
+  ],
+  "errors": [
+    {"code": "GM-E001", "params": {"path": "nope.csv", "cwd": "/data"}, "expected": {
+      "code": "GM-E001", "slug": "input-not-found", "exit": 1,
+      "message": "Input file not found: nope.csv",
+      "fix": "Check the path. Relative paths resolve from /data."}}
+  ]
+}
