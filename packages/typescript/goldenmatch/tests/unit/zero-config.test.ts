@@ -117,7 +117,7 @@ describe("zero-config does not merge people who only share a name (#3388)", () =
     const result = await dedupe(rows);
     const sizes = [...result.clusters.values()].map((c) => c.size).filter((n) => n >= 2);
     expect(sizes.length).toBe(24);
-    expect(Math.max(...sizes)).toBe(2);
+    expect(sizes.every((n) => n === 2)).toBe(true);
   });
 });
 
