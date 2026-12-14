@@ -1751,7 +1751,7 @@ def _apply_domain_extraction(
         if resolve_llm_provider()[1] is None:
             # No key: llm_extract_features would skip every record anyway. Say so
             # once and return before the polars coercion below -- polars is an
-            # optional extra, so doing it first crashed base installs (#3379).
+            # optional extra, so doing it first crashed base installs (#3382).
             logger.warning(
                 "Domain extraction: %d low-confidence records not LLM-validated "
                 "(no OPENAI_API_KEY / ANTHROPIC_API_KEY).", len(low_conf_ids),

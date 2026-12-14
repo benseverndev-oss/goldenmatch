@@ -261,7 +261,7 @@ def test_zero_config_dedupe_product_shape_is_polars_free(monkeypatch, caplog) ->
     """Product-shaped data runs domain extraction, whose optional LLM validation
     coerced the frame to polars BEFORE finding there was no API key -- so every
     base install crashed with ``ModuleNotFoundError: polars`` on product data,
-    native kernel or not (#3379). With no key it must now skip that step."""
+    native kernel or not (#3382). With no key it must now skip that step."""
     import logging
 
     import goldenmatch as gm
@@ -283,7 +283,7 @@ def test_zero_config_dedupe_pure_python_fallback_is_polars_free(monkeypatch) -> 
     """``GOLDENMATCH_NATIVE=0`` is the path a user without the native wheel takes
     (an unsupported platform, ``--no-deps``). This lane builds the kernel, so it
     never exercised that path, and its pair dedup fell back through polars:
-    every such install crashed with ``ModuleNotFoundError: polars`` (#3379)."""
+    every such install crashed with ``ModuleNotFoundError: polars`` (#3382)."""
     import goldenmatch as gm
     import pyarrow as pa
 
