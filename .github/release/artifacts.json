@@ -187,7 +187,7 @@
         "js"
       ],
       "build": {
-        "build_deps": false
+        "build_deps": true
       }
     },
     "goldengraph-native": {
@@ -362,7 +362,7 @@
         "js"
       ],
       "build": {
-        "build_deps": false
+        "build_deps": true
       }
     },
     "goldenprofile-native": {

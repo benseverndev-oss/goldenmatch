@@ -392,3 +392,24 @@ def test_toml_filter_must_compare_the_tagged_value(tmp_path):
         _move_to_pending(s, "packages/python/goldenmatch")
 
     assert any("@.name.value" in p for p in problems_for(tmp_path / "pending", pending))
+
+
+def test_js_workspace_dep_requires_build_deps(tmp_path):
+    def m(s):
+        s["files"]["packages/typescript/goldenflow/package.json"] = json.dumps(
+            {"name": "goldenflow", "version": "0.20.0",
+             "devDependencies": {"goldenmatch-wasm-runtime": "workspace:^"}}
+        )
+    probs = problems_for(tmp_path, m)
+    assert any("goldenflow-js" in p and "build_deps" in p and "goldenmatch-wasm-runtime" in p
+               for p in probs), probs
+
+
+def test_js_workspace_dep_with_build_deps_passes(tmp_path):
+    def m(s):
+        s["files"]["packages/typescript/goldenflow/package.json"] = json.dumps(
+            {"name": "goldenflow", "version": "0.20.0",
+             "dependencies": {"goldencheck-types": "workspace:^"}}
+        )
+        s["components"]["goldenflow-js"]["build"] = {"build_deps": True}
+    assert problems_for(tmp_path, m) == []
