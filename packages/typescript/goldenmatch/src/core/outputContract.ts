@@ -64,6 +64,7 @@ interface CatalogEntry {
 
 interface Catalog {
   version: number;
+  nouns: Record<string, string[]>; // [singular, plural]
   summary: {
     schema: string;
     headline: Record<string, string>;
@@ -83,7 +84,7 @@ interface Catalog {
 
 export const catalog: Catalog = catalogJson as Catalog;
 export const SUMMARY_SCHEMA: string = catalog.summary.schema;
-export const FORMATTERS = ["int", "pct", "ms"] as const;
+export const FORMATTERS = ["int", "pct", "ms", "count"] as const;
 
 type Params = Record<string, unknown>;
 
@@ -126,6 +127,14 @@ function fmtMs(v: unknown): string {
   return `${Math.floor(secs / 60)} min ${secs % 60} s`;
 }
 
+/** "1 duplicate group", "312 duplicate groups": the noun comes from the
+ *  catalog's `nouns` table, keyed by the parameter's name. Plural unless 1. */
+function fmtCount(v: unknown, name: string): string {
+  const forms = catalog.nouns[name];
+  if (!forms) throw new Error(`|count needs nouns['${name}'] in the catalog`);
+  return `${fmtInt(v)} ${v === 1 ? forms[0]! : forms[1]!}`;
+}
+
 const FORMAT: Record<string, (v: unknown) => string> = { int: fmtInt, pct: fmtPct, ms: fmtMs };
 
 /** Fill `{name}` / `{name|fmt}` placeholders. An unformatted placeholder takes a
@@ -142,6 +151,7 @@ export function renderTemplate(template: string, params: Params): string {
       if (isInt(v)) return String(v);
       throw new TypeError(`{${name}} needs a string or int (use a formatter for ${typeof v})`);
     }
+    if (fmt === "count") return fmtCount(v, name);
     const f = FORMAT[fmt];
     if (!f) throw new Error(`unknown formatter |${fmt}`);
     return f(v);

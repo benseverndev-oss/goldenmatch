@@ -38,7 +38,11 @@ class TestMatchZeroConfig:
         target.write_text("name,email\nAlice,a@x.com\n")
         ref.write_text("name,email\nAlicia,a@x.com\nBob,b@y.com\n")
 
+        out = tmp_path / "out"
         result = runner.invoke(
-            app, ["match", str(target), "--against", str(ref), "--quiet"]
+            app,
+            ["match", str(target), "--against", str(ref), "--quiet", "--output-dir", str(out)],
         )
         assert result.exit_code == 0, result.stdout
+        # Zero-config match writes its results by default, as dedupe does.
+        assert any(out.glob("*_matched.csv")) or any(out.glob("*_unmatched.csv"))

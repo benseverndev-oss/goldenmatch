@@ -22,6 +22,7 @@ from importlib import resources
 from typing import Any
 
 __all__ = [
+    "FORMATTERS",
     "SUMMARY_SCHEMA",
     "load_catalog",
     "render_template",
@@ -31,7 +32,7 @@ __all__ = [
 ]
 
 _PLACEHOLDER = re.compile(r"\{([a-z_][a-z0-9_]*)(?:\|([a-z]+))?\}")
-FORMATTERS = ("int", "pct", "ms")
+FORMATTERS = ("int", "pct", "ms", "count")
 
 
 @lru_cache(maxsize=1)
@@ -79,6 +80,16 @@ def _fmt_ms(v: Any) -> str:
     return f"{secs // 60} min {secs % 60} s"
 
 
+def _fmt_count(v: Any, name: str) -> str:
+    # "1 duplicate group", "312 duplicate groups": the noun comes from the
+    # catalog's `nouns` table, keyed by the parameter's name. Plural unless 1.
+    nouns = load_catalog()["nouns"]
+    if name not in nouns:
+        raise KeyError(f"|count needs nouns[{name!r}] in the catalog")
+    singular, plural = nouns[name]
+    return f"{_fmt_int(v)} {singular if v == 1 else plural}"
+
+
 _FORMAT = {"int": _fmt_int, "pct": _fmt_pct, "ms": _fmt_ms}
 
 
@@ -99,6 +110,8 @@ def render_template(template: str, params: dict[str, Any]) -> str:
             if isinstance(v, bool) or not isinstance(v, (str, int)):
                 raise TypeError(f"{{{name}}} needs a str or int (use a formatter for {type(v).__name__})")
             return str(v)
+        if fmt == "count":
+            return _fmt_count(v, name)
         if fmt not in _FORMAT:
             raise ValueError(f"unknown formatter |{fmt}")
         return _FORMAT[fmt](v)

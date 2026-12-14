@@ -100,7 +100,10 @@ def test_catalog_templates_use_known_formatters():
 def test_every_catalog_entry_renders():
     cat = load_catalog()
     for code, entry in {**cat["notices"], **cat["errors"]}.items():
-        names = {n for n, _ in _PLACEHOLDER.findall(entry["message"] + (entry.get("fix") or ""))}
-        params = dict.fromkeys(names, "x")
+        sample = {"": "x", "int": 7, "pct": 0.5, "ms": 1500, "count": 7}
+        params = {
+            n: sample[f]
+            for n, f in _PLACEHOLDER.findall(entry["message"] + (entry.get("fix") or ""))
+        }
         out = format_notice(code, params) if code in cat["notices"] else format_error(code, params)
         assert out["message"] and "{" not in out["message"], code

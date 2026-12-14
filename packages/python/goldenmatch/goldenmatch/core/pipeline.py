@@ -3061,6 +3061,8 @@ def _fused_result_from_clusters(
         )
 
     return {
+        # The fused short-circuit never writes files (output flags decline it).
+        "outputs": [],
         "clusters": clusters,
         "cluster_stats": {
             "multi_member_cluster_count": sum(
@@ -5200,8 +5202,13 @@ def _run_dedupe_pipeline(
     fmt = config.output.format or "csv"
     directory = config.output.directory or config.output.path or "."
 
+    # (kind, path) of every file this run writes, for the run summary (ADR 0071).
+    written: list[tuple[str, Path]] = []
+
     if output_golden and golden_df is not None:
-        write_output(strip_pipeline_internals(golden_df), directory, run_name, "golden", fmt)
+        written.append(("golden", write_output(
+            strip_pipeline_internals(golden_df), directory, run_name, "golden", fmt
+        )))
 
     if output_clusters:
         # Build clusters DataFrame
@@ -5225,19 +5232,19 @@ def _run_dedupe_pipeline(
                 import pyarrow as _pa_cl
 
                 clusters_out = _pa_cl.Table.from_pylist(cluster_rows)
-            write_output(clusters_out, directory, run_name, "clusters", fmt)
+            written.append(("clusters", write_output(clusters_out, directory, run_name, "clusters", fmt)))
 
     if output_dupes and len(dupes_df) > 0:
-        write_output(
+        written.append(("dupes", write_output(
             strip_pipeline_internals(restore_original_values(dupes_df, _original_input)),
             directory, run_name, "dupes", fmt,
-        )
+        )))
 
     if output_unique and len(unique_df) > 0:
-        write_output(
+        written.append(("unique", write_output(
             strip_pipeline_internals(restore_original_values(unique_df, _original_input)),
             directory, run_name, "unique", fmt,
-        )
+        )))
 
     if output_deduplicated:
         # One row per entity (#2991): golden records alone are only the entities
@@ -5247,7 +5254,8 @@ def _run_dedupe_pipeline(
             golden_df, restore_original_values(unique_df, _original_input), _clusters_dict()
         )
         if _dedup is not None and _dedup.num_rows:
-            write_output(_dedup, directory, run_name, "deduplicated", fmt)
+            # Listed first: it is the file most users want.
+            written.insert(0, ("deduplicated", write_output(_dedup, directory, run_name, "deduplicated", fmt)))
 
     # ── Step 7.5: LINEAGE (always save when outputting) ──
     if output_golden or output_clusters or output_dupes:
@@ -5262,9 +5270,9 @@ def _run_dedupe_pipeline(
                 golden_provenance = golden_records_to_provenance(
                     golden_records, _clusters_dict(), golden_rules,
                 )
-            save_lineage(
+            written.append(("lineage", save_lineage(
                 lineage, directory, run_name, golden_provenance=golden_provenance,
-            )
+            )))
         except Exception as e:
             logger.warning("Lineage generation failed: %s", e)
 
@@ -5406,6 +5414,7 @@ def _run_dedupe_pipeline(
         _emit_cluster_profile(_tc_clusters, _tc_cap)
 
     results = {
+        "outputs": written,
         # Frames-out path keeps this LAZY: cluster_frames_to_dict (~900K dict
         # allocations at 1M) runs only if a consumer actually reads .clusters.
         # The columnar/gate-off path already bound a real dict cheaply.
@@ -6094,14 +6103,15 @@ def _run_match_pipeline(
     fmt = config.output.format or "csv"
     directory = config.output.directory or config.output.path or "."
 
+    written: list[tuple[str, Path]] = []
     if output_matched and matched_df is not None:
-        write_output(matched_df, directory, run_name, "matched", fmt)
+        written.append(("matched", write_output(matched_df, directory, run_name, "matched", fmt)))
 
     if output_unmatched and len(unmatched_df) > 0:
-        write_output(unmatched_df, directory, run_name, "unmatched", fmt)
+        written.append(("unmatched", write_output(unmatched_df, directory, run_name, "unmatched", fmt)))
 
     if output_scores and matched_df is not None:
-        write_output(matched_df, directory, run_name, "scores", fmt)
+        written.append(("scores", write_output(matched_df, directory, run_name, "scores", fmt)))
 
     try:
         _enqueue_stale_pairs(memory_stats, all_pairs, config)
@@ -6110,6 +6120,7 @@ def _run_match_pipeline(
             memory_store.close()
 
     return {
+        "outputs": written,
         "matched": _dict_frame_to_arrow(matched_df),
         "unmatched": _dict_frame_to_arrow(unmatched_df),
         "report": report,
@@ -6280,16 +6291,17 @@ def _run_match_scoring_and_output(
             scores=all_scores,
         )
 
+    written: list[tuple[str, Path]] = []
     if output_matched or output_unmatched or output_scores:
         run_name = config.output.run_name or datetime.now().strftime("%Y%m%d_%H%M%S")
         fmt = config.output.format or "csv"
         directory = config.output.directory or config.output.path or "."
         if output_matched and matched_tbl is not None:
-            write_output(matched_tbl, directory, run_name, "matched", fmt)
+            written.append(("matched", write_output(matched_tbl, directory, run_name, "matched", fmt)))
         if output_unmatched and unmatched_tbl.num_rows > 0:
-            write_output(unmatched_tbl, directory, run_name, "unmatched", fmt)
+            written.append(("unmatched", write_output(unmatched_tbl, directory, run_name, "unmatched", fmt)))
         if output_scores and matched_tbl is not None:
-            write_output(matched_tbl, directory, run_name, "scores", fmt)
+            written.append(("scores", write_output(matched_tbl, directory, run_name, "scores", fmt)))
 
     try:
         _enqueue_stale_pairs(memory_stats, all_pairs, config)
@@ -6298,6 +6310,7 @@ def _run_match_scoring_and_output(
             memory_store.close()
 
     return {
+        "outputs": written,
         "matched": _dict_frame_to_arrow(matched_tbl),
         "unmatched": _dict_frame_to_arrow(unmatched_tbl),
         "report": report,

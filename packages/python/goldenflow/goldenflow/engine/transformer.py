@@ -14,6 +14,27 @@ from goldenflow.engine.selector import select_transforms
 from goldenflow.transforms import TransformInfo, get_transform, parse_transform_name
 
 
+def _progress():
+    """A transient spinner on STDERR, drawn only when stderr is a terminal.
+
+    rich's default console is stdout, and outside a terminal a transient
+    Progress still writes a newline when it stops. Library callers (goldenmatch
+    runs these transforms inside every dedupe) got blank lines mixed into
+    whatever they piped from stdout."""
+    import sys
+
+    from rich.console import Console
+    from rich.progress import Progress, SpinnerColumn, TextColumn
+
+    return Progress(
+        SpinnerColumn(),
+        TextColumn("[progress.description]{task.description}"),
+        transient=True,
+        console=Console(stderr=True),
+        disable=not sys.stderr.isatty(),
+    )
+
+
 @dataclass
 class TransformResult:
     df: pl.DataFrame
@@ -133,8 +154,6 @@ class TransformEngine:
         self, frame: Frame, manifest: Manifest
     ) -> Frame:
         """Apply transforms specified in config."""
-        from rich.progress import Progress, SpinnerColumn, TextColumn
-
         # Lazy-import LLM module if any op mentions "llm"
         all_ops = [op for spec in self.config.transforms for op in spec.ops]
         if any("llm" in op for op in all_ops):
@@ -143,11 +162,7 @@ class TransformEngine:
             except ImportError:
                 pass
 
-        with Progress(
-            SpinnerColumn(),
-            TextColumn("[progress.description]{task.description}"),
-            transient=True,
-        ) as progress:
+        with _progress() as progress:
             task = progress.add_task("Transforming...", total=len(self.config.transforms))
             for spec in self.config.transforms:
                 progress.update(task, description=f"Transforming {spec.column}...")
@@ -175,15 +190,9 @@ class TransformEngine:
         """Auto-detect and apply transforms based on column profiling."""
         import os
 
-        from rich.progress import Progress, SpinnerColumn, TextColumn
-
         file_path = source if source and source != "<dataframe>" else ""
         profile = profile_dataframe(frame.native, file_path=file_path)
-        with Progress(
-            SpinnerColumn(),
-            TextColumn("[progress.description]{task.description}"),
-            transient=True,
-        ) as progress:
+        with _progress() as progress:
             task = progress.add_task("Auto-profiling...", total=len(profile.columns))
             for col_profile in profile.columns:
                 progress.update(task, description=f"Auto-transforming {col_profile.name}...")

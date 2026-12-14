@@ -42,8 +42,8 @@ wording lives. The TypeScript package imports it, and tsup inlines it, so there 
   "summary": {
     "schema": "goldenmatch.run-summary/v1",
     "headline": {
-      "dedupe": "Deduplicated {records|int} records into {entities|int} entities ({duplicate_groups|int} duplicate groups, {match_rate|pct} of records matched).",
-      "match":  "Matched {records|int} records: {matched|int} matched, {unmatched|int} unmatched."
+      "dedupe": "Deduplicated {records|count} into {entities|count} ({duplicate_groups|count}, {match_rate|pct} of records matched).",
+      "match":  "Matched {matched_records|int} of {records|count} ({unmatched_records|int} unmatched)."
     },
     "confidence": {
       "green": "Confidence: high.",
@@ -53,12 +53,16 @@ wording lives. The TypeScript package imports it, and tsup inlines it, so there 
     "outputs_heading": "Wrote:",
     "next_heading": "Next:"
   },
+  "nouns": { "records": ["record", "records"], "duplicate_groups": ["duplicate group", "duplicate groups"] },
+  "confidence_reasons": { "cluster": "The clusters look unstable.", "rollup": "Several checks are borderline." },
+  "outputs": { "deduplicated": "one row per entity", "golden": "golden records" },
+  "next_steps": { "review": { "command": "goldenmatch review {files}", "why": "check the uncertain clusters by hand" } },
   "notices": {
     "GM-W001": {
       "slug": "native-unavailable",
       "level": "warning",
       "message": "Running without the native (Rust) kernel, on the pure-Python fallback, which is several times to tens of times slower. Reason: {reason}.",
-      "fix": "{fix_hint} Set GOLDENMATCH_NATIVE=0 to choose pure Python deliberately and silence this."
+      "fix": "{fix_hint}. To choose pure Python deliberately and silence this, set GOLDENMATCH_NATIVE=0."
     }
   },
   "errors": {
@@ -73,6 +77,8 @@ wording lives. The TypeScript package imports it, and tsup inlines it, so there 
 - `int`: thousands separator `,`
 - `pct`: whole percent, or one decimal below 10%
 - `ms`: humanized duration
+- `count`: the number plus a noun from the catalog's `nouns` table, keyed by the
+  parameter name, plural unless the number is 1 ("1 duplicate group", "312 duplicate groups")
 
 Both renderers implement exactly this; it is deliberately too small to diverge.
 
@@ -109,17 +115,23 @@ Codes are never reused. A retired code stays in the catalog marked `"retired": t
 
 ### 4.2 Text rendering (default level, stderr for the CLI, `print(result)` / `result.summary()` in the API)
 
+The real zero-config run on the audit file, after PR 2:
+
 ```
 Deduplicated 4,000 records into 312 entities (312 duplicate groups, 100% of records matched).
-Confidence: low. Auto-config could not find a configuration it trusts; clustering looks unstable, so results may over-merge.
-Warning GM-W002 (low-confidence-config): …
-  Fix: …
+Confidence: low. The clusters look unstable.
+Warning GM-W002 (low-confidence-config): Auto-config could not find a configuration it trusts, so results may over- or under-merge.
+  Fix: Review the uncertain clusters with `goldenmatch review`, or pass an explicit config.
 Wrote:
-  out/20261214_111702_deduplicated.csv  one row per entity
-  out/20261214_111702_golden.csv        golden records
+  out/20261214_114120_deduplicated.csv (one row per entity)
+  out/20261214_114120_golden.csv (golden records)
+  out/20261214_114120_lineage.json (why each pair matched)
 Next:
-  goldenmatch review out/…  inspect the uncertain clusters
+  goldenmatch review people.csv (check the uncertain clusters by hand)
 ```
+
+Nothing is padded into columns: column width depends on string length, which
+Python and JavaScript measure differently.
 
 ### 4.3 Conformance
 
@@ -135,10 +147,14 @@ cross-run comparisons, never from rendering.
   in TypeScript. A code missing from the catalog, or a missing parameter, raises in
   tests and degrades to a generic notice in production.
 - **Recording:** a context variable (Python) or run context (TypeScript) collects
-  notices for the active run, deduplicated by code and parameters, and attaches
-  them to `result.notices` and the summary.
+  notices for the active run, deduplicated by code and message, and attaches
+  them to `result.notices` and the summary. A notice belongs to the innermost run:
+  the auto-config controller scores samples with nested `dedupe_df` calls, and what
+  a sample hit must not reach the user's result. A nested call never prints.
 - **Showing:**
-  - The CLI prints them to stderr at its level.
+  - The CLI prints them once, inside its run summary on stderr. While a command
+    runs it turns stderr notices off for the process, because a notice raised in
+    a worker thread has no run context to collect it.
   - The API prints warning-level notices to stderr once each per process.
     `GOLDENMATCH_QUIET=1` or `goldenmatch.set_output(quiet=True)` silences them, while
     `result.notices` still holds them.

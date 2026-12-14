@@ -4,7 +4,7 @@
   "packages": {
     "goldenmatch": {
       "root": "packages/python/goldenmatch/goldenmatch",
-      "module_count": 486,
+      "module_count": 488,
       "modules": [
         {
           "module": "goldenmatch",
@@ -65,6 +65,7 @@
             "goldenmatch.core.vector_index",
             "goldenmatch.core.vector_store",
             "goldenmatch.identity",
+            "goldenmatch.output.contract.run",
             "goldenmatch.output.report",
             "goldenmatch.output.writer",
             "goldenmatch.plugins.builtin",
@@ -93,10 +94,12 @@
             "_frame_with_row_id",
             "_frame_write_csv",
             "_frame_write_parquet",
+            "_match_counts",
             "_refit_model_path",
             "_resolve_auto_refit_mode",
             "_run_auto_refit",
             "_run_config_lint",
+            "_run_contract",
             "_to_result_table",
             "_user_table",
             "_warn_on_implausible_fallback_match_rate",
@@ -147,6 +150,8 @@
             "goldenmatch.core.scorer",
             "goldenmatch.core.suggest",
             "goldenmatch.core.suggest.adapter",
+            "goldenmatch.output.contract",
+            "goldenmatch.output.contract.run",
             "goldenmatch.pprl.autoconfig",
             "goldenmatch.pprl.protocol",
             "goldenmatch.utils.transforms"
@@ -486,6 +491,20 @@
           ]
         },
         {
+          "module": "goldenmatch.cli._summary",
+          "file": "packages/python/goldenmatch/goldenmatch/cli/_summary.py",
+          "purpose": "CLI glue for the output contract (ADR 0071).",
+          "defines": [
+            "cli_run",
+            "enable_verbose_logging",
+            "print_summary"
+          ],
+          "imports": [
+            "goldenmatch.output.contract",
+            "goldenmatch.output.contract.run"
+          ]
+        },
+        {
           "module": "goldenmatch.cli.agent_serve",
           "file": "packages/python/goldenmatch/goldenmatch/cli/agent_serve.py",
           "purpose": "CLI command for the A2A agent server.",
@@ -556,6 +575,7 @@
           "purpose": "CLI dedupe command for GoldenMatch.",
           "defines": [
             "_emit_healer_surface",
+            "_healer_hint",
             "_load_combined_frame",
             "_parse_file_source",
             "_render_suggestion_lines",
@@ -564,8 +584,10 @@
           ],
           "imports": [
             "goldenmatch",
+            "goldenmatch._api",
             "goldenmatch._exclusions_schema",
             "goldenmatch.cli._controller_render",
+            "goldenmatch.cli._summary",
             "goldenmatch.config.loader",
             "goldenmatch.config.schemas",
             "goldenmatch.config.settings",
@@ -574,6 +596,7 @@
             "goldenmatch.core.pipeline",
             "goldenmatch.core.preview",
             "goldenmatch.core.suggest.surface",
+            "goldenmatch.output.contract.run",
             "goldenmatch.tui.app",
             "goldenmatch.tui.engine"
           ]
@@ -861,13 +884,16 @@
             "match_cmd"
           ],
           "imports": [
+            "goldenmatch._api",
             "goldenmatch._exclusions_schema",
+            "goldenmatch.cli._summary",
             "goldenmatch.cli.dedupe",
             "goldenmatch.config.loader",
             "goldenmatch.config.schemas",
             "goldenmatch.core.autoconfig",
             "goldenmatch.core.pipeline",
             "goldenmatch.core.preview",
+            "goldenmatch.output.contract.run",
             "goldenmatch.tui.engine"
           ]
         },
@@ -1697,7 +1723,9 @@
           ],
           "imports": [
             "goldenmatch._native",
-            "goldenmatch.core.diagnostics"
+            "goldenmatch.core.diagnostics",
+            "goldenmatch.output.contract",
+            "goldenmatch.output.contract.run"
           ]
         },
         {
@@ -2082,6 +2110,7 @@
             "_call_policy_propose",
             "_carries_own_blocking_plan",
             "_first_red_subprofile",
+            "_first_subprofile_at",
             "_identify_failing_subprofile",
             "_pick_stratification_key",
             "_should_measure_blocking",
@@ -2123,6 +2152,7 @@
             "goldenmatch.distributed._utils",
             "goldenmatch.distributed.record_store",
             "goldenmatch.distributed.sample",
+            "goldenmatch.output.contract.run",
             "goldenmatch.utils.transforms"
           ]
         },
@@ -2532,6 +2562,7 @@
             "goldenmatch.core.scorer",
             "goldenmatch.core.simhash_blocker",
             "goldenmatch.core.token_blocker",
+            "goldenmatch.output.contract.run",
             "goldenmatch.utils.transforms"
           ]
         },
@@ -3691,7 +3722,8 @@
             "goldenmatch.core._paths",
             "goldenmatch.core.frame",
             "goldenmatch.core.io_arrow",
-            "goldenmatch.core.smart_ingest"
+            "goldenmatch.core.smart_ingest",
+            "goldenmatch.output.contract.run"
           ]
         },
         {
@@ -3710,7 +3742,8 @@
             "read_table_arrow"
           ],
           "imports": [
-            "goldenmatch.core.ingest"
+            "goldenmatch.core.ingest",
+            "goldenmatch.output.contract.run"
           ]
         },
         {
@@ -4528,7 +4561,8 @@
             "goldencheck.engine.fixer",
             "goldencheck.engine.scanner",
             "goldencheck.models.finding",
-            "goldenmatch._polars_lazy"
+            "goldenmatch._polars_lazy",
+            "goldenmatch.output.contract.run"
           ]
         },
         {
@@ -7098,6 +7132,7 @@
           "file": "packages/python/goldenmatch/goldenmatch/output/contract/__init__.py",
           "purpose": "The output contract: one catalog for what every surface shows (ADR 0071).",
           "defines": [
+            "_fmt_count",
             "_fmt_int",
             "_fmt_ms",
             "_fmt_pct",
@@ -7107,6 +7142,35 @@
             "load_catalog",
             "render_summary_text",
             "render_template"
+          ]
+        },
+        {
+          "module": "goldenmatch.output.contract.run",
+          "file": "packages/python/goldenmatch/goldenmatch/output/contract/run.py",
+          "purpose": "The notice channel and run summary (ADR 0071, spec section 5).",
+          "defines": [
+            "RunContext",
+            "_display_path",
+            "_emit",
+            "_native_notice",
+            "_reset_shown_for_tests",
+            "_shell_quote",
+            "build_summary",
+            "current_run_context",
+            "describe_outputs",
+            "emit_notice",
+            "native_state",
+            "notice",
+            "output_quiet",
+            "record_confidence",
+            "render_notice_text",
+            "run_context",
+            "set_output"
+          ],
+          "imports": [
+            "goldenmatch",
+            "goldenmatch.core._native_loader",
+            "goldenmatch.output.contract"
           ]
         },
         {
@@ -11753,7 +11817,8 @@
           "file": "packages/python/goldenflow/goldenflow/engine/transformer.py",
           "defines": [
             "TransformEngine",
-            "TransformResult"
+            "TransformResult",
+            "_progress"
           ],
           "imports": [
             "goldenflow._polars_lazy",

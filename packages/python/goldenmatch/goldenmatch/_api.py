@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 import os
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeVar
@@ -213,6 +214,35 @@ def _frame_write_parquet(obj: Any, path: Any) -> int:
     return int(obj.height)
 
 
+_R = TypeVar("_R")
+
+
+def _run_contract(fn: Callable[..., _R]) -> Callable[..., _R]:
+    """Run ``fn`` inside a notice-collecting run context and attach what it
+    collected (notices, auto-config confidence, wall time) to the result it
+    returns (ADR 0071). Warning-level notices also print to stderr once per
+    process unless output is quiet."""
+    import functools
+    import time
+
+    @functools.wraps(fn)
+    def wrapper(*args: Any, **kwargs: Any) -> _R:
+        from goldenmatch.output.contract.run import current_run_context, run_context
+
+        t0 = time.perf_counter()
+        # A call nested in another run (the auto-config controller scoring a
+        # sample) keeps its notices to itself and prints nothing.
+        with run_context(echo=current_run_context() is None) as ctx:
+            result = fn(*args, **kwargs)
+        if isinstance(result, (DedupeResult, MatchResult)):
+            result.notices = list(ctx.notices)
+            result.confidence = ctx.confidence
+            result.elapsed_ms = int((time.perf_counter() - t0) * 1000)
+        return result
+
+    return wrapper
+
+
 @dataclass
 class DedupeResult:
     """Result of a deduplication run.
@@ -324,6 +354,15 @@ class DedupeResult:
     # result is the second pass that used it; `config`'s probabilistic matchkey
     # then carries the applied `model_path`.
     refit_suggestion: Any | None = None
+    # Run-summary contract (ADR 0071). `notices`: what the user should know about
+    # this run, each a catalog entry {code, slug, level, message, fix}.
+    # `confidence`: the auto-config verdict {level: green|amber|red, reason}, or
+    # None when the run used an explicit config. `outputs`: files written,
+    # [{kind, path, description}]. Read them together via `to_dict()`.
+    notices: list = field(default_factory=list)
+    confidence: dict | None = None
+    outputs: list = field(default_factory=list)
+    elapsed_ms: int | None = None
 
     # `clusters` (annotated above so it stays a constructor kwarg) is exposed as
     # a lazy, C-SAFE property. The frames-out path stores a ``LazyClusterDict``
@@ -465,11 +504,41 @@ class DedupeResult:
         """
         return self.stats.get("total_entities", 0)
 
+    def to_dict(self) -> dict:
+        """The run summary (``goldenmatch.run-summary/v1``), JSON-safe.
+
+        Counts, confidence, notices and files written. The records themselves
+        stay on ``golden`` / ``deduplicated`` / ``clusters``."""
+        from goldenmatch.output.contract.run import build_summary
+
+        return build_summary(
+            "dedupe",
+            records=self.total_records,
+            entities=self.total_entities,
+            duplicate_groups=self.total_clusters,
+            matched_records=int(self.stats.get("matched_records", 0)),
+            confidence=self.confidence,
+            notices=self.notices,
+            outputs=self.outputs,
+            elapsed_ms=self.elapsed_ms,
+        )
+
+    def summary(self, *, verbose: bool = False) -> str:
+        """The run summary as text: what happened, how confident, what to know."""
+        from goldenmatch.output.contract import render_summary_text
+
+        return render_summary_text(self.to_dict(), verbose=verbose)
+
+    def __str__(self) -> str:
+        return self.summary()
+
     def __repr__(self) -> str:
+        conf = f", confidence={self.confidence['level']}" if self.confidence else ""
         return (
             f"DedupeResult(records={self.total_records}, "
-            f"clusters={self.total_clusters}, "
-            f"match_rate={self.match_rate:.1%})"
+            f"entities={self.total_entities}, "
+            f"duplicate_groups={self.total_clusters}, "
+            f"match_rate={self.match_rate:.1%}{conf})"
         )
 
     def _repr_html_(self) -> str:
@@ -525,6 +594,40 @@ class MatchResult:
     lint_findings: list = field(default_factory=list)
     # Native-kernel dispatch summary for THIS run (see DedupeResult.native).
     native: NativeDispatchSummary | None = None
+    # Run-summary contract (ADR 0071). `notices`: what the user should know about
+    # this run, each a catalog entry {code, slug, level, message, fix}.
+    # `confidence`: the auto-config verdict {level: green|amber|red, reason}, or
+    # None when the run used an explicit config. `outputs`: files written,
+    # [{kind, path, description}]. Read them together via `to_dict()`.
+    notices: list = field(default_factory=list)
+    confidence: dict | None = None
+    outputs: list = field(default_factory=list)
+    elapsed_ms: int | None = None
+
+    def to_dict(self) -> dict:
+        """The run summary (``goldenmatch.run-summary/v1``), JSON-safe."""
+        from goldenmatch.output.contract.run import build_summary
+
+        n_matched, n_unmatched = _match_counts(self.matched, self.unmatched)
+        return build_summary(
+            "match",
+            records=n_matched + n_unmatched,
+            matched_records=n_matched,
+            unmatched_records=n_unmatched,
+            confidence=self.confidence,
+            notices=self.notices,
+            outputs=self.outputs,
+            elapsed_ms=self.elapsed_ms,
+        )
+
+    def summary(self, *, verbose: bool = False) -> str:
+        """The run summary as text: what happened, how confident, what to know."""
+        from goldenmatch.output.contract import render_summary_text
+
+        return render_summary_text(self.to_dict(), verbose=verbose)
+
+    def __str__(self) -> str:
+        return self.summary()
 
     def to_csv(self, path: str) -> Path:
         """Write matched results to CSV."""
@@ -616,6 +719,7 @@ def upgrade_splink_conversion(
     )
 
 
+@_run_contract
 def dedupe(
     *files: str,
     config: str | Any | None = None,
@@ -782,6 +886,7 @@ def dedupe_to_parquet(
 
 
 @guard_entrypoint("dedupe", "dedupe_df raised an unexpected error")
+@_run_contract
 def dedupe_df(
     df: Any,  # pl.DataFrame | pa.Table | Frame -- coerced via to_frame downstream (PR-6)
     *,
@@ -1232,6 +1337,7 @@ def _run_auto_refit(
 
 
 @guard_entrypoint("match", "match_df raised an unexpected error")
+@_run_contract
 def match_df(
     target: pl.DataFrame,
     reference: pl.DataFrame,
@@ -1513,6 +1619,7 @@ def explain_pair_df(
     return explain_pair_nl(record_a, record_b, field_scores, overall)
 
 
+@_run_contract
 def match(
     target: str,
     reference: str,
@@ -1828,6 +1935,23 @@ def _build_config(
     )
 
 
+def _match_counts(matched: Any, unmatched: Any) -> tuple[int, int]:
+    """(target records matched, target records unmatched). ``matched`` can hold
+    several rows per target record (one per reference it matched), so count
+    distinct target ``__row_id__`` values when the column is there."""
+    n_unmatched = _frame_height(unmatched) if unmatched is not None else 0
+    if matched is None:
+        return 0, n_unmatched
+    cols = _frame_columns(matched)
+    if "__row_id__" in cols:
+        if hasattr(matched, "num_rows"):  # pa.Table
+            import pyarrow.compute as _pc
+
+            return int(_pc.count_distinct(matched.column("__row_id__")).as_py()), n_unmatched
+        return int(matched["__row_id__"].n_unique()), n_unmatched
+    return _frame_height(matched), n_unmatched
+
+
 def _extract_stats(result: dict) -> dict:
     """Compute stats from pipeline result."""
     clusters = result.get("clusters", {})
@@ -1947,6 +2071,9 @@ def _warn_on_implausible_fallback_match_rate(
         cut if cut is not None else float("nan"),
         100.0 * _IMPLAUSIBLE_FALLBACK_MATCH_RATE,
     )
+    from goldenmatch.output.contract.run import notice
+
+    notice("GM-W006", match_rate=float(match_rate), matchkeys=", ".join(fallback))
 
 
 # ── Learning Memory API ──

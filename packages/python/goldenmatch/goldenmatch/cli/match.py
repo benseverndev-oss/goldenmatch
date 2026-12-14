@@ -6,6 +6,7 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
+from goldenmatch.cli._summary import cli_run, enable_verbose_logging, print_summary
 from goldenmatch.cli.dedupe import _parse_file_source, _resolve_column_maps
 from goldenmatch.config.loader import load_config
 
@@ -13,6 +14,7 @@ console = Console()
 err_console = Console(stderr=True)
 
 
+@cli_run
 def match_cmd(
     target: str = typer.Argument(
         ..., help="Target file as path or path:source_name"
@@ -45,10 +47,17 @@ def match_cmd(
             "GoldenFlow transforms skip them entirely."
         ),
     ),
-    verbose: bool = typer.Option(False, "--verbose", "-v", help="Verbose output"),
-    quiet: bool = typer.Option(False, "--quiet", "-q", help="Suppress output"),
+    verbose: bool = typer.Option(
+        False, "--verbose", "-v",
+        help="Also show progress, info notes and goldenmatch's logs.",
+    ),
+    quiet: bool = typer.Option(
+        False, "--quiet", "-q", help="Print nothing unless the run fails."
+    ),
 ) -> None:
     """Run list-matching: match a target file against reference files."""
+    if verbose and not quiet:
+        enable_verbose_logging()
     # Parse target and reference files
     target_parsed = _parse_file_source(target)
     refs_parsed = [_parse_file_source(f) for f in against]
@@ -64,7 +73,7 @@ def match_cmd(
             raise typer.Exit(code=1)
     else:
         from goldenmatch.core.autoconfig import auto_configure
-        if not quiet:
+        if verbose and not quiet:
             console.print("[yellow]No config file - auto-detecting column types...[/yellow]")
         try:
             cfg = auto_configure([target_parsed, *refs_parsed])
@@ -77,7 +86,7 @@ def match_cmd(
     from goldenmatch._exclusions_schema import merge_exclude_columns_into_config
     from goldenmatch.core.autoconfig import _RUNTIME_EXCLUDE_COLUMNS
     _resolved_excludes = merge_exclude_columns_into_config(cfg, exclude_columns)
-    if _resolved_excludes and not quiet:
+    if _resolved_excludes and verbose and not quiet:
         console.print(
             f"[dim]exclude_columns ({len(_resolved_excludes)}): "
             f"{', '.join(_resolved_excludes)}[/dim]",
@@ -138,6 +147,13 @@ def match_cmd(
         output_scores = True
         output_report = True
 
+    # Zero-config default, as in `dedupe`: a bare `goldenmatch match t.csv -a r.csv`
+    # writes its results (matched + unmatched) instead of only printing counts.
+    # An explicit --config run keeps its exact prior behavior.
+    if not config and not any([output_matched, output_unmatched, output_scores, output_report]):
+        output_matched = True
+        output_unmatched = True
+
     # Enable auto-fix from CLI flag
     if auto_fix:
         from goldenmatch.config.schemas import ValidationConfig
@@ -188,7 +204,29 @@ def match_cmd(
         for key, val in report.items():
             table.add_row(str(key), str(val))
         console.print(table)
-    elif not quiet:
-        matched = results.get("matched")
-        count = len(matched) if matched is not None else 0
-        console.print(f"Match complete. {count} matches found.")
+
+    # ── Run summary (ADR 0071), on stderr ──
+    if not quiet:
+        from goldenmatch._api import _match_counts
+        from goldenmatch.output.contract.run import (
+            build_summary,
+            current_run_context,
+            describe_outputs,
+        )
+
+        n_matched, n_unmatched = _match_counts(results.get("matched"), results.get("unmatched"))
+        ctx = current_run_context()
+        print_summary(
+            build_summary(
+                "match",
+                records=n_matched + n_unmatched,
+                matched_records=n_matched,
+                unmatched_records=n_unmatched,
+                confidence=ctx.confidence if ctx else None,
+                notices=ctx.notices if ctx else [],
+                outputs=describe_outputs(results.get("outputs", [])),
+                input_files=[target, *against],
+                elapsed_ms=ctx.elapsed_ms() if ctx else None,
+            ),
+            verbose=verbose,
+        )

@@ -8,6 +8,7 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
+from goldenmatch.cli._summary import cli_run, enable_verbose_logging, print_summary
 from goldenmatch.config.loader import load_config
 
 console = Console()
@@ -60,6 +61,7 @@ def _resolve_column_maps(parsed_files, cfg):
     return result
 
 
+@cli_run
 def dedupe_cmd(
     files: list[str] = typer.Argument(
         ..., help="Input files as path or path:source_name"
@@ -121,10 +123,10 @@ def dedupe_cmd(
             "both are present."
         ),
     ),
-    show_controller: bool = typer.Option(
-        True,
+    show_controller: bool | None = typer.Option(
+        None,
         "--show-controller/--hide-controller",
-        help="Render AutoConfigController telemetry (stop_reason, decisions, Path Y) when auto-config ran. No-op for runs with an explicit --config.",
+        help="Render AutoConfigController telemetry (stop_reason, decisions, Path Y) when auto-config ran. Shown with --verbose unless hidden. No-op for runs with an explicit --config.",
     ),
     suggest: bool = typer.Option(
         False, "--suggest",
@@ -134,10 +136,17 @@ def dedupe_cmd(
         False, "--heal",
         help="Apply the suggestion heal loop and print the applied trail.",
     ),
-    verbose: bool = typer.Option(False, "--verbose", "-v", help="Verbose output"),
-    quiet: bool = typer.Option(False, "--quiet", "-q", help="Suppress output"),
+    verbose: bool = typer.Option(
+        False, "--verbose", "-v",
+        help="Also show progress, auto-config telemetry, info notes and goldenmatch's logs.",
+    ),
+    quiet: bool = typer.Option(
+        False, "--quiet", "-q", help="Print nothing unless the run fails."
+    ),
 ) -> None:
     """Run deduplication on one or more input files."""
+    if verbose and not quiet:
+        enable_verbose_logging()
     # Whether this run resolved its config via auto-config (zero-config path).
     # The default-run healer hint only fires here -- the free trigger reads the
     # controller history that only the auto-config path produces.
@@ -195,7 +204,7 @@ def dedupe_cmd(
             try:
                 from goldenmatch.config.schemas import GoldenMatchConfig
                 cfg = GoldenMatchConfig(**project)
-                if not quiet:
+                if verbose and not quiet:
                     console.print("[green]Loaded project settings from .goldenmatch.yaml[/green]")
             except Exception:
                 project = None
@@ -205,7 +214,7 @@ def dedupe_cmd(
             try:
                 from goldenmatch.cli._controller_render import capture_controller_state
                 from goldenmatch.core.autoconfig import auto_configure
-                if not quiet:
+                if verbose and not quiet:
                     console.print("[yellow]No config file - auto-detecting column types...[/yellow]")
                 cfg = auto_configure(parsed_files)
                 # Pull controller telemetry off the ContextVar set by
@@ -213,7 +222,7 @@ def dedupe_cmd(
                 _ctrl_profile, _ctrl_history = capture_controller_state()
                 _ctrl_committed_config = cfg
                 _used_autoconfig = True
-                if not quiet:
+                if verbose and not quiet:
                     console.print("[green]Auto-config complete.[/green]")
             except Exception as exc:
                 err_console.print(f"[red]Auto-config error:[/red] {exc}")
@@ -310,7 +319,7 @@ def dedupe_cmd(
         # Golden stays on so existing `*_golden.csv` consumers keep working.
         output_golden = True
         output_deduplicated = True
-        if not quiet:
+        if verbose and not quiet:
             console.print(
                 "[dim]No output flag given -- writing the deduplicated list (one row per "
                 "entity) and golden records by default (use --output-all / --output-dir "
@@ -373,7 +382,7 @@ def dedupe_cmd(
     from goldenmatch._exclusions_schema import merge_exclude_columns_into_config
     from goldenmatch.core.autoconfig import _RUNTIME_EXCLUDE_COLUMNS
     _resolved_excludes = merge_exclude_columns_into_config(cfg, exclude_columns)
-    if _resolved_excludes and not quiet:
+    if _resolved_excludes and verbose and not quiet:
         console.print(
             f"[dim]exclude_columns ({len(_resolved_excludes)}): "
             f"{', '.join(_resolved_excludes)}[/dim]",
@@ -413,7 +422,7 @@ def dedupe_cmd(
     # when the controller actually ran in this command (i.e., auto-config
     # path) — explicit --config skips this entirely.
     if (
-        show_controller
+        (show_controller or (show_controller is None and verbose))
         and not quiet
         and _ctrl_history is not None
         and _ctrl_committed_config is not None
@@ -437,29 +446,74 @@ def dedupe_cmd(
                 val = dict(val)
             table.add_row(str(key), str(val))
         console.print(table)
-    elif not quiet:
-        # #2989: say what each number counts. "N clusters found" counted every
-        # entity (singletons too) while the Python API's total_clusters counts
-        # only duplicate groups, so the same run read 7 here and 4 there.
-        clusters = results.get("clusters", {})
-        n_records = sum(c.get("size", 0) for c in clusters.values())
-        n_groups = sum(1 for c in clusters.values() if c.get("size", 0) > 1)
-        # soft_wrap: one line whatever the terminal width, so it greps and pipes.
-        console.print(
-            f"Dedupe complete. {n_records} records -> {len(clusters)} entities "
-            f"({n_groups} duplicate groups).",
-            soft_wrap=True,
+
+    # ── Run summary (ADR 0071) ──
+    # One block on stderr: what happened, how confident auto-config was, what
+    # the user should know, which files were written and what to run next.
+    # stdout stays free for data.
+    if not quiet:
+        from goldenmatch._api import _extract_stats
+        from goldenmatch.output.contract.run import (
+            build_summary,
+            current_run_context,
+            describe_outputs,
         )
 
-    # ── Config-suggestion (healer) surface ──
-    # ADVISORY and additive: a default run prints a one-line hint when the free
-    # trigger surfaced candidates; --suggest prints them; --heal applies the loop
-    # and prints the trail. Wrapped so a healer failure NEVER breaks a dedupe.
-    _emit_healer_surface(
-        file_specs, cfg, results,
-        suggest=suggest, heal=heal, quiet=quiet,
-        used_autoconfig=_used_autoconfig,
-    )
+        stats = _extract_stats(results)
+        ctx = current_run_context()
+        steps = (
+            ["suggest"]
+            if not (suggest or heal) and _healer_hint(results, used_autoconfig=_used_autoconfig)
+            else []
+        )
+        print_summary(
+            build_summary(
+                "dedupe",
+                records=stats["total_records"],
+                entities=stats["total_entities"],
+                duplicate_groups=stats["total_clusters"],
+                matched_records=stats["matched_records"],
+                confidence=ctx.confidence if ctx else None,
+                notices=ctx.notices if ctx else [],
+                outputs=describe_outputs(results.get("outputs", [])),
+                input_files=[str(f) for f in files],
+                steps=steps,
+                elapsed_ms=ctx.elapsed_ms() if ctx else None,
+            ),
+            verbose=verbose,
+        )
+
+    # ── Config-suggestion (healer), on request ──
+    # --suggest prints the verified candidates; --heal applies the loop and
+    # prints the trail. Wrapped so a healer failure NEVER breaks a dedupe. The
+    # default run's hint is a next step in the summary above.
+    if suggest or heal:
+        _emit_healer_surface(
+            file_specs, cfg, results,
+            suggest=suggest, heal=heal, quiet=quiet,
+            used_autoconfig=_used_autoconfig,
+        )
+
+
+def _healer_hint(results, *, used_autoconfig: bool) -> bool:
+    """Whether the FREE headroom trigger fired on the run that already happened
+    (reads ``results["postflight_report"]``, no second pipeline). Zero-config
+    runs only; kill-switch ``GOLDENMATCH_SUGGEST_ON_DEDUPE=0``. Never raises."""
+    import os
+
+    if not used_autoconfig:
+        return False
+    if os.environ.get("GOLDENMATCH_SUGGEST_ON_DEDUPE", "1").strip() == "0":
+        return False
+    try:
+        from goldenmatch.core.suggest.surface import headroom_signal
+
+        class _R:  # shim so headroom_signal can read .postflight_report
+            postflight_report = (results or {}).get("postflight_report")
+
+        return headroom_signal(_R()) is not None
+    except Exception:  # noqa: BLE001 - advisory; never break dedupe
+        return False
 
 
 def _load_combined_frame(file_specs):
@@ -499,37 +553,14 @@ def _render_suggestion_lines(items) -> list[str]:
 def _emit_healer_surface(
     file_specs, cfg, results, *, suggest: bool, heal: bool, quiet: bool, used_autoconfig: bool
 ) -> None:
-    """Advisory config-suggestion (healer) surface. NEVER raises.
+    """The ``--suggest`` / ``--heal`` output. NEVER raises.
 
-    Default run (no flags): one-line hint to stderr when the FREE headroom trigger
-    fires on the run that already happened (reads `results["postflight_report"]` --
-    NO second pipeline). Zero-config path only; kill-switch
-    ``GOLDENMATCH_SUGGEST_ON_DEDUPE=0``. ``--suggest``/``--heal`` (opt-in) DO pay a
-    `dedupe_df` re-run, because the file-based `run_dedupe` result carries no
-    `scored_pairs` for the kernel; that cost is accepted by explicit request.
+    Both pay a `dedupe_df` re-run, because the file-based `run_dedupe` result
+    carries no `scored_pairs` for the kernel; that cost is accepted by explicit
+    request. (A default run's free hint is ``_healer_hint``, shown as a next
+    step in the run summary.)
     """
-    import os
-
     if not (suggest or heal):
-        # Default hint: FREE trigger only. Respects --quiet + kill-switch + the
-        # zero-config gate (an explicit --config never ran the controller).
-        if quiet or used_autoconfig is False:
-            return
-        if os.environ.get("GOLDENMATCH_SUGGEST_ON_DEDUPE", "1").strip() == "0":
-            return
-        try:
-            from goldenmatch.core.suggest.surface import headroom_signal
-
-            class _R:  # shim so headroom_signal can read .postflight_report
-                postflight_report = (results or {}).get("postflight_report")
-
-            if headroom_signal(_R()) is not None:
-                err_console.print(
-                    "[yellow]Config-improvement suggestions may be available - "
-                    "re-run with --suggest to see them, --heal to apply.[/yellow]"
-                )
-        except Exception:  # noqa: BLE001 - advisory; never break dedupe
-            pass
         return
 
     try:

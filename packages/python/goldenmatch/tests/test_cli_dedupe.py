@@ -201,8 +201,9 @@ class TestHealerSurface:
 
         result = runner.invoke(app, ["dedupe", str(cli_csv), "--no-tui"])
         assert result.exit_code == 0, result.stderr
-        assert "suggestions may be available" in result.stderr
-        assert "--suggest" in result.stderr
+        # The hint is a next step in the run summary (ADR 0071).
+        assert "Next:" in result.stderr
+        assert "--suggest (see config changes that may improve this result)" in result.stderr
 
     def test_default_run_no_hint_with_explicit_config(
         self, cli_csv, simple_config, monkeypatch
@@ -222,7 +223,7 @@ class TestHealerSurface:
         ])
         assert result.exit_code == 0, result.stderr
         assert called["n"] == 0
-        assert "suggestions may be available" not in (result.stderr or "")
+        assert "--suggest" not in (result.stderr or "")
 
 
 class TestMatchCmd:
