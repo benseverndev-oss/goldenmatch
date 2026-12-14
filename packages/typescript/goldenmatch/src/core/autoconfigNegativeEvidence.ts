@@ -313,8 +313,11 @@ function collectBlockingFields(config: GoldenMatchConfig): Set<string> {
   const out = new Set<string>();
   const bk = config.blocking;
   if (!bk) return out;
+  // Blocking KEYS only, as Python's `_is_in_blocking`. Counting multi-pass
+  // `passes` too excluded every column auto-config adds a pass for (phone,
+  // the name pair), so a weighted name matchkey got no negative evidence and
+  // merged everyone sharing a name (#3388).
   for (const k of bk.keys ?? []) for (const f of k.fields ?? []) out.add(f);
-  for (const k of bk.passes ?? []) for (const f of k.fields ?? []) out.add(f);
   return out;
 }
 

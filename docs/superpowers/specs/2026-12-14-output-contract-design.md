@@ -209,8 +209,8 @@ Shipped codes (catalog `errors`):
 - **Missing columns** are an input problem, exit 1. They used to exit 3 as an internal
   error. `MissingColumnsError` is a `ValueError`, so existing handlers still catch it.
 - **Internal errors:** `--verbose` adds the traceback.
-- **TypeScript** raises no `GM-E006`/`GM-E007` yet: it runs no auto-config and does not
-  check config columns against the input (#3388).
+- **TypeScript** raises `GM-E007` since zero-config auto-configures (#3388), but no
+  `GM-E006` yet: it does not check config columns against the input.
 
 ## 7. Help (Phase 5)
 
