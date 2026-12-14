@@ -8,7 +8,7 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
-from goldenmatch.cli._summary import cli_run, enable_verbose_logging, print_summary
+from goldenmatch.cli._summary import cli_run, emit_summary, enable_verbose_logging
 from goldenmatch.config.loader import load_config
 
 console = Console()
@@ -143,8 +143,16 @@ def dedupe_cmd(
     quiet: bool = typer.Option(
         False, "--quiet", "-q", help="Print nothing unless the run fails."
     ),
+    json_out: bool = typer.Option(
+        False, "--json",
+        help="Print the run summary as one JSON document on stdout "
+        "(goldenmatch.run-summary/v1) and nothing else.",
+    ),
 ) -> None:
     """Run deduplication on one or more input files."""
+    # --json: stdout carries the summary document and nothing else, so every
+    # human-facing line is off, as under --quiet.
+    quiet = quiet or json_out
     if verbose and not quiet:
         enable_verbose_logging()
     # Whether this run resolved its config via auto-config (zero-config path).
@@ -450,8 +458,8 @@ def dedupe_cmd(
     # ── Run summary (ADR 0071) ──
     # One block on stderr: what happened, how confident auto-config was, what
     # the user should know, which files were written and what to run next.
-    # stdout stays free for data.
-    if not quiet:
+    # stdout stays free for data (under --json it carries this summary only).
+    if json_out or not quiet:
         from goldenmatch._api import _extract_stats
         from goldenmatch.output.contract.run import (
             build_summary,
@@ -466,7 +474,7 @@ def dedupe_cmd(
             if not (suggest or heal) and _healer_hint(results, used_autoconfig=_used_autoconfig)
             else []
         )
-        print_summary(
+        emit_summary(
             build_summary(
                 "dedupe",
                 records=stats["total_records"],
@@ -480,6 +488,7 @@ def dedupe_cmd(
                 steps=steps,
                 elapsed_ms=ctx.elapsed_ms() if ctx else None,
             ),
+            json_out=json_out,
             verbose=verbose,
         )
 
@@ -492,6 +501,7 @@ def dedupe_cmd(
             file_specs, cfg, results,
             suggest=suggest, heal=heal, quiet=quiet,
             used_autoconfig=_used_autoconfig,
+            out=err_console if json_out else console,
         )
 
 
@@ -551,7 +561,8 @@ def _render_suggestion_lines(items) -> list[str]:
 
 
 def _emit_healer_surface(
-    file_specs, cfg, results, *, suggest: bool, heal: bool, quiet: bool, used_autoconfig: bool
+    file_specs, cfg, results, *, suggest: bool, heal: bool, quiet: bool, used_autoconfig: bool,
+    out: Console | None = None,
 ) -> None:
     """The ``--suggest`` / ``--heal`` output. NEVER raises.
 
@@ -562,6 +573,7 @@ def _emit_healer_surface(
     """
     if not (suggest or heal):
         return
+    out = out or console
 
     try:
         from goldenmatch import _api
@@ -572,26 +584,26 @@ def _emit_healer_surface(
             result = _api.dedupe_df(df, config=cfg, heal=True)
             trail = result.heal_trail or []
             if trail:
-                console.print(
+                out.print(
                     f"[green]Config healed - {len(trail)} suggestion(s) applied:[/green]"
                 )
                 for line in _render_suggestion_lines(trail):
-                    console.print(line)
-                console.print(
+                    out.print(line)
+                out.print(
                     "[dim]Output above reflects the pre-heal config; re-run with "
                     "the healed config to apply it to the written output.[/dim]"
                 )
             else:
-                console.print("Healer found nothing to apply - config looks good.")
+                out.print("Healer found nothing to apply - config looks good.")
         elif suggest:
             result = _api.dedupe_df(df, config=cfg, suggest=True)
             items = result.suggestions or []
             if items:
-                console.print(f"[cyan]{len(items)} suggestion(s):[/cyan]")
+                out.print(f"[cyan]{len(items)} suggestion(s):[/cyan]")
                 for line in _render_suggestion_lines(items):
-                    console.print(line)
+                    out.print(line)
             else:
-                console.print("No suggestions - config looks good.")
+                out.print("No suggestions - config looks good.")
     except Exception as exc:  # noqa: BLE001 - healer is advisory; never break dedupe
         if not quiet:
             err_console.print(f"[dim]suggestions unavailable: {exc}[/dim]")

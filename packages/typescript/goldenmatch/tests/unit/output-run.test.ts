@@ -3,11 +3,11 @@
  * transcript (ADR 0071 PR 3). The summary builder is pinned to the SAME
  * hand-written fixture the Python tests load, so both languages build one object.
  */
-import { mkdtempSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync, existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dedupe, match } from "../../src/core/api.js";
 import {
   RunContext,
@@ -22,6 +22,7 @@ import {
 import { renderSummaryText, SUMMARY_SCHEMA } from "../../src/core/outputContract.js";
 import { makeConfig, makeMatchkeyConfig, makeMatchkeyField } from "../../src/core/types.js";
 import { program } from "../../src/cli.js";
+import { handleTool } from "../../src/node/mcp/server.js";
 
 const FIXTURES = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -265,5 +266,74 @@ describe("goldenmatch-js CLI transcript", () => {
     const { stdout, stderr } = await runCli(["match", target, ref, "-e", "email"]);
     expect(stdout).toBe("");
     expect(stderr).toMatch(/^Matched \d of 4 records \(\d unmatched\)\.\n$/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// --json and MCP (ADR 0071 PR 4)
+// ---------------------------------------------------------------------------
+
+describe("goldenmatch-js --json", () => {
+  it("dedupe --json writes one JSON document to stdout and nothing else", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "gm-out-"));
+    const data = writeCsv(join(dir, "people.csv"), PEOPLE);
+    const out = join(dir, "golden.csv");
+    const { stdout, stderr } = await runCli(["dedupe", data, "-e", "email", "-o", out, "--json", "--verbose"]);
+    expect(stderr).toBe("");
+    const doc = JSON.parse(stdout);
+    expect(doc.schema).toBe(SUMMARY_SCHEMA);
+    expect([doc.command, doc.records, doc.entities, doc.duplicate_groups]).toEqual(["dedupe", 5, 3, 1]);
+    expect(doc.outputs).toEqual([{ kind: "golden", path: out, description: "golden records" }]);
+    // The same object the text summary renders.
+    expect(renderSummaryText(doc).split("\n")[0]).toBe(
+      "Deduplicated 5 records into 3 entities (1 duplicate group, 60% of records matched).",
+    );
+  });
+
+  it("match --json", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "gm-out-"));
+    const target = writeCsv(join(dir, "target.csv"), PEOPLE.slice(0, 4));
+    const ref = writeCsv(join(dir, "ref.csv"), [PEOPLE[0]!, PEOPLE[4]!]);
+    const { stdout, stderr } = await runCli(["match", target, ref, "-e", "email", "--json"]);
+    expect(stderr).toBe("");
+    const doc = JSON.parse(stdout);
+    expect([doc.command, doc.records]).toEqual(["match", 4]);
+  });
+});
+
+describe("MCP tool results carry the run summary", () => {
+  // The MCP tools jail paths to the working directory.
+  const dir = mkdtempSync(join(process.cwd(), ".tmp-output-run-"));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  const people = writeCsv(join(dir, "people.csv"), PEOPLE);
+
+  it.each(["dedupe", "build_clusters"])("%s", async (tool) => {
+    const res = (await handleTool(tool, { path: people, exact: ["email"] })) as {
+      summary: Record<string, unknown>;
+    };
+    expect(res.summary.schema).toBe(SUMMARY_SCHEMA);
+    expect([res.summary.records, res.summary.entities, res.summary.duplicate_groups]).toEqual([5, 3, 1]);
+    expect(() => JSON.stringify(res.summary)).not.toThrow();
+  });
+
+  it("agent_deduplicate and agent_match_sources", async () => {
+    const ref = writeCsv(join(dir, "ref2.csv"), [PEOPLE[0]!, PEOPLE[4]!]);
+    const d = (await handleTool("agent_deduplicate", { file_path: people })) as {
+      summary: Record<string, unknown>;
+    };
+    expect([d.summary.schema, d.summary.command, d.summary.records]).toEqual([SUMMARY_SCHEMA, "dedupe", 5]);
+    const m = (await handleTool("agent_match_sources", { file_path: people, file_path_b: ref })) as {
+      summary: Record<string, unknown>;
+    };
+    expect(m.summary.command).toBe("match");
+  });
+
+  it("match", async () => {
+    const ref = writeCsv(join(dir, "ref.csv"), [PEOPLE[0]!, PEOPLE[4]!]);
+    const res = (await handleTool("match", { target: people, reference: ref, exact: ["email"] })) as {
+      summary: Record<string, number | string>;
+    };
+    expect(res.summary.command).toBe("match");
+    expect(Number(res.summary.matched_records) + Number(res.summary.unmatched_records)).toBe(5);
   });
 });

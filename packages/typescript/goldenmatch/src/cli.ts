@@ -41,7 +41,7 @@ import {
 import { runIncremental } from "./core/incremental.js";
 import { emitHealerSurface, healerHint } from "./node/cli-healer.js";
 import { RunContext, setOutput, dedupeSummary, matchSummary } from "./core/outputRun.js";
-import { renderSummaryText } from "./core/outputContract.js";
+import { renderSummaryText, type RunSummary } from "./core/outputContract.js";
 import type { ClusterInfo, PairKey, Row } from "./core/types.js";
 import pkg from "../package.json" with { type: "json" };
 
@@ -100,6 +100,7 @@ interface SharedMatchOpts {
   format?: string;
   quiet?: boolean;
   verbose?: boolean;
+  json?: boolean;
 }
 
 interface DedupeCmdOpts extends SharedMatchOpts {
@@ -149,15 +150,18 @@ function writeOutputRows(
  * quiet setting afterwards, so a programmatic caller of `program` is unaffected.
  */
 async function withRunOutput(
-  opts: { quiet?: boolean; verbose?: boolean },
-  body: (ctx: RunContext) => Promise<string>,
+  opts: { quiet?: boolean; verbose?: boolean; json?: boolean },
+  body: (ctx: RunContext) => Promise<RunSummary>,
 ): Promise<void> {
-  setOutput({ quiet: true, ...(opts.verbose ? { verbose: true } : {}) });
+  // --json: stdout carries the summary document and nothing else.
+  const verbose = opts.verbose === true && opts.json !== true;
+  setOutput({ quiet: true, ...(verbose ? { verbose: true } : {}) });
   try {
-    const text = await body(new RunContext(false));
-    if (!opts.quiet) process.stderr.write(`${text}\n`);
+    const summary = await body(new RunContext(false));
+    if (opts.json) process.stdout.write(`${JSON.stringify(summary)}\n`);
+    else if (!opts.quiet) process.stderr.write(`${renderSummaryText(summary)}\n`);
   } finally {
-    setOutput({ quiet: null, ...(opts.verbose ? { log: null } : {}) });
+    setOutput({ quiet: null, ...(verbose ? { log: null } : {}) });
   }
 }
 
@@ -197,6 +201,7 @@ program
   )
   .option("-q, --quiet", "print nothing unless the run fails")
   .option("-v, --verbose", "also show goldenmatch's internal diagnostics")
+  .option("--json", "print the run summary as one JSON document on stdout (goldenmatch.run-summary/v1) and nothing else")
   .action(async (files: string[], opts: DedupeCmdOpts) => {
     await withRunOutput(opts, async (ctx) => {
       const rows = loadFilesWithSource(files);
@@ -218,14 +223,13 @@ program
         result,
         { suggest: opts.suggest === true, heal: opts.heal === true },
         {
-          out: (s) => process.stdout.write(s),
+          // Under --json the healer's report goes to stderr: stdout is the document.
+          out: (s) => (opts.json ? process.stderr : process.stdout).write(s),
           err: (s) => process.stderr.write(s),
         },
       );
       const steps = !opts.suggest && !opts.heal && healerHint(result) ? ["suggest"] : [];
-      return renderSummaryText(
-        dedupeSummary(result, { outputs, inputFiles: files, steps }),
-      );
+      return dedupeSummary(result, { outputs, inputFiles: files, steps });
     });
   });
 
@@ -247,6 +251,7 @@ program
   .option("--format <format>", "output format: csv or json", "csv")
   .option("-q, --quiet", "print nothing unless the run fails")
   .option("-v, --verbose", "also show goldenmatch's internal diagnostics")
+  .option("--json", "print the run summary as one JSON document on stdout (goldenmatch.run-summary/v1) and nothing else")
   .action(
     async (targetPath: string, referencePath: string, opts: SharedMatchOpts) => {
       await withRunOutput(opts, async (ctx) => {
@@ -268,9 +273,7 @@ program
           writeOutputRows(opts.output, result.matched, opts.format ?? "csv");
           outputs.push(["matched", opts.output]);
         }
-        return renderSummaryText(
-          matchSummary(result, { outputs, inputFiles: [targetPath, referencePath] }),
-        );
+        return matchSummary(result, { outputs, inputFiles: [targetPath, referencePath] });
       });
     },
   );

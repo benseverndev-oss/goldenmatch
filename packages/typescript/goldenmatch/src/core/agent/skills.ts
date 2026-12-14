@@ -21,6 +21,7 @@ import { profileForAgent, selectStrategy } from "./strategy.js";
 import { explainPair } from "../explain.js";
 import { gatePairs } from "../review-queue.js";
 import { dedupe } from "../api.js";
+import { dedupeSummary, matchSummary } from "../outputRun.js";
 import { reviewConfig, serializeSuggestions } from "../suggest.js";
 import { autoConfigureRows } from "../autoconfig.js";
 
@@ -309,6 +310,8 @@ export const AGENT_SKILLS: readonly SkillDef[] = [
         reasoning: out.reasoning,
         confidence_distribution: out.confidence_distribution,
         storage: out.storage,
+        // The run summary (goldenmatch.run-summary/v1, ADR 0071).
+        summary: dedupeSummary(out.results),
       };
     },
   },
@@ -321,7 +324,7 @@ export const AGENT_SKILLS: readonly SkillDef[] = [
       const rowsA = await resolveTable(args, ctx, "rows", "file_path");
       const rowsB = await resolveTable(args, ctx, "rows_b", "file_path_b");
       const out = await ctx.session.matchSources(rowsA, rowsB);
-      return { results: out.results, reasoning: out.reasoning };
+      return { results: out.results, reasoning: out.reasoning, summary: matchSummary(out.results) };
     },
   },
   {

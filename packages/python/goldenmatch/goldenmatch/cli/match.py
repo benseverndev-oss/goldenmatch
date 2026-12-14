@@ -6,7 +6,7 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
-from goldenmatch.cli._summary import cli_run, enable_verbose_logging, print_summary
+from goldenmatch.cli._summary import cli_run, emit_summary, enable_verbose_logging
 from goldenmatch.cli.dedupe import _parse_file_source, _resolve_column_maps
 from goldenmatch.config.loader import load_config
 
@@ -54,8 +54,16 @@ def match_cmd(
     quiet: bool = typer.Option(
         False, "--quiet", "-q", help="Print nothing unless the run fails."
     ),
+    json_out: bool = typer.Option(
+        False, "--json",
+        help="Print the run summary as one JSON document on stdout "
+        "(goldenmatch.run-summary/v1) and nothing else.",
+    ),
 ) -> None:
     """Run list-matching: match a target file against reference files."""
+    # --json: stdout carries the summary document and nothing else, so every
+    # human-facing line is off, as under --quiet.
+    quiet = quiet or json_out
     if verbose and not quiet:
         enable_verbose_logging()
     # Parse target and reference files
@@ -205,8 +213,8 @@ def match_cmd(
             table.add_row(str(key), str(val))
         console.print(table)
 
-    # ── Run summary (ADR 0071), on stderr ──
-    if not quiet:
+    # ── Run summary (ADR 0071): text on stderr, or the --json document ──
+    if json_out or not quiet:
         from goldenmatch._api import _match_counts
         from goldenmatch.output.contract.run import (
             build_summary,
@@ -216,7 +224,7 @@ def match_cmd(
 
         n_matched, n_unmatched = _match_counts(results.get("matched"), results.get("unmatched"))
         ctx = current_run_context()
-        print_summary(
+        emit_summary(
             build_summary(
                 "match",
                 records=n_matched + n_unmatched,
@@ -228,5 +236,6 @@ def match_cmd(
                 input_files=[target, *against],
                 elapsed_ms=ctx.elapsed_ms() if ctx else None,
             ),
+            json_out=json_out,
             verbose=verbose,
         )

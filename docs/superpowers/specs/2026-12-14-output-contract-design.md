@@ -161,7 +161,9 @@ cross-run comparisons, never from rendering.
   - The API prints warning-level notices to stderr once each per process.
     `GOLDENMATCH_QUIET=1` or `goldenmatch.set_output(quiet=True)` silences them, while
     `result.notices` still holds them.
-  - MCP never prints; notices travel in the tool result.
+  - MCP never prints; notices travel in the tool result. Every tool that runs a
+    dedupe or match (`agent_deduplicate`, `agent_match_sources`, `build_clusters`,
+    and TypeScript's `dedupe`/`match`) returns the run summary as `summary`.
 - **Library logs:** the `goldenmatch` logger gets a `NullHandler`, so stray
   `logger.warning` calls stop reaching stderr through Python's last-resort handler.
   Applications that configure logging still see everything. The CLI attaches a real

@@ -574,6 +574,14 @@ AGENT_TOOLS = [
 _AGENT_TOOL_NAMES = frozenset(t.name for t in AGENT_TOOLS)
 
 
+def _run_summary(result: Any) -> dict | None:
+    """The run summary (``goldenmatch.run-summary/v1``, ADR 0071): counts,
+    confidence, notices and next steps, the same object the CLI's ``--json``
+    prints. ``None`` when the result carries none."""
+    to_dict = getattr(result, "to_dict", None)
+    return to_dict() if callable(to_dict) else None
+
+
 def _serialize_result(result: Any) -> dict:
     """Convert pipeline result objects to JSON-safe dicts."""
     if hasattr(result, "clusters") and hasattr(result, "stats"):
@@ -766,6 +774,7 @@ def _dispatch(
             "telemetry": session.last_telemetry
                 or {"available": False, "source": None},
             "results": _serialize_result(raw.get("results")),
+            "summary": _run_summary(raw.get("results")),
         }
         output_path = args.get("output_path")
         if output_path:
@@ -793,6 +802,7 @@ def _dispatch(
             "telemetry": session.last_telemetry
                 or {"available": False, "source": None},
             "results": _serialize_result(raw.get("results")),
+            "summary": _run_summary(raw.get("results")),
         }
         output_path = args.get("output_path")
         if output_path:

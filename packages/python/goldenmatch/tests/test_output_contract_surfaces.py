@@ -339,3 +339,97 @@ def test_a_non_utf8_input_is_a_notice_on_the_result(tmp_path, capsys):
     assert w005 and w005[0]["message"] == f"{path} is not valid UTF-8, so it was read as Windows-1252."
     assert "Warning GM-W005 (input-not-utf8):" in capsys.readouterr().err
     assert "Warning GM-W005" in result.summary()
+
+
+# --- --json (ADR 0071 PR 4) ------------------------------------------------------
+
+
+def test_cli_dedupe_json_is_one_document_on_stdout(tmp_path, config_yaml):
+    data = _write_csv(tmp_path / "people.csv")
+    out = tmp_path / "out"
+    result = _cli([
+        "dedupe", str(data), "--config", str(config_yaml), "--json",
+        "--output-golden", "--output-dir", str(out), "--run-name", "j",
+    ])
+    assert result.exit_code == 0, result.stderr
+    assert result.stderr == ""
+    doc = json.loads(result.stdout)  # the whole of stdout, nothing else
+    assert doc["schema"] == "goldenmatch.run-summary/v1"
+    assert (doc["command"], doc["status"]) == ("dedupe", "ok")
+    assert (doc["records"], doc["entities"], doc["duplicate_groups"]) == (5, 3, 1)
+    assert {o["kind"] for o in doc["outputs"]} >= {"golden", "lineage"}
+    # It is the same object the text summary renders.
+    assert render_summary_text(doc).startswith(
+        "Deduplicated 5 records into 3 entities (1 duplicate group, 60% of records matched)."
+    )
+
+
+def test_cli_dedupe_json_wins_over_verbose(tmp_path, config_yaml):
+    data = _write_csv(tmp_path / "people.csv")
+    result = _cli([
+        "dedupe", str(data), "--config", str(config_yaml), "--json", "--verbose",
+        "--output-dir", str(tmp_path / "out"),
+    ])
+    assert result.exit_code == 0, result.stderr
+    assert json.loads(result.stdout)["command"] == "dedupe"
+
+
+def test_cli_match_json(tmp_path, config_yaml):
+    target = _write_csv(tmp_path / "target.csv", ROWS[:4])
+    ref = _write_csv(tmp_path / "ref.csv", [ROWS[0], ROWS[4], ROWS[5]])
+    result = _cli([
+        "match", str(target), "--against", str(ref), "--config", str(config_yaml),
+        "--json", "--output-dir", str(tmp_path / "out"),
+    ])
+    assert result.exit_code == 0, result.stderr
+    assert result.stderr == ""
+    doc = json.loads(result.stdout)
+    assert (doc["command"], doc["records"], doc["matched_records"], doc["unmatched_records"]) == (
+        "match", 3, 2, 1,
+    )
+
+
+# --- MCP tool results carry the summary (ADR 0071 PR 4) ---------------------------
+
+
+def test_mcp_agent_deduplicate_returns_the_run_summary(tmp_path):
+    from goldenmatch.core.agent import AgentSession
+    from goldenmatch.mcp.agent_tools import _dispatch
+
+    res = _dispatch("agent_deduplicate", {"file_path": str(_write_csv(tmp_path / "p.csv"))}, AgentSession)
+    s = res["summary"]
+    assert (s["schema"], s["command"], s["records"]) == ("goldenmatch.run-summary/v1", "dedupe", 5)
+    json.dumps(s)  # JSON-safe as returned
+
+
+def test_mcp_agent_match_sources_returns_the_run_summary(tmp_path):
+    from goldenmatch.core.agent import AgentSession
+    from goldenmatch.mcp.agent_tools import _dispatch
+
+    a = _write_csv(tmp_path / "a.csv", ROWS[:4])
+    b = _write_csv(tmp_path / "b.csv", [ROWS[0], ROWS[4], ROWS[5]])
+    res = _dispatch("agent_match_sources", {"file_a": str(a), "file_b": str(b)}, AgentSession)
+    s = res["summary"]
+    assert s["command"] == "match"
+    assert s["matched_records"] + s["unmatched_records"] == s["records"]
+
+
+def test_mcp_build_clusters_returns_the_run_summary(tmp_path, monkeypatch):
+    from goldenmatch.mcp import server
+
+    monkeypatch.chdir(tmp_path)  # the tool jails paths to the working directory
+    _write_csv(tmp_path / "p.csv")
+    res = server._tool_build_clusters("p.csv", ["email"], None, None, None)
+    assert "error" not in res, res
+    s = res["summary"]
+    assert (s["command"], s["records"], s["entities"], s["duplicate_groups"]) == ("dedupe", 5, 3, 1)
+
+
+def test_creating_an_mcp_server_does_not_silence_the_process(monkeypatch):
+    from goldenmatch.mcp import server
+
+    monkeypatch.delenv("GOLDENMATCH_QUIET", raising=False)
+    from goldenmatch.output.contract import run
+
+    server.create_server()
+    assert run.output_quiet() is False

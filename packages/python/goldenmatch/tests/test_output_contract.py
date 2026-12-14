@@ -128,3 +128,25 @@ def test_build_summary_fixture(case, monkeypatch):
     got.pop("version")
     assert got == case["expected"]
     assert list(got) == list(case["expected"]), "key order is part of the contract"
+
+
+# --- llms.txt documents every notice code (ADR 0071 PR 4) ----------------------
+
+_REPO = Path(__file__).resolve().parents[4]
+
+
+@pytest.mark.parametrize(
+    "llms",
+    [
+        "packages/python/goldenmatch/goldenmatch/llms.txt",
+        "packages/typescript/goldenmatch/llms.txt",
+    ],
+)
+def test_llms_txt_lists_every_notice_code(llms):
+    text = (_REPO / llms).read_text(encoding="utf-8")
+    assert "goldenmatch.run-summary/v1" in text
+    missing = [
+        code for code, n in load_catalog()["notices"].items()
+        if f"`{code}` {n['slug']}" not in text
+    ]
+    assert not missing, f"{llms} does not document {missing}"
