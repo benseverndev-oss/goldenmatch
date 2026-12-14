@@ -27,6 +27,8 @@ import { scoreField, scorePair, asString } from "./scorer.js";
 import { applyTransforms } from "./transforms.js";
 import { maybeSuggest, heal, serializeSuggestions } from "./suggest.js";
 import { RunContext } from "./outputRun.js";
+import { autoConfigureRowsIterate } from "./autoconfig.js";
+import { recordConfidence } from "./autoconfigConfidence.js";
 
 // ---------------------------------------------------------------------------
 // Options
@@ -201,6 +203,52 @@ function mergeMemory(
   return { ...cfg, memory: merged };
 }
 
+/** Zero-config auto-configuration raised. Surfaces map it to `GM-E007`. */
+export class AutoConfigFailedError extends Error {
+  override readonly name = "AutoConfigFailedError";
+  constructor(override readonly cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause));
+  }
+}
+
+/** No config, exact or fuzzy fields: auto-configure, as Python's
+ *  `dedupe_df` / `match_df` do (#3388). */
+function isZeroConfig(options?: DedupeOptions): boolean {
+  return (
+    !options?.config &&
+    !(options?.exact && options.exact.length > 0) &&
+    !(options?.fuzzy && Object.keys(options.fuzzy).length > 0)
+  );
+}
+
+/**
+ * The run's config: from the options, or -- zero-config -- from the
+ * auto-config controller, whose verdict becomes the run's `confidence`
+ * (GM-W002 on RED). Blocking, memory and LLM options still apply on top.
+ */
+async function resolveConfig(
+  rows: readonly Row[],
+  options: DedupeOptions | undefined,
+  ctx: RunContext,
+): Promise<GoldenMatchConfig> {
+  if (!isZeroConfig(options)) return buildConfigFromOptions(options);
+  let auto: Awaited<ReturnType<typeof autoConfigureRowsIterate>>;
+  try {
+    auto = await autoConfigureRowsIterate(rows);
+  } catch (err) {
+    throw new AutoConfigFailedError(err);
+  }
+  const { config, profile } = auto;
+  recordConfidence(ctx, profile);
+  const fromOptions = buildConfigFromOptions(options);
+  return {
+    ...config,
+    ...(options?.blocking && options.blocking.length > 0 ? { blocking: fromOptions.blocking } : {}),
+    ...(fromOptions.memory !== undefined ? { memory: fromOptions.memory } : {}),
+    ...(fromOptions.llmScorer !== undefined ? { llmScorer: fromOptions.llmScorer } : {}),
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Public API: dedupe
 // ---------------------------------------------------------------------------
@@ -229,7 +277,12 @@ export async function dedupe(
 ): Promise<DedupeResult> {
   const ctx = options?.runContext ?? new RunContext();
   const result = await dedupeRun(rows, options, ctx);
-  return { ...result, notices: [...ctx.notices], elapsedMs: ctx.elapsedMs() };
+  return {
+    ...result,
+    notices: [...ctx.notices],
+    elapsedMs: ctx.elapsedMs(),
+    confidence: ctx.confidence,
+  };
 }
 
 async function dedupeRun(
@@ -237,7 +290,7 @@ async function dedupeRun(
   options: DedupeOptions | undefined,
   ctx: RunContext,
 ): Promise<DedupeResult> {
-  const config = buildConfigFromOptions(options);
+  const config = await resolveConfig(rows, options, ctx);
   const result = await runDedupePipeline(rows, config, {
     runContext: ctx,
     ...(options?.memoryStore !== undefined
@@ -302,7 +355,9 @@ export async function match(
   options?: DedupeOptions,
 ): Promise<MatchResult> {
   const ctx = options?.runContext ?? new RunContext();
-  const config = buildConfigFromOptions(options);
+  // Zero-config: auto-configure over both inputs, so the matchkeys and
+  // blocking apply across the join (Python passes `reference=`).
+  const config = await resolveConfig([...target, ...reference], options, ctx);
   const result = await runMatchPipeline(target, reference, config, {
     runContext: ctx,
     ...(options?.memoryStore !== undefined
@@ -312,7 +367,12 @@ export async function match(
       ? { derivedDataset: options.derivedDataset }
       : {}),
   });
-  return { ...result, notices: [...ctx.notices], elapsedMs: ctx.elapsedMs() };
+  return {
+    ...result,
+    notices: [...ctx.notices],
+    elapsedMs: ctx.elapsedMs(),
+    confidence: ctx.confidence,
+  };
 }
 
 // ---------------------------------------------------------------------------

@@ -10,6 +10,7 @@ import { extname } from "node:path";
 import { formatError, renderSummaryText, type RunSummary } from "../core/outputContract.js";
 import { buildErrorSummary } from "../core/outputRun.js";
 import { loadConfigFile } from "./config-file.js";
+import { AutoConfigFailedError } from "../core/api.js";
 import type { GoldenMatchConfig } from "../core/types.js";
 
 /** What the TypeScript readers accept, for GM-E003's fix. */
@@ -68,6 +69,9 @@ export function loadConfigOrFail(path: string): GoldenMatchConfig {
 /** The catalog error for something a command did not handle itself. */
 export function classifyError(err: unknown): CliFailure {
   if (err instanceof CliFailure) return err;
+  if (err instanceof AutoConfigFailedError) {
+    return new CliFailure("GM-E007", { reason: oneLine(err.message) });
+  }
   const e = err as { code?: unknown; path?: unknown; message?: unknown };
   const path = typeof e.path === "string" ? e.path : "the input";
   if (e.code === "ENOENT") return new CliFailure("GM-E001", { path, cwd: process.cwd() });

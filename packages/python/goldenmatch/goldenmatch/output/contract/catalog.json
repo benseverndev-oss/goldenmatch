@@ -224,29 +224,29 @@
       "goldenmatch-js": {
         "dedupe": [
           {
+            "args": "dedupe customers.csv",
+            "why": "Find duplicates with no config."
+          },
+          {
             "args": "dedupe customers.csv -e email -f name:0.85",
             "why": "Merge records with the same email, or with names scoring at least 0.85."
           },
           {
-            "args": "dedupe customers.csv -c gm.yaml -o golden.csv",
-            "why": "Run a saved config and write the golden records."
-          },
-          {
-            "args": "dedupe customers.csv -e email --json",
+            "args": "dedupe customers.csv --json",
             "why": "Print the run summary as JSON, for scripts and agents."
           }
         ],
         "match": [
           {
-            "args": "match leads.csv crm.csv -e email",
-            "why": "Find which leads are already in the CRM, by email."
+            "args": "match leads.csv crm.csv",
+            "why": "Find which leads are already in the CRM, with no config."
           },
           {
             "args": "match leads.csv crm.csv -c gm.yaml -o matched.csv",
             "why": "Run a saved config and write the matched records."
           },
           {
-            "args": "match leads.csv crm.csv -e email --json",
+            "args": "match leads.csv crm.csv --json",
             "why": "Print the run summary as JSON, for scripts and agents."
           }
         ]

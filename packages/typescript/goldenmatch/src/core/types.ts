@@ -484,6 +484,9 @@ export interface DedupeResult {
   readonly notices?: readonly Notice[];
   /** Wall time of the `dedupe()` call, in milliseconds. */
   readonly elapsedMs?: number;
+  /** The auto-config verdict `{level: green|amber|red, reason}` when this run
+   *  was zero-config, else null (ADR 0071). */
+  readonly confidence?: { level: "green" | "amber" | "red"; reason: string } | null;
 }
 
 export interface MatchResult {
@@ -498,6 +501,9 @@ export interface MatchResult {
   readonly notices?: readonly Notice[];
   /** Wall time of the `match()` call, in milliseconds. */
   readonly elapsedMs?: number;
+  /** The auto-config verdict `{level: green|amber|red, reason}` when this run
+   *  was zero-config, else null (ADR 0071). */
+  readonly confidence?: { level: "green" | "amber" | "red"; reason: string } | null;
 }
 
 export interface FieldProvenance {

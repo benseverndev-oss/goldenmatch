@@ -238,7 +238,7 @@ export { runDedupePipeline, runMatchPipeline } from "./pipeline.js";
 // API
 // ---------------------------------------------------------------------------
 
-export { dedupe, match, scoreStrings, scorePairRecord } from "./api.js";
+export { dedupe, match, scoreStrings, scorePairRecord, AutoConfigFailedError } from "./api.js";
 
 // Output contract (ADR 0071): run summaries and notices, rendered from the
 // catalog shared with the Python package.

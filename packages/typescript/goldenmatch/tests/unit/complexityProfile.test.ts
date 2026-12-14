@@ -27,7 +27,7 @@ describe("complexityProfile — health rollups (Python parity)", () => {
     ).toBe(HealthVerdict.YELLOW);
   });
 
-  it("dataHealth: uniform column types → YELLOW", () => {
+  it("dataHealth: uniform column types → GREEN (Python dropped this YELLOW, 2026-05-29)", () => {
     expect(
       dataHealth(
         makeDataProfile({
@@ -36,7 +36,7 @@ describe("complexityProfile — health rollups (Python parity)", () => {
           columnTypes: { a: "text", b: "text" },
         }),
       ),
-    ).toBe(HealthVerdict.YELLOW);
+    ).toBe(HealthVerdict.GREEN);
   });
 
   it("dataHealth: healthy mix → GREEN", () => {
@@ -163,18 +163,40 @@ describe("complexityProfile — health rollups (Python parity)", () => {
     expect(scoringHealth(makeScoringProfile())).toBe(HealthVerdict.RED);
   });
 
-  it("scoringHealth: borderline-heavy → YELLOW", () => {
+  // Expected verdicts below were read off Python's ScoringProfile.health /
+  // ClusterProfile.health on the same inputs (2026-12-14).
+  const scoring = (o: Partial<Parameters<typeof makeScoringProfile>[0]>) =>
+    scoringHealth(
+      makeScoringProfile({
+        candidatesCompared: 100,
+        nPairsScored: 50,
+        massAboveThreshold: 0.6,
+        massInBorderline: 0.1,
+        dipStatistic: 0.05,
+        ...o,
+      }),
+    );
+
+  it("scoringHealth: borderline mass under the admitted tail → GREEN", () => {
+    expect(scoring({ massInBorderline: 0.5 })).toBe(HealthVerdict.GREEN);
+  });
+
+  it("scoringHealth: borderline mass over the admitted tail → YELLOW", () => {
+    expect(scoring({ massAboveThreshold: 0.2, massInBorderline: 0.5 })).toBe(HealthVerdict.YELLOW);
+  });
+
+  it("scoringHealth: unimodal needs MIN_DIP_SUPPORT pairs", () => {
+    expect(scoring({ nPairsScored: 10, dipStatistic: 0.001 })).toBe(HealthVerdict.GREEN);
+    expect(scoring({ nPairsScored: 30, dipStatistic: 0.001 })).toBe(HealthVerdict.RED);
+  });
+
+  it("clusterHealth: a duplicate pair in a small file is not a giant cluster", () => {
     expect(
-      scoringHealth(
-        makeScoringProfile({
-          candidatesCompared: 100,
-          nPairsScored: 50,
-          massAboveThreshold: 0.6,
-          massInBorderline: 0.5,
-          dipStatistic: 0.05,
-        }),
-      ),
-    ).toBe(HealthVerdict.YELLOW);
+      clusterHealth(makeClusterProfile({ clusterSizeMax: 2, transitivityRate: 1.0 }), 6),
+    ).toBe(HealthVerdict.GREEN);
+    expect(
+      clusterHealth(makeClusterProfile({ clusterSizeMax: 12, transitivityRate: 1.0 }), 100),
+    ).toBe(HealthVerdict.RED);
   });
 
   it("scoringHealth: healthy → GREEN", () => {

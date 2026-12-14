@@ -102,8 +102,10 @@ export function makeDataProfile(p: Partial<DataProfile> = {}): DataProfile {
 
 export function dataHealth(dp: DataProfile): HealthVerdict {
   if (dp.nRows === 0) return HealthVerdict.RED;
-  const distinctTypes = new Set(Object.values(dp.columnTypes));
-  if (dp.nCols === 1 || distinctTypes.size === 1) return HealthVerdict.YELLOW;
+  // Single-column inputs only. Python dropped the "every column shares one
+  // type" clause (2026-05-29): that is the shape of most CSVs, it fired on
+  // nearly every dataset, and no config change answers it.
+  if (dp.nCols === 1) return HealthVerdict.YELLOW;
   return HealthVerdict.GREEN;
 }
 
@@ -253,12 +255,21 @@ export function makeScoringProfile(p: Partial<ScoringProfile> = {}): ScoringProf
   };
 }
 
+/** Pairs needed before a unimodal score distribution counts. Python `_MIN_DIP_SUPPORT`. */
+export const MIN_DIP_SUPPORT = 30;
+
 export function scoringHealth(s: ScoringProfile): HealthVerdict {
   if (s.candidatesCompared === 0 && s.nPairsScored === 0) return HealthVerdict.RED;
   if (s.massAboveThreshold === 0.0 && s.candidatesCompared > 0) return HealthVerdict.RED;
   if (s.massAboveThreshold === 0.0) return HealthVerdict.RED;
-  if (s.dipStatistic < 0.005 && s.nPairsScored > 0) return HealthVerdict.RED;
-  if (s.massInBorderline > 0.3) return HealthVerdict.YELLOW;
+  // A dip statistic over a handful of pairs is noise, not signal (Python #1319).
+  if (s.dipStatistic < 0.005 && s.nPairsScored >= MIN_DIP_SUPPORT) return HealthVerdict.RED;
+  // Borderline mass only matters when it outweighs the admitted tail. Python
+  // compares against `admitted_fraction`, falling back to `mass_above_threshold`
+  // when unset, which is the only value this profile carries.
+  if (s.massInBorderline > 0.3 && s.massInBorderline > s.massAboveThreshold) {
+    return HealthVerdict.YELLOW;
+  }
   return HealthVerdict.GREEN;
 }
 
@@ -286,8 +297,16 @@ export function makeClusterProfile(p: Partial<ClusterProfile> = {}): ClusterProf
   };
 }
 
+/** The small-frame giant-cluster test also needs this many members: `0.1 * nRows`
+ *  alone made ANY duplicate pair "giant" below 20 rows. Python
+ *  `_GIANT_CLUSTER_MIN_SIZE`. (Python's cap-saturation bar reads a
+ *  `max_cluster_size` this profile does not carry; Python skips it when 0.) */
+export const GIANT_CLUSTER_MIN_SIZE = 10;
+
 export function clusterHealth(c: ClusterProfile, nRows: number): HealthVerdict {
-  if (nRows > 0 && c.clusterSizeMax > 0.1 * nRows) return HealthVerdict.RED;
+  if (nRows > 0 && c.clusterSizeMax > 0.1 * nRows && c.clusterSizeMax >= GIANT_CLUSTER_MIN_SIZE) {
+    return HealthVerdict.RED;
+  }
   if (c.transitivityRate < 0.85) return HealthVerdict.RED;
   if (c.oversizedClusterCount > 0) return HealthVerdict.YELLOW;
   return HealthVerdict.GREEN;
@@ -341,13 +360,28 @@ export function makeComplexityProfile(p: Partial<ComplexityProfile> = {}): Compl
   };
 }
 
+/**
+ * Scoring health in the context of the whole profile. The scoring profile
+ * counts only pairs a weighted matchkey scored, so a run whose matches all came
+ * from exact matchkeys read "nothing scored" -- RED -- while it had clustered
+ * records. A multi-member cluster proves some matchkey admitted pairs, so those
+ * two RED reasons are overruled by it. Python `ComplexityProfile.scoring_health`.
+ */
+export function profileScoringHealth(p: ComplexityProfile): HealthVerdict {
+  const s = p.scoring;
+  const nothingScored =
+    (s.candidatesCompared === 0 && s.nPairsScored === 0) || s.massAboveThreshold === 0.0;
+  if (nothingScored && p.cluster.clusterSizeMax >= 2) return HealthVerdict.GREEN;
+  return scoringHealth(s);
+}
+
 export function complexityHealth(p: ComplexityProfile): HealthVerdict {
   return maxSeverity(
     dataHealth(p.data),
     domainHealth(p.domain),
     matchkeyHealth(p.matchkey),
     blockingHealth(p.blocking, p.data.nRows),
-    scoringHealth(p.scoring),
+    profileScoringHealth(p),
     clusterHealth(p.cluster, p.data.nRows),
   );
 }
