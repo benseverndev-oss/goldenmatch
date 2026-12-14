@@ -66,7 +66,7 @@ EXPECTED_FROM_ARROW: dict[str, int] = {
     "core/cluster.py": 10,
     "distributed/scoring.py": 6,
     "backends/fs_out_of_core.py": 5,
-    "core/pairs.py": 4,
+    "core/pairs.py": 3,
     "core/golden.py": 3,
     "core/pipeline.py": 3,
     "distributed/golden.py": 3,

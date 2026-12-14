@@ -1746,6 +1746,17 @@ def _apply_domain_extraction(
     )
 
     if domain_cfg.llm_validation and low_conf_ids:
+        from goldenmatch.core.llm_extract import resolve_llm_provider
+
+        if resolve_llm_provider()[1] is None:
+            # No key: llm_extract_features would skip every record anyway. Say so
+            # once and return before the polars coercion below -- polars is an
+            # optional extra, so doing it first crashed base installs (#3382).
+            logger.warning(
+                "Domain extraction: %d low-confidence records not LLM-validated "
+                "(no OPENAI_API_KEY / ANTHROPIC_API_KEY).", len(low_conf_ids),
+            )
+            return combined_df_tmp.lazy() if _was_lazy else combined_df_tmp
         # llm_extract_features / apply_llm_extractions are polars-native
         # (``pl.col`` filter + ``with_columns``); on the arrow lane
         # ``combined_df_tmp`` is a pa.Table, which raises

@@ -3845,7 +3845,8 @@
             "_call_openai",
             "_parse_json_response",
             "apply_llm_extractions",
-            "llm_extract_features"
+            "llm_extract_features",
+            "resolve_llm_provider"
           ],
           "imports": [
             "goldenmatch._polars_lazy"
@@ -4041,6 +4042,7 @@
           "file": "packages/python/goldenmatch/goldenmatch/core/pairs.py",
           "purpose": "Native Core pair + candidate-estimation primitives.",
           "defines": [
+            "_dedup_pairs_max_score_pyarrow",
             "block_histogram",
             "candidate_pair_count",
             "canonicalize_pairs",

@@ -235,3 +235,68 @@ def test_guarded_matchkey_arrow_is_polars_free() -> None:
     assert _cluster_of(result.clusters, 0) != _cluster_of(result.clusters, 1)
     assert _cluster_of(result.clusters, 2) == _cluster_of(result.clusters, 3)
     assert "polars" not in sys.modules
+
+
+def _products(n: int) -> list[dict]:
+    """Product rows (title/brand/price/model): the domain detector fires on
+    these, so dedupe runs the domain-extraction step."""
+    import random
+
+    rng = random.Random(0)
+    rows = []
+    for _ in range(n):
+        brand = rng.choice(["acme", "globex", "initech", "umbrella", "hooli"])
+        model = f"X{rng.randint(100, 999)}"
+        kind = rng.choice(["laptop", "phone", "tablet", "monitor"])
+        rows.append({
+            "title": f"{brand} {kind} {model} {rng.choice(['black', 'silver', '16gb', 'pro'])}",
+            "brand": brand,
+            "price": str(round(rng.uniform(50, 2000), 2)),
+            "model": model,
+        })
+    return rows
+
+
+def test_zero_config_dedupe_product_shape_is_polars_free(monkeypatch, caplog) -> None:
+    """Product-shaped data runs domain extraction, whose optional LLM validation
+    coerced the frame to polars BEFORE finding there was no API key -- so every
+    base install crashed with ``ModuleNotFoundError: polars`` on product data,
+    native kernel or not (#3382). With no key it must now skip that step."""
+    import logging
+
+    import goldenmatch as gm
+    import pyarrow as pa
+
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    with caplog.at_level(logging.WARNING, logger="goldenmatch.core.pipeline"):
+        result = gm.dedupe_df(pa.Table.from_pylist(_products(3000)))
+
+    assert result.clusters is not None
+    # the domain-extraction LLM step was reached (so this test exercises it) ...
+    assert any("not LLM-validated" in r.getMessage() for r in caplog.records)
+    # ... and skipped without touching polars
+    assert "polars" not in sys.modules
+
+
+def test_zero_config_dedupe_pure_python_fallback_is_polars_free(monkeypatch) -> None:
+    """``GOLDENMATCH_NATIVE=0`` is the path a user without the native wheel takes
+    (an unsupported platform, ``--no-deps``). This lane builds the kernel, so it
+    never exercised that path, and its pair dedup fell back through polars:
+    every such install crashed with ``ModuleNotFoundError: polars`` (#3382)."""
+    import goldenmatch as gm
+    import pyarrow as pa
+
+    monkeypatch.setenv("GOLDENMATCH_NATIVE", "0")
+    first = ["john", "jane", "michael", "sarah", "david", "emily"]
+    last = ["smith", "johnson", "williams", "brown", "jones", "garcia"]
+    rows = []
+    for i in range(600):
+        f, ln = first[i % 6], last[(i // 6) % 6]
+        rows.append({"first_name": f, "last_name": ln, "city": f"city{i % 50}"})
+        rows.append({"first_name": f[:-1] + "y", "last_name": ln, "city": f"city{i % 50}"})
+    result = gm.dedupe_df(pa.Table.from_pylist(rows))
+
+    assert result.native is not None and not result.native.ran_native, result.native
+    assert result.clusters
+    assert "polars" not in sys.modules
