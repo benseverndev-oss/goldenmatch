@@ -5,24 +5,24 @@
 [north-star-roadmap.md](./north-star-roadmap.md): *is GoldenMatch becoming the
 tool developers reach for by default?* Trend > snapshot.
 
-**Latest: 2026-12-13** (change vs the previous snapshot)
+**Latest: 2026-12-14** (change vs the previous snapshot)
 
 | Signal | Now | Change | North Star reading |
 |---|---|---|---|
-| **Stranger issues + PRs, ever** | 6 | 6 (▬0) | someone reached for it† |
-| **`goldenmatch` desktop downloads (30d)** | 53 | 53 (▼-1) | people installing it§ |
-| `goldenmatch` downloads (30d) | 1.5k | 1.5k (▼-17) | reach, mostly CI§ |
-| GitHub stars | 142 | 142 (▲+1) | discovery momentum |
-| Forks | 18 | 18 (▬0) | intent-to-use |
-| Time-to-first-success | 28.6s · F1 1.00 | ▲+6.0s | zero-config friction‡ |
-| PyPI downloads (30d, whole suite) | 24.9k | 24.9k (▲+33) | CI-dominated, not adoption§ |
-| npm downloads (30d, whole suite) | 3.8k | 3.8k (▲+130) | CI-dominated, not adoption§ |
+| **Stranger issues + PRs, ever** | 7 | 7 (▲+1) | someone reached for it† |
+| **`goldenmatch` desktop downloads (30d)** | 52 | 52 (▼-1) | people installing it§ |
+| `goldenmatch` downloads (30d) | 1.5k | 1.5k (▲+75) | reach, mostly CI§ |
+| GitHub stars | 142 | 142 (▬0) | discovery momentum |
+| Forks | 19 | 19 (▲+1) | intent-to-use |
+| Time-to-first-success | 34.6s · F1 1.00 | ▲+6.0s | zero-config friction‡ |
+| PyPI downloads (30d, whole suite) | 25.1k | 25.1k (▲+179) | CI-dominated, not adoption§ |
+| npm downloads (30d, whole suite) | 3.8k | 3.8k (▼-1) | CI-dominated, not adoption§ |
 | Open issues, non-maintainer | 1 | 1 (▬0) | raw, includes promo accounts |
 
 † Issues and PRs, open or closed, from accounts that are not the maintainer,
 not a bot, and not a triaged promo account (`_PROMO_ACCOUNTS`: marketplace and
 security-scan badges, a docs-hosting pitch). The roadmap's gate is **≥1 genuine inbound
-issue/PR from a stranger**. Counted now: #292, #1013, #2351, #3197, #3214, #3346.
+issue/PR from a stranger**. Counted now: #292, #1013, #2351, #3197, #3214, #3346, #3394.
 
 § Downloads are pypistats, mirrors excluded. Linux is overwhelmingly CI,
 including this repo's own nightly lanes, so the suite totals read ~100x larger
@@ -40,6 +40,7 @@ the probe itself did not run. The two are never merged.
 
 | Date | Strangers | GM desktop 30d | GM 30d | Stars | Forks | Suite PyPI 30d | Suite npm 30d | TTFS |
 |---|---|---|---|---|---|---|---|---|
+| 2026-12-14 | 7 | 52 | 1.5k | 142 | 19 | 25.1k | 3.8k | 34.6s |
 | 2026-12-13 | 6 | 53 | 1.5k | 142 | 18 | 24.9k | 3.8k | 28.6s |
 | 2026-12-12 | 6 | 54 | 1.5k | 141 | 18 | 24.9k | 3.7k | 22.6s |
 | 2026-12-11 | 6 | 52 | 1.4k | 141 | 18 | 21.5k | 3.5k | 27.3s |
@@ -55,7 +56,6 @@ the probe itself did not run. The two are never merged.
 | 2026-12-01 | 5 | 33 | 1.2k | 140 | 18 | — | 938 | 31.2s |
 | 2026-11-30 | 5 | 34 | 1.2k | 140 | 18 | 13.9k | 952 | 27.8s |
 | 2026-11-29 | 5 | 34 | 1.2k | 140 | 18 | 13.8k | 963 | 22.4s |
-| 2026-11-28 | 5 | 34 | 1.2k | 140 | 18 | 13.9k | 1.0k | 27.1s |
 
 ## The gates (from the roadmap)
 
