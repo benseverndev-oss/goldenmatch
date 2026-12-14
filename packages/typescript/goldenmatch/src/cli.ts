@@ -40,6 +40,7 @@ import {
 } from "./core/compare-clusters.js";
 import { runIncremental } from "./core/incremental.js";
 import { emitHealerSurface, healerHint } from "./node/cli-healer.js";
+import { applyRunHelp } from "./node/cli-help.js";
 import { checkInputs, classifyError, loadConfigOrFail, reportFailure } from "./node/cli-errors.js";
 import { RunContext, setOutput, dedupeSummary, matchSummary } from "./core/outputRun.js";
 import { renderSummaryText, type RunSummary } from "./core/outputContract.js";
@@ -186,8 +187,22 @@ program
   .description("Entity resolution toolkit -- dedupe, match, build golden records")
   .version(pkg.version);
 
+// Help panels for the run commands (ADR 0071 §7); names come from the catalog.
+const RUN_PANELS = {
+  "--config": "input",
+  "--exact": "matching",
+  "--fuzzy": "matching",
+  "--blocking": "matching",
+  "--threshold": "matching",
+  "--output": "output",
+  "--format": "output",
+  "--quiet": "output",
+  "--verbose": "output",
+  "--json": "output",
+} as const;
+
 // ---------- dedupe ----------
-program
+const dedupeCmd = program
   .command("dedupe")
   .description("Deduplicate records in one or more files")
   .argument("<files...>", "input file paths (.csv, .tsv, .json, .jsonl)")
@@ -244,8 +259,10 @@ program
     });
   });
 
+applyRunHelp(dedupeCmd, "dedupe", { ...RUN_PANELS, "--suggest": "advanced", "--heal": "advanced" });
+
 // ---------- match ----------
-program
+const matchCmd = program
   .command("match")
   .description("Match target records against a reference dataset")
   .argument("<target>", "target file path")
@@ -289,6 +306,8 @@ program
       });
     },
   );
+
+applyRunHelp(matchCmd, "match", RUN_PANELS);
 
 // ---------- score ----------
 program

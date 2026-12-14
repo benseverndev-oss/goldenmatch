@@ -78,10 +78,8 @@ goldenmatch setup
 | `--llm-auto` | Auto-enable LLM scorer + memory when API key available |
 | `--anomalies` | Detect fake/suspicious records |
 | `--preview` | Show what will change before writing |
-| `--diff` / `--diff-html` | Before/after change report |
-| `--dashboard` | Data quality dashboard (HTML) |
-| `--html-report` | Detailed match report with charts |
-| `--chunked` | Large dataset mode |
+| `--diff` | Before/after change report (CSV). |
+| `--backend chunked` | Large dataset mode. |
 | `--llm-boost` | LLM-powered accuracy boost |
 | `s3://` / `gs://` / `az://` | Cloud storage ingest |
 | `--daemon` | Run watch mode as a background service with health endpoint |

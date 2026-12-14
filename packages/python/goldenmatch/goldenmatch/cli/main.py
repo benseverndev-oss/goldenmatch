@@ -11,6 +11,7 @@ from rich.syntax import Syntax
 from rich.table import Table
 
 from goldenmatch import __version__
+from goldenmatch.cli._help import examples_epilog
 from goldenmatch.cli.agent_serve import agent_serve_cmd
 from goldenmatch.cli.anomalies import anomalies_cmd
 from goldenmatch.cli.autoconfig import autoconfig_cmd
@@ -116,8 +117,8 @@ app = typer.Typer(
 )
 
 app.command("autoconfig", help="Run AutoConfigController on input files; print the committed config + telemetry without running the pipeline.")(autoconfig_cmd)
-app.command("dedupe", help="Run deduplication on one or more files.")(dedupe_cmd)
-app.command("match", help="Match a target file against reference files.")(match_cmd)
+app.command("dedupe", help="Run deduplication on one or more files.", epilog=examples_epilog("dedupe"))(dedupe_cmd)
+app.command("match", help="Match a target file against reference files.", epilog=examples_epilog("match"))(match_cmd)
 app.command("sync", help="Sync database table, match new records against existing.")(sync_cmd)
 app.command("serve", help="Start REST API server for real-time matching.")(serve_cmd)
 app.command("serve-ui", help="Launch the local web UI.")(serve_ui_cmd)

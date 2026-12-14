@@ -8,6 +8,7 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
+from goldenmatch.cli._help import ADVANCED, INPUT, MATCHING, OUTPUT, help_all_option
 from goldenmatch.cli._summary import (
     CliFailure,
     check_inputs,
@@ -75,52 +76,11 @@ def dedupe_cmd(
         ..., help="Input files as path or path:source_name"
     ),
     config: str | None = typer.Option(
-        None, "--config", "-c", help="Path to YAML config file (optional - auto-detects if omitted)"
+        None, "--config", "-c", help="Path to YAML config file (optional - auto-detects if omitted)",
+        rich_help_panel=INPUT,
     ),
-    tui: bool = typer.Option(
-        False, "--tui",
-        help="Open the interactive review TUI instead of running directly (auto-config path only).",
-    ),
-    no_tui: bool = typer.Option(
-        False, "--no-tui",
-        help="Deprecated: non-interactive is now the default. Accepted for back-compat (no-op).",
-    ),
-    model: str | None = typer.Option(None, "--model", help="Override embedding model selection"),
-    preview: bool = typer.Option(False, "--preview", help="Preview results without writing files"),
-    preview_size: int = typer.Option(10000, "--preview-size", help="Number of records for preview sample"),
-    preview_random: bool = typer.Option(False, "--preview-random", help="Deprecated no-op: accepted for back-compat but not applied (preview uses the first N)."),
-    output_golden: bool = typer.Option(False, "--output-golden", help="Output golden records"),
-    original_values: bool | None = typer.Option(
-        None,
-        "--original-values/--standardized-values",
-        help="Write unique/duplicate/deduplicated records with the values as entered, or as standardized. Unset: as entered up to 1,000,000 input rows.",
-    ),
-    output_deduplicated: bool = typer.Option(False, "--output-deduplicated", help="Output the deduplicated list: one row per entity (golden records + unique records)"),
-    output_clusters: bool = typer.Option(False, "--output-clusters", help="Output cluster info"),
-    output_dupes: bool = typer.Option(False, "--output-dupes", help="Output duplicate records"),
-    output_unique: bool = typer.Option(False, "--output-unique", help="Output unique records"),
-    output_all: bool = typer.Option(False, "--output-all", help="Output all result types"),
-    output_report: bool = typer.Option(False, "--output-report", help="Generate summary report"),
-    html_report: bool = typer.Option(False, "--html-report", help="Generate standalone HTML report"),
-    dashboard: bool = typer.Option(False, "--dashboard", help="Generate before/after data quality dashboard"),
-    across_files_only: bool = typer.Option(False, "--across-files-only", help="Only match across different sources"),
-    output_dir: str | None = typer.Option(None, "--output-dir", help="Output directory"),
-    format: str | None = typer.Option(None, "--format", "-f", help="Output format (csv, parquet)"),
-    run_name: str | None = typer.Option(None, "--run-name", help="Run name for output files"),
-    auto_fix: bool = typer.Option(False, "--auto-fix", help="Run auto-fix before matching"),
-    auto_block: bool = typer.Option(False, "--auto-block", help="Auto-suggest blocking keys"),
-    chunked: bool = typer.Option(False, "--chunked", help="Deprecated no-op: use --backend chunked for large-dataset chunked processing."),
-    chunk_size: int = typer.Option(100000, "--chunk-size", help="Records per chunk in chunked mode"),
-    diff: bool = typer.Option(False, "--diff", help="Generate before/after CSV diff"),
-    diff_html: bool = typer.Option(False, "--diff-html", help="Deprecated no-op: accepted for back-compat but not generated; use --diff for a CSV diff."),
-    merge_preview: bool = typer.Option(False, "--merge-preview", help="Show merge preview (what will change) without writing"),
-    anomalies: bool = typer.Option(False, "--anomalies", help="Detect suspicious/fake records"),
-    anomaly_sensitivity: str = typer.Option("medium", "--anomaly-sensitivity", help="Deprecated no-op: accepted for back-compat but not applied (anomaly sensitivity is fixed)."),
-    llm_boost: bool = typer.Option(False, "--llm-boost", help="Boost accuracy with LLM-labeled training data"),
-    llm_retrain: bool = typer.Option(False, "--llm-retrain", help="Force re-labeling (ignore saved model)"),
-    llm_provider: str | None = typer.Option(None, "--llm-provider", help="LLM provider: auto, anthropic, or openai"),
-    llm_max_labels: int = typer.Option(500, "--llm-max-labels", help="Max pairs to label with LLM"),
-    backend: str | None = typer.Option(None, "--backend", help="Processing backend: default, bucket, chunked, ray, duckdb"),
+    across_files_only: bool = typer.Option(False, "--across-files-only", help="Only match across different sources", rich_help_panel=INPUT),
+    auto_fix: bool = typer.Option(False, "--auto-fix", help="Run auto-fix before matching", rich_help_panel=INPUT),
     exclude_columns: str | None = typer.Option(
         None, "--exclude-columns",
         help=(
@@ -130,32 +90,85 @@ def dedupe_cmd(
             "entirely. Layered with config.exclude_columns when "
             "both are present."
         ),
+        rich_help_panel=INPUT,
     ),
-    show_controller: bool | None = typer.Option(
+    model: str | None = typer.Option(None, "--model", help="Override embedding model selection", rich_help_panel=MATCHING),
+    auto_block: bool = typer.Option(False, "--auto-block", help="Auto-suggest blocking keys", rich_help_panel=MATCHING),
+    anomalies: bool = typer.Option(False, "--anomalies", help="Detect suspicious/fake records", rich_help_panel=MATCHING),
+    llm_boost: bool = typer.Option(False, "--llm-boost", help="Boost accuracy with LLM-labeled training data", rich_help_panel=MATCHING),
+    llm_provider: str | None = typer.Option(None, "--llm-provider", help="LLM provider: auto, anthropic, or openai", rich_help_panel=MATCHING),
+    backend: str | None = typer.Option(None, "--backend", help="Processing backend: default, bucket, chunked, ray, duckdb", rich_help_panel=MATCHING),
+    preview: bool = typer.Option(False, "--preview", help="Preview results without writing files", rich_help_panel=OUTPUT),
+    output_golden: bool = typer.Option(False, "--output-golden", help="Output golden records", rich_help_panel=OUTPUT),
+    original_values: bool | None = typer.Option(
         None,
-        "--show-controller/--hide-controller",
-        help="Render AutoConfigController telemetry (stop_reason, decisions, Path Y) when auto-config ran. Shown with --verbose unless hidden. No-op for runs with an explicit --config.",
+        "--original-values/--standardized-values",
+        help="Write unique/duplicate/deduplicated records with the values as entered, or as standardized. Unset: as entered up to 1,000,000 input rows.",
+        rich_help_panel=OUTPUT,
     ),
-    suggest: bool = typer.Option(
-        False, "--suggest",
-        help="Show verified config-improvement suggestions for this run.",
-    ),
-    heal: bool = typer.Option(
-        False, "--heal",
-        help="Apply the suggestion heal loop and print the applied trail.",
-    ),
+    output_deduplicated: bool = typer.Option(False, "--output-deduplicated", help="Output the deduplicated list: one row per entity (golden records + unique records)", rich_help_panel=OUTPUT),
+    output_clusters: bool = typer.Option(False, "--output-clusters", help="Output cluster info", rich_help_panel=OUTPUT),
+    output_dupes: bool = typer.Option(False, "--output-dupes", help="Output duplicate records", rich_help_panel=OUTPUT),
+    output_unique: bool = typer.Option(False, "--output-unique", help="Output unique records", rich_help_panel=OUTPUT),
+    output_all: bool = typer.Option(False, "--output-all", help="Output all result types", rich_help_panel=OUTPUT),
+    output_report: bool = typer.Option(False, "--output-report", help="Generate summary report", rich_help_panel=OUTPUT),
+    output_dir: str | None = typer.Option(None, "--output-dir", help="Output directory", rich_help_panel=OUTPUT),
+    format: str | None = typer.Option(None, "--format", "-f", help="Output format (csv, parquet)", rich_help_panel=OUTPUT),
+    run_name: str | None = typer.Option(None, "--run-name", help="Run name for output files", rich_help_panel=OUTPUT),
+    diff: bool = typer.Option(False, "--diff", help="Generate before/after CSV diff", rich_help_panel=OUTPUT),
+    merge_preview: bool = typer.Option(False, "--merge-preview", help="Show merge preview (what will change) without writing", rich_help_panel=OUTPUT),
     verbose: bool = typer.Option(
         False, "--verbose", "-v",
         help="Also show progress, auto-config telemetry, info notes and goldenmatch's logs.",
+        rich_help_panel=OUTPUT,
     ),
     quiet: bool = typer.Option(
-        False, "--quiet", "-q", help="Print nothing unless the run fails."
+        False, "--quiet", "-q", help="Print nothing unless the run fails.",
+        rich_help_panel=OUTPUT,
     ),
     json_out: bool = typer.Option(
         False, "--json",
         help="Print the run summary as one JSON document on stdout "
         "(goldenmatch.run-summary/v1) and nothing else.",
+        rich_help_panel=OUTPUT,
     ),
+    tui: bool = typer.Option(
+        False, "--tui",
+        help="Open the interactive review TUI instead of running directly (auto-config path only).",
+        rich_help_panel=ADVANCED,
+    ),
+    show_controller: bool | None = typer.Option(
+        None,
+        "--show-controller/--hide-controller",
+        help="Render AutoConfigController telemetry (stop_reason, decisions, Path Y) when auto-config ran. Shown with --verbose unless hidden. No-op for runs with an explicit --config.",
+        rich_help_panel=ADVANCED,
+    ),
+    suggest: bool = typer.Option(
+        False, "--suggest",
+        help="Show verified config-improvement suggestions for this run.",
+        rich_help_panel=ADVANCED,
+    ),
+    heal: bool = typer.Option(
+        False, "--heal",
+        help="Apply the suggestion heal loop and print the applied trail.",
+        rich_help_panel=ADVANCED,
+    ),
+    no_tui: bool = typer.Option(
+        False, "--no-tui",
+        help="Deprecated: non-interactive is now the default. Accepted for back-compat (no-op).",
+        hidden=True, rich_help_panel=ADVANCED,
+    ),
+    preview_size: int = typer.Option(10000, "--preview-size", help="Number of records for preview sample", hidden=True, rich_help_panel=ADVANCED),
+    preview_random: bool = typer.Option(False, "--preview-random", help="Deprecated no-op: accepted for back-compat but not applied (preview uses the first N).", hidden=True, rich_help_panel=ADVANCED),
+    html_report: bool = typer.Option(False, "--html-report", help="Not implemented: accepted for back-compat, writes nothing.", hidden=True, rich_help_panel=ADVANCED),
+    dashboard: bool = typer.Option(False, "--dashboard", help="Not implemented: accepted for back-compat, writes nothing.", hidden=True, rich_help_panel=ADVANCED),
+    chunked: bool = typer.Option(False, "--chunked", help="Deprecated no-op: use --backend chunked for large-dataset chunked processing.", hidden=True, rich_help_panel=ADVANCED),
+    chunk_size: int = typer.Option(100000, "--chunk-size", help="Records per chunk in chunked mode", hidden=True, rich_help_panel=ADVANCED),
+    diff_html: bool = typer.Option(False, "--diff-html", help="Deprecated no-op: accepted for back-compat but not generated; use --diff for a CSV diff.", hidden=True, rich_help_panel=ADVANCED),
+    anomaly_sensitivity: str = typer.Option("medium", "--anomaly-sensitivity", help="Deprecated no-op: accepted for back-compat but not applied (anomaly sensitivity is fixed).", hidden=True, rich_help_panel=ADVANCED),
+    llm_retrain: bool = typer.Option(False, "--llm-retrain", help="Force re-labeling (ignore saved model)", hidden=True, rich_help_panel=ADVANCED),
+    llm_max_labels: int = typer.Option(500, "--llm-max-labels", help="Max pairs to label with LLM", hidden=True, rich_help_panel=ADVANCED),
+    help_all: bool = help_all_option(),
 ) -> None:
     """Run deduplication on one or more input files."""
     # --json: stdout carries the summary document and nothing else, so every

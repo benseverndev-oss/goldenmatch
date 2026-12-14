@@ -1301,10 +1301,8 @@ Settings tuned in the TUI can be saved to the project file. Next run picks them 
 |------|-------------|
 | `--anomalies` | Detect fake emails, placeholder data, suspicious records |
 | `--preview` | Show what will change before writing (merge preview) |
-| `--diff` / `--diff-html` | Generate before/after change report |
-| `--dashboard` | Before/after data quality dashboard (HTML) |
-| `--html-report` | Detailed match report with charts |
-| `--chunked` | Large dataset mode (process in chunks) |
+| `--diff` | Generate before/after change report (CSV). |
+| `--backend chunked` | Large dataset mode (process in chunks). |
 | `--llm-boost` | Improve accuracy with LLM-labeled training |
 | `--daemon` | Run watch mode as a background service with health endpoint |
 | `s3://` / `gs://` / `az://` | Read directly from cloud storage |

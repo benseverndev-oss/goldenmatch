@@ -4,7 +4,7 @@
   "packages": {
     "goldenmatch": {
       "root": "packages/python/goldenmatch/goldenmatch",
-      "module_count": 488,
+      "module_count": 489,
       "modules": [
         {
           "module": "goldenmatch",
@@ -491,6 +491,19 @@
           ]
         },
         {
+          "module": "goldenmatch.cli._help",
+          "file": "packages/python/goldenmatch/goldenmatch/cli/_help.py",
+          "purpose": "Help text for the run commands, from the output catalog (ADR 0071 §7).",
+          "defines": [
+            "_show_all",
+            "examples_epilog",
+            "help_all_option"
+          ],
+          "imports": [
+            "goldenmatch.output.contract"
+          ]
+        },
+        {
           "module": "goldenmatch.cli._summary",
           "file": "packages/python/goldenmatch/goldenmatch/cli/_summary.py",
           "purpose": "CLI glue for the output contract (ADR 0071).",
@@ -595,6 +608,7 @@
             "goldenmatch._api",
             "goldenmatch._exclusions_schema",
             "goldenmatch.cli._controller_render",
+            "goldenmatch.cli._help",
             "goldenmatch.cli._summary",
             "goldenmatch.config.loader",
             "goldenmatch.config.schemas",
@@ -836,6 +850,7 @@
           ],
           "imports": [
             "goldenmatch",
+            "goldenmatch.cli._help",
             "goldenmatch.cli.agent_serve",
             "goldenmatch.cli.anomalies",
             "goldenmatch.cli.autoconfig",
@@ -894,6 +909,7 @@
           "imports": [
             "goldenmatch._api",
             "goldenmatch._exclusions_schema",
+            "goldenmatch.cli._help",
             "goldenmatch.cli._summary",
             "goldenmatch.cli.dedupe",
             "goldenmatch.config.loader",
