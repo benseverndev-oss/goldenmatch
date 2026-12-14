@@ -14,13 +14,13 @@
         ],
         "notices": [
           {"code": "GM-W002", "slug": "low-confidence-config", "level": "warning", "message": "Results may over-merge.", "fix": "Review them."},
-          {"code": "GM-I001", "slug": "example-info", "level": "info", "message": "An info note.", "fix": null}
+          {"code": "GM-I001", "slug": "data-quality-fixes", "level": "info", "message": "Fixed 3 data-quality issues before matching (whitespace).", "fix": null}
         ],
         "next_steps": [{"command": "goldenmatch review out/", "why": "inspect the uncertain clusters"}],
         "elapsed_ms": 4040, "version": "0.0.0"
       },
       "text": "Deduplicated 4,000 records into 312 entities (312 duplicate groups, 100% of records matched).\nConfidence: low. Clustering looks unstable.\nWarning GM-W002 (low-confidence-config): Results may over-merge.\n  Fix: Review them.\nWrote:\n  out/run_deduplicated.csv (one row per entity)\n  out/run_golden.csv (golden records)\nNext:\n  goldenmatch review out/ (inspect the uncertain clusters)",
-      "verbose_text": "Deduplicated 4,000 records into 312 entities (312 duplicate groups, 100% of records matched).\nConfidence: low. Clustering looks unstable.\nWarning GM-W002 (low-confidence-config): Results may over-merge.\n  Fix: Review them.\nNote GM-I001 (example-info): An info note.\nWrote:\n  out/run_deduplicated.csv (one row per entity)\n  out/run_golden.csv (golden records)\nNext:\n  goldenmatch review out/ (inspect the uncertain clusters)"
+      "verbose_text": "Deduplicated 4,000 records into 312 entities (312 duplicate groups, 100% of records matched).\nConfidence: low. Clustering looks unstable.\nWarning GM-W002 (low-confidence-config): Results may over-merge.\n  Fix: Review them.\nNote GM-I001 (data-quality-fixes): Fixed 3 data-quality issues before matching (whitespace).\nWrote:\n  out/run_deduplicated.csv (one row per entity)\n  out/run_golden.csv (golden records)\nNext:\n  goldenmatch review out/ (inspect the uncertain clusters)"
     },
     {
       "name": "dedupe minimal, high confidence, small match rate",
@@ -41,7 +41,7 @@
         "native": {"loaded": false, "reason": "goldenmatch-native is not installed"},
         "outputs": [], "notices": [], "next_steps": [], "elapsed_ms": 10, "version": "0.0.0"
       },
-      "text": "Matched 2,000 records: 1,500 matched, 500 unmatched."
+      "text": "Matched 1,500 of 2,000 records (500 unmatched)."
     },
     {
       "name": "error",

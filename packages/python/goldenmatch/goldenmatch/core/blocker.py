@@ -904,6 +904,10 @@ def _build_static_blocks(lf: Any, config: BlockingConfig) -> list[BlockResult]:
     if hot_blocks_split or hot_blocks_skipped:
         record_metric("hot_blocks_split_count", hot_blocks_split)
         record_metric("hot_blocks_skipped_count", hot_blocks_skipped)
+    if hot_blocks_skipped:
+        from goldenmatch.output.contract.run import notice
+
+        notice("GM-W004", blocks=hot_blocks_skipped)
 
     return results
 

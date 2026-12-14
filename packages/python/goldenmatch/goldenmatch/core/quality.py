@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import logging
-import sys
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -410,14 +409,15 @@ def _scan_and_fix(
         })
 
     if mode == "announced" and fixes:
-        fix_types = set(e.fix_type for e in report.entries)
-        print(
-            f"GoldenCheck: scanning data quality... "
-            f"{len(findings)} issues found, {len(fixes)} auto-fixed "
-            f"({', '.join(sorted(fix_types))})",
-            file=sys.stderr,
+        # Data changed before matching: worth recording (result.notices, the
+        # summary under --verbose), not worth a line on every default run. A
+        # scan that changed nothing says nothing (ADR 0071).
+        from goldenmatch.output.contract.run import notice
+
+        notice(
+            "GM-I001",
+            fixes=len(fixes),
+            fix_types=", ".join(sorted({e.fix_type for e in report.entries})),
         )
-    elif mode == "announced":
-        print("GoldenCheck: scanning data quality... no fixes needed", file=sys.stderr)
 
     return fixed_df, fixes

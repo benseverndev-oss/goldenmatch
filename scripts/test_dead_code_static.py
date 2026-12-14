@@ -43,8 +43,8 @@ def test_the_candidate_set_is_a_minority_of_modules():
     assert 0 < len(cands) < 300
 
 
-def test_real_ast_graph_yields_134_unimported() -> None:
-    """Verify the production AST graph passes validation and yields exactly 134.
+def test_real_ast_graph_yields_133_unimported() -> None:
+    """Verify the production AST graph passes validation and yields exactly 133.
 
     134 (down from the codemap-backed source's 176) was the measured effect of
     switching sources: 42 of the codemap's 176 were false candidates -- modules
@@ -56,12 +56,12 @@ def test_real_ast_graph_yields_134_unimported() -> None:
     scale-substrate SP1's edge view, built in #695 with its identity wiring
     deferred, so it had no importer until then.
 
-    134: `goldenmatch.output.contract` (ADR 0071) lands in PR 1 of the output
-    contract with no importer; PR 2 wires the API and CLI onto it and this
-    returns to 133.
+    `goldenmatch.output.contract` (ADR 0071) was briefly the 134th: PR 1 of the
+    output contract landed it with no importer, and PR 2 wired the API and CLI
+    onto it.
     """
     cands = unimported_modules()
-    assert len(cands) == 134
+    assert len(cands) == 133
 
 
 def test_missing_package_raises() -> None:

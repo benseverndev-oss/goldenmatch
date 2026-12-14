@@ -171,6 +171,9 @@ def load_file(
                 "Pass encoding=/--encoding to override if that is wrong.",
                 path,
             )
+            from goldenmatch.output.contract.run import notice
+
+            notice("GM-W005", path=str(path))
             text = Path(path).read_bytes().decode("cp1252", errors="replace")
             return pl.read_csv(io.StringIO(text), separator=sep).lazy()
 

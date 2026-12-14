@@ -24,6 +24,12 @@
     {"name": "unknown formatter", "template": "{a|money}", "params": {"a": 1}, "raises": true},
     {"name": "raw float needs a formatter", "template": "{a}", "params": {"a": 0.5}, "raises": true},
     {"name": "int formatter rejects float", "template": "{a|int}", "params": {"a": 1.5}, "raises": true},
-    {"name": "bool is not an int", "template": "{a|int}", "params": {"a": true}, "raises": true}
+    {"name": "bool is not an int", "template": "{a|int}", "params": {"a": true}, "raises": true},
+    {"name": "count singular", "template": "{duplicate_groups|count}", "params": {"duplicate_groups": 1}, "expected": "1 duplicate group"},
+    {"name": "count plural", "template": "{duplicate_groups|count}", "params": {"duplicate_groups": 312}, "expected": "312 duplicate groups"},
+    {"name": "count zero is plural", "template": "{entities|count}", "params": {"entities": 0}, "expected": "0 entities"},
+    {"name": "count groups thousands", "template": "{records|count}", "params": {"records": 1234567}, "expected": "1,234,567 records"},
+    {"name": "count needs a catalog noun", "template": "{widgets|count}", "params": {"widgets": 2}, "raises": true},
+    {"name": "count rejects float", "template": "{records|count}", "params": {"records": 2.5}, "raises": true}
   ]
 }

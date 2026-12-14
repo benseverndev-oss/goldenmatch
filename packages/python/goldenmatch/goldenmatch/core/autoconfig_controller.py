@@ -461,6 +461,27 @@ def _assemble_v0_history_entry(
         return None
 
 
+def _first_subprofile_at(profile: ComplexityProfile, verdict: HealthVerdict) -> str | None:
+    """The first sub-profile (canonical order, as ``_first_red_subprofile``)
+    whose health is ``verdict``; ``"rollup"`` if none is but the rollup is;
+    ``None`` for GREEN. Names the check behind the run summary's confidence line."""
+    if verdict == HealthVerdict.GREEN:
+        return None
+    n_rows = profile.data.n_rows
+    checks = [
+        ("data", profile.data.health()),
+        ("domain", profile.domain.health()),
+        ("matchkey", profile.matchkey.health()),
+        ("blocking", profile.blocking.health(n_rows=n_rows)),
+        ("scoring", profile.scoring_health()),
+        ("cluster", profile.cluster.health(n_rows=n_rows)),
+    ]
+    for name, health in checks:
+        if health == verdict:
+            return name
+    return "rollup"
+
+
 def _first_red_subprofile(profile: ComplexityProfile) -> str:
     """Return the name of the first sub-profile in canonical declaration
     order whose health() is RED. Used by the WARNING log on commit-RED.
@@ -1510,6 +1531,24 @@ class AutoConfigController:
                 history.stop_reason.name if history.stop_reason else "unset",
             )
         # health == GREEN: silent success
+
+        # The user-facing verdict (ADR 0071): the run summary's "Confidence:" line,
+        # and a GM-W002 notice when the controller could not reach a config it trusts.
+        try:
+            from goldenmatch.output.contract.run import notice, record_confidence
+
+            _level = {
+                HealthVerdict.GREEN: "green",
+                HealthVerdict.YELLOW: "amber",
+                HealthVerdict.RED: "red",
+            }[committed_health]
+            record_confidence(
+                _level, _first_subprofile_at(best_entry.profile, committed_health)
+            )
+            if committed_health == HealthVerdict.RED:
+                notice("GM-W002")
+        except Exception:  # noqa: BLE001 - reporting must never break auto-config
+            logger.debug("could not record the auto-config verdict", exc_info=True)
 
         # Post-iteration: decorate committed config with LLM scorer if appropriate.
         # This runs ONCE, outside the iteration loop, so it never competes with

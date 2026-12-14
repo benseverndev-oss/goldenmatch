@@ -3,8 +3,8 @@
   "summary": {
     "schema": "goldenmatch.run-summary/v1",
     "headline": {
-      "dedupe": "Deduplicated {records|int} records into {entities|int} entities ({duplicate_groups|int} duplicate groups, {match_rate|pct} of records matched).",
-      "match": "Matched {records|int} records: {matched_records|int} matched, {unmatched_records|int} unmatched."
+      "dedupe": "Deduplicated {records|count} into {entities|count} ({duplicate_groups|count}, {match_rate|pct} of records matched).",
+      "match": "Matched {matched_records|int} of {records|count} ({unmatched_records|int} unmatched)."
     },
     "error_headline": "Error {code} ({slug}): {message}",
     "confidence": {
@@ -22,18 +22,106 @@
     "next_heading": "Next:",
     "next_line": "  {command} ({why})"
   },
+  "nouns": {
+    "records": [
+      "record",
+      "records"
+    ],
+    "entities": [
+      "entity",
+      "entities"
+    ],
+    "duplicate_groups": [
+      "duplicate group",
+      "duplicate groups"
+    ],
+    "fixes": [
+      "data-quality issue",
+      "data-quality issues"
+    ],
+    "blocks": [
+      "block",
+      "blocks"
+    ]
+  },
+  "confidence_reasons": {
+    "data": "The data has little usable signal to match on.",
+    "domain": "The kind of records could not be identified.",
+    "matchkey": "The fields chosen to match on look weak.",
+    "blocking": "Blocking looks unreliable, so some true matches may never be compared.",
+    "scoring": "Match scores do not clearly separate matches from non-matches.",
+    "cluster": "The clusters look unstable.",
+    "rollup": "Several checks are borderline."
+  },
+  "outputs": {
+    "deduplicated": "one row per entity",
+    "golden": "golden records",
+    "clusters": "cluster membership",
+    "dupes": "records that have duplicates",
+    "unique": "records with no duplicate",
+    "lineage": "why each pair matched",
+    "matched": "matched records with scores",
+    "unmatched": "records with no match",
+    "scores": "pair scores",
+    "report": "HTML report",
+    "dashboard": "HTML dashboard"
+  },
+  "next_steps": {
+    "review": {
+      "command": "goldenmatch review {files}",
+      "why": "check the uncertain clusters by hand"
+    },
+    "explain": {
+      "command": "goldenmatch explain {files} --cluster <id>",
+      "why": "see why a cluster formed"
+    },
+    "suggest": {
+      "command": "goldenmatch dedupe {files} --suggest",
+      "why": "see config changes that may improve this result"
+    }
+  },
   "notices": {
     "GM-W001": {
       "slug": "native-unavailable",
       "level": "warning",
       "message": "Running without the native (Rust) kernel, on the pure-Python fallback, which is several times to tens of times slower. Reason: {reason}.",
-      "fix": "{fix_hint} Set GOLDENMATCH_NATIVE=0 to choose pure Python deliberately and silence this."
+      "fix": "{fix_hint}. To choose pure Python deliberately and silence this, set GOLDENMATCH_NATIVE=0."
     },
     "GM-W002": {
       "slug": "low-confidence-config",
       "level": "warning",
-      "message": "Auto-config could not find a configuration it trusts ({weakest} looks unreliable), so results may over- or under-merge.",
-      "fix": "Review the uncertain clusters with `goldenmatch review`, or pass a config with --config."
+      "message": "Auto-config could not find a configuration it trusts, so results may over- or under-merge.",
+      "fix": "Review the uncertain clusters with `goldenmatch review`, or pass an explicit config."
+    },
+    "GM-W003": {
+      "slug": "native-slow-path",
+      "level": "warning",
+      "message": "The native kernel is installed, but scoring ran on the pure-Python fallback this run ({fallback_calls|int} fallback calls, {native_calls|int} native), so it was slow.",
+      "fix": "This usually means a matchkey uses a scorer with no native kernel. Set GOLDENMATCH_NATIVE=1 to require native wherever it is supported, and see result.native for the breakdown."
+    },
+    "GM-I001": {
+      "slug": "data-quality-fixes",
+      "level": "info",
+      "message": "Fixed {fixes|count} before matching ({fix_types}).",
+      "fix": null
+    },
+    "GM-W004": {
+      "slug": "oversized-blocks-skipped",
+      "level": "warning",
+      "message": "Skipped {blocks|count} over the block-size limit, so matches inside skipped blocks were not found.",
+      "fix": "Add a more selective blocking key, or raise blocking.max_block_size."
+    },
+    "GM-W005": {
+      "slug": "input-not-utf8",
+      "level": "warning",
+      "message": "{path} is not valid UTF-8, so it was read as Windows-1252.",
+      "fix": "If that is wrong, pass the right encoding with --encoding (or encoding= in Python)."
+    },
+    "GM-W006": {
+      "slug": "fallback-link-cutoff",
+      "level": "warning",
+      "message": "Probabilistic matching linked {match_rate|pct} of records using a default link cutoff, not one chosen for this data. A rate that high usually means the cutoff is too loose.",
+      "fix": "Set link_threshold on the probabilistic matchkey ({matchkeys})."
     }
   },
   "errors": {

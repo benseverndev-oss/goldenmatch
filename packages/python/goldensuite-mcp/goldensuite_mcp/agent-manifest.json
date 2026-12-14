@@ -2902,8 +2902,8 @@
               "name": "--show-controller",
               "type": "boolean",
               "required": false,
-              "default": "True",
-              "help": "Render AutoConfigController telemetry (stop_reason, decisions, Path Y) when auto-config ran. No-op for runs with an explicit --config."
+              "default": "None",
+              "help": "Render AutoConfigController telemetry (stop_reason, decisions, Path Y) when auto-config ran. Shown with --verbose unless hidden. No-op for runs with an explicit --config."
             },
             {
               "name": "--suggest",
@@ -2924,14 +2924,14 @@
               "type": "boolean",
               "required": false,
               "default": "False",
-              "help": "Verbose output"
+              "help": "Also show progress, auto-config telemetry, info notes and goldenmatch's logs."
             },
             {
               "name": "--quiet",
               "type": "boolean",
               "required": false,
               "default": "False",
-              "help": "Suppress output"
+              "help": "Print nothing unless the run fails."
             }
           ]
         },
@@ -4150,14 +4150,14 @@
               "type": "boolean",
               "required": false,
               "default": "False",
-              "help": "Verbose output"
+              "help": "Also show progress, info notes and goldenmatch's logs."
             },
             {
               "name": "--quiet",
               "type": "boolean",
               "required": false,
               "default": "False",
-              "help": "Suppress output"
+              "help": "Print nothing unless the run fails."
             }
           ]
         },
@@ -6329,6 +6329,9 @@
         "QUALITY": [
           "GOLDENMATCH_QUALITY_AWARE_BLOCKING",
           "GOLDENMATCH_QUALITY_GATED_REVIEW"
+        ],
+        "QUIET": [
+          "GOLDENMATCH_QUIET"
         ],
         "SAIL": [
           "GOLDENMATCH_SAIL_IDENTITY_ID_SCHEME"

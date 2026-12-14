@@ -49,6 +49,14 @@ All features are accessible via `import goldenmatch as gm`.
 
 __version__ = "3.23.2"
 
+# Logs are for people debugging goldenmatch; what a USER should know arrives as a
+# notice (goldenmatch.output.contract.run, ADR 0071). Without a handler here,
+# every logger.warning in the package reached stderr through Python's last-resort
+# handler. Applications that configure logging still receive every record.
+import logging as _logging
+
+_logging.getLogger("goldenmatch").addHandler(_logging.NullHandler())
+
 # ── Native Core surface ───────────────────────────────────────────────────
 # goldenmatch.native: graph/pair primitives + native string scorers, re-exported
 # for discoverability. Import-safe ahead of the rest — native.py only pulls in
@@ -327,6 +335,7 @@ from goldenmatch.identity import (
 from goldenmatch.identity import (
     list_entities as list_identities,
 )
+from goldenmatch.output.contract.run import set_output
 from goldenmatch.output.report import generate_dedupe_report
 
 # ── Output ───────────────────────────────────────────────────────────────
@@ -369,6 +378,7 @@ __all__ = [
     "score_strings", "score_pair_df", "explain_pair_df",
     "pprl_link", "evaluate", "load_config",
     "DedupeResult", "MatchResult",
+    "set_output",
     # Splink config converter
     "from_splink", "SplinkConversion", "SplinkConversionError",
     # Splink migration upgrade pass (data-aware, post-conversion)

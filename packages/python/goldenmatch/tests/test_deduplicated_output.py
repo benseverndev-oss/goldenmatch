@@ -105,4 +105,4 @@ def test_cli_summary_names_what_it_counts(customers, tmp_path):
         app, ["dedupe", str(customers), "--output-dir", str(tmp_path / "o"), "--hide-controller"]
     )
     assert result.exit_code == 0, result.output
-    assert "12 records -> 7 entities (4 duplicate groups)" in result.output
+    assert "Deduplicated 12 records into 7 entities (4 duplicate groups, " in result.output

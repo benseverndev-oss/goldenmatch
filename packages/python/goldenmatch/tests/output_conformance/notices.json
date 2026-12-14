@@ -1,14 +1,18 @@
 {
   "about": "format_notice / format_error cases against catalog.json. Hand-written.",
   "notices": [
-    {"code": "GM-W002", "params": {"weakest": "clustering"}, "expected": {
+    {"code": "GM-W002", "params": {}, "expected": {
       "code": "GM-W002", "slug": "low-confidence-config", "level": "warning",
-      "message": "Auto-config could not find a configuration it trusts (clustering looks unreliable), so results may over- or under-merge.",
-      "fix": "Review the uncertain clusters with `goldenmatch review`, or pass a config with --config."}},
-    {"code": "GM-W001", "params": {"reason": "goldenmatch-native is not installed", "fix_hint": "pip install goldenmatch-native."}, "expected": {
+      "message": "Auto-config could not find a configuration it trusts, so results may over- or under-merge.",
+      "fix": "Review the uncertain clusters with `goldenmatch review`, or pass an explicit config."}},
+    {"code": "GM-W001", "params": {"reason": "goldenmatch-native is not installed", "fix_hint": "pip install goldenmatch-native"}, "expected": {
       "code": "GM-W001", "slug": "native-unavailable", "level": "warning",
       "message": "Running without the native (Rust) kernel, on the pure-Python fallback, which is several times to tens of times slower. Reason: goldenmatch-native is not installed.",
-      "fix": "pip install goldenmatch-native. Set GOLDENMATCH_NATIVE=0 to choose pure Python deliberately and silence this."}}
+      "fix": "pip install goldenmatch-native. To choose pure Python deliberately and silence this, set GOLDENMATCH_NATIVE=0."}},
+    {"code": "GM-W003", "params": {"fallback_calls": 12840, "native_calls": 3}, "expected": {
+      "code": "GM-W003", "slug": "native-slow-path", "level": "warning",
+      "message": "The native kernel is installed, but scoring ran on the pure-Python fallback this run (12,840 fallback calls, 3 native), so it was slow.",
+      "fix": "This usually means a matchkey uses a scorer with no native kernel. Set GOLDENMATCH_NATIVE=1 to require native wherever it is supported, and see result.native for the breakdown."}}
   ],
   "errors": [
     {"code": "GM-E001", "params": {"path": "nope.csv", "cwd": "/data"}, "expected": {

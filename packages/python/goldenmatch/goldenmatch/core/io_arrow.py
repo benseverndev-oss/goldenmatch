@@ -163,6 +163,9 @@ def _read_csv_arrow(path: Path, *, separator: str, encoding: str | None):
         "Pass encoding=/--encoding to override if that is wrong.",
         path,
     )
+    from goldenmatch.output.contract.run import notice
+
+    notice("GM-W005", path=str(path))
     text = path.read_bytes().decode("cp1252", errors="replace")
     return _read_csv_from_text(text, parse_options)
 

@@ -106,3 +106,35 @@ def test_summary_carries_the_reason(no_kernel):
     summary = nl.summarize_native_dispatch()
     assert summary.unavailable_reason == "goldenmatch-native is not installed"
     assert "unavailable: goldenmatch-native is not installed" in str(summary)
+
+
+# --- the GM-W001 notice (ADR 0071) ----------------------------------------------
+
+
+def test_missing_kernel_is_one_w001_notice_per_run(no_kernel, monkeypatch):
+    from goldenmatch.output.contract.run import run_context
+
+    monkeypatch.setattr(nl, "_UNAVAILABLE_NOTICE", None)
+    with run_context(echo=False) as ctx:
+        nl.native_enabled("pairs")
+        nl.native_enabled("clustering")
+    (n,) = ctx.notices
+    assert n["code"] == "GM-W001"
+    assert "goldenmatch-native is not installed" in n["message"]
+    assert "pip install goldenmatch-native" in n["fix"]
+    # The rendered notice is cached, and every later run still gets it.
+    assert nl._UNAVAILABLE_NOTICE is n
+    with run_context(echo=False) as again:
+        nl.native_enabled("pairs")
+    assert [x["code"] for x in again.notices] == ["GM-W001"]
+
+
+def test_a_failing_notice_never_breaks_a_dispatch(no_kernel, monkeypatch):
+    import goldenmatch.output.contract.run as run
+
+    def boom(*_a, **_k):
+        raise RuntimeError("notice channel down")
+
+    monkeypatch.setattr(nl, "_UNAVAILABLE_NOTICE", None)
+    monkeypatch.setattr(run, "emit_notice", boom)
+    assert nl.native_enabled("pairs") is False

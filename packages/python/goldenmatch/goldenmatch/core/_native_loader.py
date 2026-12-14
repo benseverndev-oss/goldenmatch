@@ -359,24 +359,47 @@ def _native_fix_hint() -> str:
     return "pip install goldenmatch-native (or reinstall goldenmatch without --no-deps)"
 
 
+_UNAVAILABLE_NOTICE: dict | None = None
+
+
 def _warn_native_unavailable() -> None:
-    """Once per process, when a dispatch runs with no kernel loaded under
-    ``auto``: say so, why, and how to fix it. Lives on the dispatch gate so
-    every entry point (Python API, CLI, MCP) gets it. Before this the missing
-    kernel was silent: the slow-path warning only covered "kernel loaded but
-    unused", so users and their agents ran 6-28x slower without being told."""
-    global _UNAVAILABLE_WARNED
-    if _UNAVAILABLE_WARNED or _native is not None:
+    """When a dispatch runs with no kernel loaded under ``auto``: say so, why,
+    and how to fix it. Lives on the dispatch gate so every entry point (Python
+    API, CLI, MCP) gets it. Before this the missing kernel was silent: the
+    slow-path warning only covered "kernel loaded but unused", so users and their
+    agents ran 6-28x slower without being told.
+
+    The log line is once per process. The GM-W001 notice is raised on every
+    dispatch (rendered once, so this stays cheap): the channel prints it once per
+    process and records it once per run, and a dispatch inside a nested run (an
+    auto-config sample) must not use up the one print the user's run gets."""
+    global _UNAVAILABLE_WARNED, _UNAVAILABLE_NOTICE
+    if _native is not None:
         return
-    _UNAVAILABLE_WARNED = True
-    logger.warning(
-        "goldenmatch is running WITHOUT its native (Rust) kernel, on the "
-        "pure-Python fallback, which is several times to tens of times slower. "
-        "Reason: %s. Fix: %s. Set GOLDENMATCH_NATIVE=0 to choose the pure-Python "
-        "path deliberately and silence this warning.",
-        native_unavailable_reason(),
-        _native_fix_hint(),
-    )
+    if not _UNAVAILABLE_WARNED:
+        _UNAVAILABLE_WARNED = True
+        logger.warning(
+            "goldenmatch is running WITHOUT its native (Rust) kernel, on the "
+            "pure-Python fallback, which is several times to tens of times slower. "
+            "Reason: %s. Fix: %s. Set GOLDENMATCH_NATIVE=0 to choose the pure-Python "
+            "path deliberately and silence this warning.",
+            native_unavailable_reason(),
+            _native_fix_hint(),
+        )
+    try:
+        from goldenmatch.output.contract.run import emit_notice
+
+        if _UNAVAILABLE_NOTICE is None:
+            from goldenmatch.output.contract import format_notice
+
+            _UNAVAILABLE_NOTICE = format_notice(
+                "GM-W001",
+                {"reason": native_unavailable_reason() or "unknown",
+                 "fix_hint": _native_fix_hint()},
+            )
+        emit_notice(_UNAVAILABLE_NOTICE)
+    except Exception:  # noqa: BLE001 - reporting must never break a dispatch
+        pass
 
 
 def native_module() -> Any:
@@ -599,6 +622,16 @@ def warn_if_slow_path(
         summary.hot_path_native_calls,
         summary.hot_path_fallback_calls,
     )
+    try:
+        from goldenmatch.output.contract.run import notice
+
+        notice(
+            "GM-W003",
+            fallback_calls=int(summary.hot_path_fallback_calls),
+            native_calls=int(summary.hot_path_native_calls),
+        )
+    except Exception:  # noqa: BLE001 - reporting must never break a run
+        pass
     # Wheel-skew subclass (the #688 class): a hot-path component fell back while
     # its kernel symbol is MISSING from the loaded wheel. Unlike "a scorer has no
     # native kernel" (legit, symbol present) this is anomalous -- the published
