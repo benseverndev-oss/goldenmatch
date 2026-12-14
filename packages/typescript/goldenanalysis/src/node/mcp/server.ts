@@ -231,7 +231,7 @@ export function startMcpServer(): void {
           id,
           result: {
             protocolVersion: "2024-11-05",
-            serverInfo: { name: "goldenanalysis", version: "0.5.1" }, // x-release-please-version
+            serverInfo: { name: "goldenanalysis", version: "0.5.2" }, // x-release-please-version
             capabilities: { tools: {} },
           },
         });
