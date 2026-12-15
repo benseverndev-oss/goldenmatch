@@ -40,6 +40,7 @@
                   "goldenmatch/quickstart",
                   "goldenmatch/installation",
                   "goldenmatch/cli",
+                  "goldenmatch/output",
                   "goldenmatch/tui",
                   "goldenmatch/migrating-from-splink",
                   "goldenmatch/migrating-from-dbt",

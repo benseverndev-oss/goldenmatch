@@ -1,0 +1,129 @@
+---
+title: "Output, errors and exit codes"
+description: "What a GoldenMatch run reports, in text and JSON, on the CLI, the Python and TypeScript APIs and MCP: the run summary, notices, error codes and exit codes."
+keywords: ["output", "json", "run summary", "errors", "exit codes", "notices", "cli", "agents"]
+---
+
+Every surface reports a run the same way: the Python and TypeScript APIs, both CLIs and both MCP servers. The wording comes from one catalog, so a notice or error reads the same wherever you meet it. The design is [ADR 0071](https://github.com/benseverndev-oss/goldenmatch/blob/main/context-network/decisions/0071-one-output-contract-across-surfaces.md).
+
+## The run summary
+
+A finished `dedupe` or `match` ends with a short summary on stderr: what happened, how confident auto-config is, anything you should know, the files written and what to do next.
+
+```
+Deduplicated 4,000 records into 312 entities (312 duplicate groups, 100% of records matched).
+Confidence: low. The clusters look unstable.
+Warning GM-W002 (low-confidence-config): Auto-config could not find a configuration it trusts, so results may over- or under-merge.
+  Fix: Review the uncertain clusters with `goldenmatch review`, or pass an explicit config.
+Wrote:
+  out/20261214_114120_deduplicated.csv (one row per entity)
+  out/20261214_114120_golden.csv (golden records)
+Next:
+  goldenmatch review people.csv (check the uncertain clusters by hand)
+```
+
+| Flag | Effect |
+|------|--------|
+| `--json` | Print the summary as one JSON document on stdout, and nothing else. For scripts and agents. |
+| `--quiet` / `-q` | Print nothing unless the run fails. |
+| `--verbose` / `-v` | Add detail to the summary, and show the library's own log lines (and the traceback on an internal error). |
+
+Both CLIs take these flags on `dedupe` and `match`.
+
+### JSON shape
+
+`--json`, `result.to_dict()` in Python, and the `summary` field of every MCP tool that runs a dedupe or match all return the same object, schema `goldenmatch.run-summary/v1`:
+
+```json
+{
+  "schema": "goldenmatch.run-summary/v1",
+  "command": "dedupe",
+  "status": "ok",
+  "records": 4000,
+  "entities": 312,
+  "duplicate_groups": 312,
+  "matched_records": 4000,
+  "match_rate": 1.0,
+  "confidence": {"level": "red", "reason": "..."},
+  "native": {"loaded": true, "reason": null},
+  "outputs": [{"kind": "deduplicated", "path": "out/..._deduplicated.csv", "description": "one row per entity"}],
+  "notices": [{"code": "GM-W002", "slug": "low-confidence-config", "level": "warning", "message": "...", "fix": "..."}],
+  "next_steps": [{"command": "goldenmatch review ...", "why": "inspect the uncertain clusters"}],
+  "elapsed_ms": 4040,
+  "version": "3.24.0"
+}
+```
+
+- `confidence` is `null` when you passed a config or exact/fuzzy fields, since there was no auto-config verdict. Otherwise `level` is `green`, `amber` or `red`.
+- `status` is `error` on a failed run; see [errors](#errors) below.
+
+### From the API
+
+```python
+result = gm.dedupe("customers.csv")
+print(result)            # the text summary, same as the CLI
+result.summary(verbose=True)
+result.to_dict()         # the JSON summary above
+result.notices           # the notices this run raised
+```
+
+The TypeScript `dedupe()` and `match()` results carry the same summary and notices.
+
+## Notices
+
+A notice is something you should know about a run that still finished. Each has a stable code, a slug, a message and a fix.
+
+| Code | Slug | When |
+|------|------|------|
+| `GM-W001` | native-unavailable | Running on the pure-Python fallback because the native kernel didn't load. The message says why and how to fix it. Set `GOLDENMATCH_NATIVE=0` to choose pure Python deliberately and silence it. |
+| `GM-W002` | low-confidence-config | Auto-config couldn't find a configuration it trusts, so results may over- or under-merge. |
+| `GM-W003` | native-slow-path | The native kernel is installed but scoring fell back to pure Python for part of this run. |
+| `GM-W004` | oversized-blocks-skipped | Blocks over the size limit were skipped, so matches inside them weren't found. |
+| `GM-W005` | input-not-utf8 | A file wasn't valid UTF-8 and was read as Windows-1252. |
+| `GM-W006` | fallback-link-cutoff | Probabilistic matching used a default link cutoff, not one chosen for this data. |
+| `GM-I001` | data-quality-fixes | Information only: the data fixes applied before matching. |
+
+Where they show up:
+
+- **CLI:** once, inside the run summary.
+- **Python API:** warnings print to stderr once each per process. `GOLDENMATCH_QUIET=1` or `goldenmatch.set_output(quiet=True)` silences them; `result.notices` still holds them.
+- **MCP:** never printed. They travel in the tool result's `summary`.
+
+GoldenMatch's own log lines no longer reach stderr unless your application configures logging, or you pass `--verbose`.
+
+## Errors
+
+A failed run prints one line and a fix, and never a bare OS or Rust error:
+
+```
+Error GM-E001 (input-not-found): Input file not found: customers.csv
+  Fix: Check the path. Relative paths resolve from /home/you/project.
+```
+
+With `--json`, the same error comes back as a summary with `"status": "error"`.
+
+| Code | Slug | Meaning | Exit |
+|------|------|---------|------|
+| `GM-E001` | input-not-found | The input file doesn't exist. | 1 |
+| `GM-E002` | input-not-a-file | The input path is a directory. | 1 |
+| `GM-E003` | input-unreadable | The file couldn't be read, with the reason. | 1 |
+| `GM-E004` | config-not-found | The config file doesn't exist. | 1 |
+| `GM-E005` | config-invalid | The config isn't valid. The message names the setting, or the YAML line and column. | 1 |
+| `GM-E006` | column-not-found | The config uses columns the input doesn't have. | 1 |
+| `GM-E007` | autoconfig-failed | Auto-config couldn't choose a config for this data. | 1 |
+| `GM-E900` | internal-error | A bug. `--verbose` adds the traceback. | 3 |
+
+The TypeScript CLI doesn't raise `GM-E006` yet: it doesn't check config columns against the input.
+
+## Exit codes
+
+| Code | Meaning |
+|------|---------|
+| 0 | Success. A low-confidence run still exits 0: it finished, and `GM-W002` says why to check it. |
+| 1 | A problem with the input: a file, the columns or the config. |
+| 2 | Usage: an unknown flag or a missing argument. |
+| 3 | Internal error. Please report it. |
+
+## Help
+
+`--help` groups options into Input, Matching, Output and Advanced, and ends with a few examples. Rarely used and back-compat flags are hidden; `--help-all` lists every option.
