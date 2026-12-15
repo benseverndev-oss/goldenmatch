@@ -4,6 +4,24 @@ All notable changes to goldenmatch-js are documented in this file.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follows [Semantic Versioning](https://semver.org/) (strict after v1.0.0).
 
+## [1.31.0](https://github.com/benseverndev-oss/goldenmatch/compare/goldenmatch-js-v1.30.0...goldenmatch-js-v1.31.0) (2026-12-15)
+
+
+### Features
+
+* **goldenmatch:** --json on both CLIs, run summaries in MCP results, llms.txt (ADR 0071 PR 4) ([#3391](https://github.com/benseverndev-oss/goldenmatch/issues/3391)) ([76e05aa](https://github.com/benseverndev-oss/goldenmatch/commit/76e05aabad6cf289383062d2794defd9910883ab))
+* **goldenmatch-js:** run summaries and notices on the TypeScript API and CLI (ADR 0071 PR 3) ([#3387](https://github.com/benseverndev-oss/goldenmatch/issues/3387)) ([66372a3](https://github.com/benseverndev-oss/goldenmatch/commit/66372a3b0bdd4a6bdd3c7c296cccaf07eddd11c0))
+* **goldenmatch-js:** zero-config dedupe and match auto-configure, as Python does ([#3395](https://github.com/benseverndev-oss/goldenmatch/issues/3395)) ([7adf5bc](https://github.com/benseverndev-oss/goldenmatch/commit/7adf5bc0b5587c80525b7e8ef0f454c964b17cfa))
+* **goldenmatch:** catalog errors and exit codes on both CLIs (ADR 0071 PR 5) ([#3392](https://github.com/benseverndev-oss/goldenmatch/issues/3392)) ([2381f6c](https://github.com/benseverndev-oss/goldenmatch/commit/2381f6cd1efdd5c8e07b2a11e9bb86bdf4cc5b4e))
+* **goldenmatch:** grouped help, examples and --help-all on both CLIs (ADR 0071 PR 6) ([#3393](https://github.com/benseverndev-oss/goldenmatch/issues/3393)) ([109d8bd](https://github.com/benseverndev-oss/goldenmatch/commit/109d8bd4d74eb2699558b69c422ab420bc978fa7))
+* **goldenmatch:** run summaries and notices on the Python API and CLI (ADR 0071 PR 2) ([#3386](https://github.com/benseverndev-oss/goldenmatch/issues/3386)) ([50d2fbd](https://github.com/benseverndev-oss/goldenmatch/commit/50d2fbdf73bf2ccea02f2fde70efad1589ecc2f5))
+* **output:** one output contract across surfaces, owned by a catalog (ADR 0071) ([#3385](https://github.com/benseverndev-oss/goldenmatch/issues/3385)) ([0a2c023](https://github.com/benseverndev-oss/goldenmatch/commit/0a2c023cb0555e1f086926b93917a51ef63acfd6))
+
+
+### Performance
+
+* **goldenmatch-js:** stop shipping the score kernel bytes twice ([#3378](https://github.com/benseverndev-oss/goldenmatch/issues/3378)) ([ffd37ee](https://github.com/benseverndev-oss/goldenmatch/commit/ffd37ee1423cacc324fd66f256882299a8a6dd20))
+
 ## [1.30.0](https://github.com/benseverndev-oss/goldenmatch/compare/goldenmatch-js-v1.29.1...goldenmatch-js-v1.30.0) (2026-12-14)
 
 
