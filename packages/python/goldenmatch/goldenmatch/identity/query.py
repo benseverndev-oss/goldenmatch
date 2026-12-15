@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from goldenmatch.identity.manual_ops import manual_op
 from goldenmatch.identity.model import (
     ClaimType,
     EdgeKind,
@@ -181,10 +182,16 @@ def manual_merge(
     """
     winner = store.get_identity(keep_entity_id)
     loser = store.get_identity(absorb_entity_id)
-    if winner is None or loser is None:
+    decision = manual_op({
+        "op": "merge",
+        "keep_status": winner.status if winner is not None else None,
+        "absorb_status": loser.status if loser is not None else None,
+    })
+    if decision.get("error") == "both_must_exist":
         raise ValueError("Both entity_ids must exist")
-    if winner.status != IdentityStatus.ACTIVE.value:
+    if decision.get("error") == "winner_not_active":
         raise ValueError("Winner must be active")
+    _raise_unexpected(decision)
     for rec in store.get_records_for_entity(absorb_entity_id):
         rec.entity_id = keep_entity_id
         rec.last_seen_at = datetime.now()
@@ -225,10 +232,20 @@ def manual_split(
     from goldenmatch.identity.store import new_entity_id
 
     parent = store.get_identity(entity_id)
-    if parent is None:
+    records = [store.get_record(rid) for rid in record_ids] if parent is not None else []
+    decision = manual_op({
+        "op": "split",
+        "entity": entity_id,
+        "entity_exists": parent is not None,
+        "record_ids": list(record_ids) if parent is not None else [],
+        "owners": [rec.entity_id if rec is not None else None for rec in records],
+    })
+    if decision.get("error") == "entity_not_found":
         raise ValueError(f"Entity {entity_id} not found")
-    if not record_ids:
+    if decision.get("error") == "empty_records":
         raise ValueError("record_ids must be non-empty")
+    _raise_unexpected(decision)
+    assert parent is not None
     new_eid = new_entity_id()
     now = datetime.now()
     store.upsert_identity(IdentityNode(
@@ -239,9 +256,8 @@ def manual_split(
         updated_at=now,
     ))
     moved: list[str] = []
-    for rid in record_ids:
-        rec = store.get_record(rid)
-        if rec is None or rec.entity_id != entity_id:
+    for rid, rec, move in zip(record_ids, records, decision["moves"]):
+        if not move or rec is None:
             continue
         rec.entity_id = new_eid
         rec.last_seen_at = now
@@ -280,17 +296,26 @@ def claim_record(
     record was previously attached elsewhere.
     """
     target = store.get_identity(entity_id)
-    if target is None:
+    rec = store.get_record(record_id) if target is not None else None
+    decision = manual_op({
+        "op": "claim",
+        "target": entity_id,
+        "target_status": target.status if target is not None else None,
+        "record_exists": rec is not None,
+        "record_owner": rec.entity_id if rec is not None else None,
+    })
+    if decision.get("error") == "entity_not_found":
         raise ValueError(f"Entity {entity_id} not found")
-    if target.status != IdentityStatus.ACTIVE.value:
+    if decision.get("error") == "target_not_active":
         raise ValueError("Target entity must be active")
-    rec = store.get_record(record_id)
-    if rec is None:
+    if decision.get("error") == "record_not_found":
         raise ValueError(f"Record {record_id} not found")
+    _raise_unexpected(decision)
+    assert rec is not None
 
     prev_entity = rec.entity_id
     now = datetime.now()
-    if prev_entity == entity_id:
+    if not decision["moved"]:
         return {"entity_id": entity_id, "record_id": record_id,
                 "moved": False, "from_entity": prev_entity, "at": now.isoformat()}
 
@@ -303,7 +328,8 @@ def claim_record(
         payload={"record_id": record_id, "from_entity": prev_entity, "reason": reason},
         run_name=run_name, actor=actor, trust=trust, recorded_at=now,
     ))
-    if prev_entity:
+    if decision["notify_previous"]:
+        assert prev_entity  # the core notifies only a non-empty previous owner
         store.emit_event(IdentityEvent(
             entity_id=prev_entity,
             kind=EventKind.CLAIMED.value,
@@ -323,25 +349,36 @@ def claim_record(
 # helper -- ``store.emit_event(IdentityEvent(..., claim_type=..., evidence_ref=...))``.
 
 
-def _require_active_entity(store: IdentityStore, entity_id: str) -> None:
-    node = store.get_identity(entity_id)
-    if node is None:
-        raise ValueError(f"Entity {entity_id} not found")
-    if node.status != IdentityStatus.ACTIVE.value:
-        raise ValueError("Target entity must be active")
-
-
-def _resolve_prior_claim(
+def _check_claim_lifecycle(
     store: IdentityStore, entity_id: str, previous_claim_id: int | None
 ) -> None:
-    """Validate that ``previous_claim_id`` (when given) is an event on this
-    entity. Lifecycle ops are rare/manual, so a history scan is fine."""
-    if previous_claim_id is None:
-        return
-    if not any(e.event_id == previous_claim_id for e in store.history(entity_id)):
+    """The entity must exist and be active, and ``previous_claim_id`` (when
+    given) must be an event on it. Lifecycle ops are rare/manual, so a history
+    scan is fine."""
+    node = store.get_identity(entity_id)
+    found = None
+    if node is not None and previous_claim_id is not None:
+        found = any(e.event_id == previous_claim_id for e in store.history(entity_id))
+    decision = manual_op({
+        "op": "lifecycle",
+        "status": node.status if node is not None else None,
+        "previous_claim_found": found,
+    })
+    if decision.get("error") == "entity_not_found":
+        raise ValueError(f"Entity {entity_id} not found")
+    if decision.get("error") == "target_not_active":
+        raise ValueError("Target entity must be active")
+    if decision.get("error") == "prior_claim_not_found":
         raise ValueError(
             f"previous_claim_id {previous_claim_id} not found on entity {entity_id}"
         )
+    _raise_unexpected(decision)
+
+
+def _raise_unexpected(decision: dict[str, Any]) -> None:
+    """An error code the caller did not map is a host/core contract bug."""
+    if "error" in decision:
+        raise RuntimeError(f"identity-core refused a manual operation: {decision}")
 
 
 def _emit_claim_lifecycle(
@@ -358,8 +395,7 @@ def _emit_claim_lifecycle(
     actor: str | None,
     trust: float | None,
 ) -> dict[str, Any]:
-    _require_active_entity(store, entity_id)
-    _resolve_prior_claim(store, entity_id, previous_claim_id)
+    _check_claim_lifecycle(store, entity_id, previous_claim_id)
     now = datetime.now()
     payload: dict[str, Any] = {"reason": reason}
     if extra_payload:

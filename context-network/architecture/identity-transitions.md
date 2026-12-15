@@ -90,10 +90,19 @@ the pair's score.
 
 ## Steward operations
 
+The checks and choices in this section (which entity may be merged into which,
+which records a split moves, whether a claim moves anything, which conflicts are
+still open) are owned by `identity-core`'s `ops` module, reached through one JSON
+entry point (`identity_manual_op`). `goldenmatch/identity/manual_ops.py` is the
+Python fallback and `tests/identity/test_manual_ops.py` checks the two against
+each other. The host reads the store, asks the core, and makes the writes; it
+also turns the core's error code into its message.
+
 **Manual merge and split (A.9).** A manual merge moves the absorbed entity's
 records to the kept one, retires the absorbed entity, and logs `manual_merge` on
-both. A manual split moves the named records to a new entity and logs
-`manual_split` on both.
+both; the kept entity must be active and both must exist. A manual split moves
+the named records that the entity holds to a new entity (a record listed twice
+moves once, others are skipped) and logs `manual_split` on both.
 *Scenarios:* `manual_merge`, `manual_split`.
 
 **Claims (A.10).** Claiming a record for an entity moves it there and logs `claimed`
@@ -106,7 +115,12 @@ chained to the one it changes through `previous_claim_id`, and nothing is delete
 `distinct` (split the second record into its own entity) or `defer` (log only).
 Each verdict is a `mediation_verdict` edge plus a `conflict_mediated` event, under a
 run name unique to that call, so mediating the same pair again appends a verdict
-and the latest one wins. The original `conflicts_with` edge stays.
+and the latest one wins. The original `conflicts_with` edge stays. The open list
+has one item per record pair (its newest conflict edge); `same` and `distinct`
+close a pair, `defer` keeps it open and marked. A latest verdict whose resolution
+is empty or unrecognized counts as no verdict everywhere, in the open list, the
+summary and `pair_verdict` alike (before B4 the summary counted it as neither open
+nor resolved).
 *Scenarios:* `mediate_distinct_splits`, `mediate_same_then_defer_appends`.
 
 **Audit (A.12).** A seal records a chained hash over every event so far; a later

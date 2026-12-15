@@ -275,6 +275,21 @@ lean entry, so it ships as goldenmatch-js 2.0.0. The identity conformance suite
 passes unchanged through the wasm (TS on in-memory and SQLite), and CI rebuilds the
 wasm from the live core and reruns the suite whenever the core changes.
 
+**Done (B4).** Ben chose to move the manual operations into the core too, so the
+one-owner rule holds for every identity decision, not just resolve. Each one is a
+precondition check or a small choice (which records a split moves, whether a claim
+moves anything, whether mediation splits, which conflicts are still open), so the
+core's `ops` module returns a decision or an error code and every read and write
+stays in the host. Calls go through one JSON entry point, `identity_manual_op`,
+behind the core's `json` feature, so the native and wasm bindings carry no dispatch
+of their own (§5.3 already prescribed small JSON for these). Python keeps its
+checks in `goldenmatch/identity/manual_ops.py` as the fallback, checked against
+the native core on 500 random requests. Writing the rules down found one
+inconsistency: a verdict with an unrecognized resolution was open in
+`open_conflicts` but neither open nor resolved in `mediation_summary`; the core
+treats it as no verdict everywhere. B5 routes TypeScript to the same entry point
+through `identity-wasm` and deletes its copies.
+
 The original plan:
 
 - `identity-core` (pyo3-free, like `fingerprint-core`/`cluster-core`): `decide`
@@ -349,6 +364,8 @@ WASM-first") means, and (b) leaves two hand ports in play for good.
 | B1 | `identity-core` + native binding, passing the suite; Python routes to it by default |
 | B2 | Measurement at 1M / 5M (needs a dispatch go-ahead) |
 | B3 | `identity-wasm`, TS routing per D2, delete or demote the TS port |
+| B4 | The manual operations (merge, split, claim, claim lifecycle, mediation, open conflicts) into `identity-core`, Python routed with its fallback |
+| B5 | TS manual operations through `identity-wasm`, TS copies deleted |
 
 ## 8. Risks
 

@@ -2533,8 +2533,11 @@ jobs:
       # identity-core (2026-12-15): the identity-transition decision (create /
       # absorb / merge) the native ext and identity-wasm share. Its own
       # [workspace], so its own lines.
-      - run: cargo test --manifest-path identity-core/Cargo.toml
+      # --all-features: the `json` feature carries the manual-operation entry
+      # point (ops_json) and its tests; clippy runs both ways.
+      - run: cargo test --manifest-path identity-core/Cargo.toml --all-features
       - run: cargo clippy --manifest-path identity-core/Cargo.toml --all-targets -- -D warnings
+      - run: cargo clippy --manifest-path identity-core/Cargo.toml --all-targets --all-features -- -D warnings
       - run: cargo clippy --manifest-path identity-wasm/Cargo.toml --all-targets -- -D warnings
       - run: cargo test --locked --manifest-path transforms-core/Cargo.toml
       - run: cargo clippy --locked --manifest-path transforms-core/Cargo.toml --all-targets -- -D warnings
@@ -2770,6 +2773,7 @@ jobs:
             packages/python/goldenmatch/tests/test_native_perceptual_parity.py \
             packages/python/goldenmatch/tests/test_healer_default_e2e_native.py \
             packages/python/goldenmatch/tests/identity/test_transitions.py \
+            packages/python/goldenmatch/tests/identity/test_manual_ops.py \
             -v
       - name: Pure-Python == Rust-kernel equivalence (adversarial corpus)
         # Promotes scripts/check_kernel_equivalence.py from the manual

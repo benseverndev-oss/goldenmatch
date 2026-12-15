@@ -6,6 +6,7 @@
 //! module docs for the encoding). Python's `goldenmatch.identity.transitions`
 //! builds the input and holds the pure-Python fallback.
 use goldenmatch_identity_core::decide_clusters;
+use goldenmatch_identity_core::ops_json::manual_op;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
@@ -40,4 +41,13 @@ pub fn identity_decide_clusters(
         d.losers,
         d.changed,
     ))
+}
+
+/// One manual identity operation (merge, split, claim, claim lifecycle,
+/// mediation, open conflicts): a JSON request in, a JSON result or
+/// `{"error": code}` out. See the core's `ops_json` module for the shapes.
+/// `goldenmatch.identity.manual_ops` builds the request and holds the fallback.
+#[pyfunction]
+pub fn identity_manual_op(request: &str) -> String {
+    manual_op(request)
 }

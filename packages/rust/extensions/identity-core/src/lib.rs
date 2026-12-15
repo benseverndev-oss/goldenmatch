@@ -21,6 +21,10 @@
 //! - `entity_age_rank[e]` orders entities by age, oldest lowest. Equal ranks are
 //!   a tie, which goes to the entity seen first in the cluster.
 
+pub mod ops;
+#[cfg(feature = "json")]
+pub mod ops_json;
+
 /// `owner` value for a member with no record id. It is skipped.
 pub const NO_RECORD: i64 = -2;
 /// `owner` value for a member whose record no entity holds yet.

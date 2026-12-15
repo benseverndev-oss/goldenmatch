@@ -16,6 +16,12 @@ description = "Identity-transition decisions (create / absorb / merge) shared by
 [lib]
 name = "goldenmatch_identity_core"
 
+[features]
+# `json`: the single JSON entry point for the manual operations (ops_json),
+# shared by the native and wasm bindings. The decision code itself is std only.
+json = ["dep:serde_json"]
+
 [dependencies]
-# std only. The control plane (store, ids, clock, writes) stays in each host;
-# this crate only decides (frame 0047 section 8.1).
+# std only by default. The control plane (store, ids, clock, writes) stays in
+# each host; this crate only decides (frame 0047 section 8.1).
+serde_json = { version = "1", optional = true }

@@ -119,6 +119,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     // score_buckets + WCC path for those matchkeys.
     m.add("FUSED_FS_SUPPORTS_NAME_SCORERS", true)?;
     m.add_function(wrap_pyfunction!(identity::identity_decide_clusters, m)?)?;
+    m.add_function(wrap_pyfunction!(identity::identity_manual_op, m)?)?;
     m.add_function(wrap_pyfunction!(cluster::connected_components, m)?)?;
     m.add_function(wrap_pyfunction!(cluster::mst_split_components, m)?)?;
     m.add_function(wrap_pyfunction!(cluster::mst_split_components_level, m)?)?;
