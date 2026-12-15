@@ -1,0 +1,138 @@
+# Identity control-plane A/B at scale (workflow_dispatch only; never scheduled:
+# large-new-64GB is a paid runner).
+#
+# Runs scripts/bench_identity_control_plane.py on two refs of this repo, each
+# with its own native build, on the same 64 GB box, alternating base and head
+# so drift on the box hits both arms alike. One rung per process (ru_maxrss is
+# a process high-water mark). The step summary reports the median wall and peak
+# RSS per ref, rung and phase, and the head/base ratio.
+#
+# Written for B2 of docs/superpowers/specs/2026-12-15-identity-transition-core-design.md
+# (section 5.5): the Rust identity core (B1) must not regress apply_batch wall or
+# peak RSS at 1M / 5M on SQLite and Postgres. Default base is the commit before
+# B1 (B0, #3414).
+
+name: bench-identity-control-plane
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_ref:
+        description: "Baseline ref (default: B0, the commit before the Rust identity core)"
+        default: "d0bfc2fd28170dcfb98ab850a3983309be4589e7"
+      head_ref:
+        description: "Ref under test"
+        default: "main"
+      rungs:
+        description: "Comma-separated row counts"
+        default: "1000000,5000000"
+      repeats:
+        description: "Runs per ref per rung (alternating base/head)"
+        default: "3"
+      incremental_frac:
+        description: "Fraction of clusters re-resolved in the incremental phase"
+        default: "0.5"
+
+permissions:
+  contents: read
+
+env:
+  # Root CLAUDE.md standards for any lane that runs the pipeline at scale.
+  ARROW_DEFAULT_MEMORY_POOL: system
+  _RJEM_MALLOC_CONF: "dirty_decay_ms:1000,muzzy_decay_ms:0"
+  GOLDENMATCH_AUTOCONFIG_MEMORY: "0"
+
+jobs:
+  bench:
+    runs-on: large-new-64GB
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [sqlite, postgres]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      GOLDENMATCH_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6
+        with:
+          ref: ${{ inputs.head_ref }}
+          path: head
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6
+        with:
+          ref: ${{ inputs.base_ref }}
+          path: base
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8  # stable
+      - uses: astral-sh/setup-uv@caf0cab7a618c569241d31dcd442f54681755d39  # v3
+
+      - name: Sync + build native for each ref
+        run: |
+          set -euo pipefail
+          for R in base head; do
+            ( cd "$R"
+              uv sync --all-packages --no-install-package goldenmatch-native --no-install-package goldenflow-native
+              uv run python scripts/build_native.py
+              echo "$R: $(git rev-parse --short HEAD) identity core: $(uv run python -c 'import goldenmatch._native as n; print(hasattr(n, "identity_decide_clusters"))')" )
+          done
+
+      - name: Run the A/B
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          for N in ${INPUT_RUNGS//,/ }; do
+            for I in $(seq 1 "$INPUT_REPEATS"); do
+              for R in base head; do
+                ( cd "$R"
+                  uv run python scripts/bench_identity_control_plane.py \
+                    --n "$N" --backend "${{ matrix.backend }}" --phase both \
+                    --incremental-frac "$INPUT_FRAC" \
+                    --out-json "../out/${R}_${N}_${I}.json" > /dev/null )
+                echo "done $R n=$N run=$I"
+              done
+            done
+          done
+        env:
+          INPUT_RUNGS: ${{ inputs.rungs }}
+          INPUT_REPEATS: ${{ inputs.repeats }}
+          INPUT_FRAC: ${{ inputs.incremental_frac }}
+
+      - name: Summarize
+        if: always()
+        run: |
+          python3 - <<'EOF' | tee -a "$GITHUB_STEP_SUMMARY"
+          import glob, json, os, statistics
+          rows = {}
+          for f in glob.glob("out/*.json"):
+              ref, n, _ = os.path.basename(f)[:-5].split("_")
+              for ph in json.load(open(f))["phases"]:
+                  r = rows.setdefault((int(n), ph["phase"]), {}).setdefault(ref, {"wall": [], "rss": []})
+                  r["wall"].append(ph["wall_s"])
+                  r["rss"].append(ph["peak_rss_sampled_mb"])
+          med = lambda v: statistics.median(v) if v else float("nan")
+          print("## identity control plane, ${{ matrix.backend }}: ${{ inputs.base_ref }} (base) vs ${{ inputs.head_ref }} (head)\n")
+          print("| rows | phase | runs | base wall s | head wall s | head/base | base peak MB | head peak MB | head/base |")
+          print("|---|---|---|---|---|---|---|---|---|")
+          for (n, ph), d in sorted(rows.items()):
+              b, h = d.get("base", {"wall": [], "rss": []}), d.get("head", {"wall": [], "rss": []})
+              bw, hw, br, hr = med(b["wall"]), med(h["wall"]), med(b["rss"]), med(h["rss"])
+              print(f"| {n:,} | {ph} | {len(b['wall'])}/{len(h['wall'])} | {bw:.2f} | {hw:.2f} | {hw / bw:.3f} | {br:.0f} | {hr:.0f} | {hr / br:.3f} |")
+          print("\nAll walls (s):")
+          for (n, ph), d in sorted(rows.items()):
+              print(f"- {n:,} {ph}: " + "; ".join(f"{k} {sorted(v['wall'])}" for k, v in sorted(d.items())))
+          EOF
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v4
+        if: always()
+        with:
+          name: identity-bench-${{ matrix.backend }}
+          path: out/
+          if-no-files-found: warn
+          retention-days: 30
