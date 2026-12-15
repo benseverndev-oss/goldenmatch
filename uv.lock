@@ -1620,7 +1620,7 @@ provides-extras = ["check", "flow", "match", "analysis", "golden-suite", "tui", 
 
 [[package]]
 name = "goldensuite-mcp"
-version = "0.6.1"
+version = "0.7.0"
 source = { editable = "packages/python/goldensuite-mcp" }
 dependencies = [
     { name = "goldenanalysis", extra = ["mcp"] },
