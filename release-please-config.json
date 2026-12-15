@@ -70,9 +70,7 @@
       "hidden": true
     }
   ],
-  "plugins": [
-    "node-workspace"
-  ],
+  "plugins": [],
   "packages": {
     "packages/python/golden-suite": {
       "component": "golden-suite",

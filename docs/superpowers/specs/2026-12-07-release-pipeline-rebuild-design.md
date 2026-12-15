@@ -197,10 +197,16 @@ Per-component config:
 - `draft: true` and `force-tag-creation: true`. The tag exists immediately, so the
   next release PR finds it, and the release stays a draft until its assets attach
   ([manifest-releaser.md](https://github.com/googleapis/release-please/blob/main/docs/manifest-releaser.md)).
-- The `node-workspace` plugin for the npm packages, so a bump to
-  `goldenmatch-wasm-runtime` bumps the packages that depend on it (goldenflow uses
-  `workspace:^`). No `cargo-workspace` plugin: the Rust crates that publish are
-  independent leaves.
+- No workspace plugins. The `node-workspace` plugin was here at first, so a bump to
+  `goldenmatch-wasm-runtime` would bump the packages that depend on it. It was
+  removed on 2026-12-15: that runtime is private and bundled into each consumer,
+  so the plugin never had that job. What it did instead was cut a no-change
+  release of infermap and goldenpipe for every goldenmatch-js release, sometimes
+  twice for the same bump. Those releases changed nothing users install: pnpm
+  packs `workspace:^` as a caret range (goldenpipe 0.5.6, "for goldenmatch
+  1.31.1", shipped `goldenmatch: ^1.31.0`), and infermap's goldenmatch is a dev
+  dependency. No `cargo-workspace` plugin either: the Rust crates that publish
+  are independent leaves.
 
 **Seeding.** An audit on 2026-12-07 compared every component's version file, its
 newest tag, and the version live on PyPI, npm or crates.io:
