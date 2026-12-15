@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 from sync_claims.coverage_enforcement import coverage_enforced, function_spans
@@ -153,14 +154,8 @@ def _run_shard(tmp_path: Path, shard_dir: str, test_file: str, data_file: str) -
     env["COVERAGE_FILE"] = data_file
     result = subprocess.run(
         [
-            "uv",
-            "run",
-            "--with",
-            "pytest-cov",
-            "--with",
-            "pytest-xdist",
-            "--with",
-            "coverage",
+            sys.executable,
+            "-m",
             "pytest",
             test_file,
             "-n",
@@ -222,10 +217,8 @@ def test_coverage_enforced_survives_xdist_and_combine(tmp_path):
 
     combine = subprocess.run(
         [
-            "uv",
-            "run",
-            "--with",
-            "coverage",
+            sys.executable,
+            "-m",
             "coverage",
             "combine",
             "shard1.dat",
@@ -293,10 +286,8 @@ def test_function_contexts_matches_paths_across_environments(tmp_path):
     data_file = ci_root / "probe.dat"
     result = subprocess.run(
         [
-            "uv",
-            "run",
-            "--with",
-            "pytest-cov",
+            sys.executable,
+            "-m",
             "pytest",
             "test_it.py",
             "--cov=.",
