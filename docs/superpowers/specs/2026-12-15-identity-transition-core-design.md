@@ -81,6 +81,13 @@ its edge table grows without bound under repeated resolves. The shared fixture
 missed it because none of its three runs repeats a cluster. That one gap is the
 case for Phase A.
 
+**Update (PR A2):** the suite's first TypeScript run found five divergences, not
+one, all fixed in A2: the #2197 re-observation edges; a merge dropping the loser's
+conflicts instead of carrying them to the winner; no actor on events and edges;
+no-PK record ids as the bare 64-hex fingerprint instead of the canonical
+`<source>:h1:<12>`; and the in-memory store de-duplicating edges without `kind`,
+which dropped a pair's conflict edge when it also had a `same_as` edge.
+
 ## 3. Goals and non-goals
 
 **Goals**

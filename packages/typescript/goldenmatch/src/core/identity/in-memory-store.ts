@@ -124,12 +124,15 @@ export class InMemoryIdentityStore implements IdentityStore {
   async addEdge(edge: EvidenceEdge): Promise<number | null> {
     const [a, b] = canonRecordPair(edge.recordAId, edge.recordBId);
     const runKey = edge.runName ?? "";
-    // Dedup on (entity_id, a, b, run_name) like the UNIQUE constraint.
+    // Dedup on (entity_id, a, b, kind, run_name), the SQLite/Postgres UNIQUE
+    // constraint. Without `kind`, a pair's conflicts_with edge collided with its
+    // same_as edge from the same run and was silently dropped.
     for (const e of this.edges) {
       if (
         e.entityId === edge.entityId &&
         e.recordAId === a &&
         e.recordBId === b &&
+        e.kind === edge.kind &&
         (e.runName ?? "") === runKey
       ) {
         return e.edgeId;
