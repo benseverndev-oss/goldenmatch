@@ -1,9 +1,9 @@
 {
-  "version": "3.24.0",
-  "commit": "4f7e4c30c",
+  "version": "3.25.0",
+  "commit": "88b8520f7",
   "date": "2026-12-15",
-  "previous_swept_version": "3.23.2",
+  "previous_swept_version": "3.24.0",
   "note": "Set by the rollout-docs-sweep skill when a docs sweep completes for a release. The check_docs_sweep.py gate asserts version == current packages/python/goldenmatch version; bump this marker at the END of a docs sweep.",
-  "sweep_scope": "3.24.0 = the ADR 0071 output contract (#3385-#3387, #3391-#3393), zero-config TS dedupe/match (#3395), the native-missing warning (#3383) and the polars-free base install (#3382). Prose: new docs-site/goldenmatch/output.mdx (run summary text + JSON schema, the GM-W/GM-I notice table, GM-E error table, exit codes, --help-all), linked from cli.mdx and added to the nav after cli; cli.mdx lists --json / --quiet / --verbose / --help-all. tuning.mdx and backends-and-scale.mdx told users to run --chunked, a no-op since PR 6, now --backend chunked. GOLDENMATCH_QUIET was already in tuning.mdx; installation.mdx already treats polars as optional. Agent manifests still list the hidden back-compat flags because they exist; the manifests are generated.",
+  "sweep_scope": "3.25.0 = the identity transition core (#3409-#3422): identity decisions and the steward-operation checks move to the Rust identity-core (Python via goldenmatch-native 0.3.0 with a pure-Python fallback, TS via identity-wasm), the deterministic-merge survivor fix (#3412) and the unknown-resolution rule for open conflicts. Prose: identity-graph.mdx gains the precise merge-winner rule, a 'one engine decides' paragraph, the unknown-verdict rule and the deterministic-merge survivor rule; typescript.mdx gains the goldenmatch-js 2.0.0 note that goldenmatch/core needs enableIdentityWasm() for identity. No CLI, MCP, REST or config surface changed, so generated references need nothing.",
   "backlog_note": "NO FULL PROSE SWEEP HAS BEEN PERFORMED FOR 3.4.0..3.16.0. The gate script existed but was wired into no workflow, so the marker sat at 3.3.1 across 13 minor releases while nothing enforced it. It is now wired into ci.yml's docs_sweep job on goldenmatch release PRs. The marker was advanced to 3.16.0 to arm the gate rather than to claim those releases were swept, and 3.17.0's scoped sweep (above) does not discharge that backlog either. Delete this key at the first full sweep."
 }

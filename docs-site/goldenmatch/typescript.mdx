@@ -137,6 +137,15 @@ disableWasm();             // back to pure-TS (e.g. for test isolation)
 
 `goldenanalysis` exposes the same opt-in pattern for its aggregation primitives via `enableAnalysisWasm()`, see [GoldenAnalysis › Native accelerator](/goldenanalysis/native).
 
+### Identity needs its WASM core (2.0.0)
+
+Identity decisions have no pure-TS copy: `resolveClusters`, `manualMerge`, `manualSplit`, `claimRecord`, `mediateConflict` and `openConflicts` ask the same Rust `identity-core` Python uses, compiled to WASM. The `goldenmatch` entry, the CLI, the MCP server and the REST server enable it for you. The lean `goldenmatch/core` entry ships no WASM (so it stays edge-safe), and calling those functions from it throws `IdentityWasmRequiredError` until you enable the core once:
+
+```ts
+import { enableIdentityWasm } from "goldenmatch/core/identity-wasm";
+enableIdentityWasm(); // sync; compiles the ~130 KB module once
+```
+
 ## Blocking Strategies
 
 - `static`: single blocking key with transforms
