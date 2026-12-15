@@ -629,6 +629,7 @@ async function handleRequest(
         throw new Error("'keep' and 'absorb' entity IDs are required");
       }
       const { manualMerge } = await import("../../core/identity/query.js");
+      (await import("../identity/ensure-identity-core.js")).ensureIdentityCore();
       const result = await manualMerge(serverIdentityStore, keep, absorb);
       sendJson(res, 200, result);
       return;
@@ -651,6 +652,7 @@ async function handleRequest(
         throw new Error("'entity_id' and non-empty 'record_ids' are required");
       }
       const { manualSplit } = await import("../../core/identity/query.js");
+      (await import("../identity/ensure-identity-core.js")).ensureIdentityCore();
       const result = await manualSplit(serverIdentityStore, entityId, recordIds);
       sendJson(res, 200, result);
       return;

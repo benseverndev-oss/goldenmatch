@@ -6,6 +6,7 @@ export function decide_clusters(
   entity_age_rank: Uint32Array,
   emit_singletons: boolean,
 ): string;
+export function manual_op(request: string): string;
 export type SyncInitInput = BufferSource | WebAssembly.Module;
 export function initSync(
   module: { module: SyncInitInput } | SyncInitInput,

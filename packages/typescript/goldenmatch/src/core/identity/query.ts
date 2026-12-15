@@ -1,8 +1,14 @@
 /**
  * Read-side API + manual ops for the Identity Graph. Mirrors the Python
  * `goldenmatch/identity/query.py` surface.
+ *
+ * The manual operations' checks and choices (may this merge happen, which
+ * records a split moves, does a claim move anything) come from identity-core
+ * through identity-wasm (`manualOp`); there is no TS copy. Each operation
+ * reads the store, asks the core, and makes its own writes and messages.
  */
 
+import { manualOp, unexpectedManualOpError } from "../identityWasmBackend.js";
 import { newEntityId } from "./new-entity-id.js";
 import type {
   EvidenceEdge,
@@ -83,8 +89,14 @@ export async function manualMerge(
 ): Promise<{ keep: string; absorbed: string; at: string }> {
   const winner = await store.getIdentity(keepEntityId);
   const loser = await store.getIdentity(absorbEntityId);
-  if (!winner || !loser) throw new Error("Both entity_ids must exist");
-  if (winner.status !== "active") throw new Error("Winner must be active");
+  const decision = manualOp({
+    op: "merge",
+    keep_status: winner?.status ?? null,
+    absorb_status: loser?.status ?? null,
+  });
+  if (decision.error === "both_must_exist") throw new Error("Both entity_ids must exist");
+  if (decision.error === "winner_not_active") throw new Error("Winner must be active");
+  if (decision.error !== undefined || !winner || !loser) throw unexpectedManualOpError(decision);
 
   const now = new Date();
   const losersRecords = await store.getRecordsForEntity(absorbEntityId);
@@ -142,8 +154,19 @@ export async function manualSplit(
   opts: { reason?: string; runName?: string; actor?: string; trust?: number } = {},
 ): Promise<{ newEntityId: string; moved: string[]; at: string }> {
   const parent = await store.getIdentity(entityId);
-  if (!parent) throw new Error(`Entity ${entityId} not found`);
-  if (recordIds.length === 0) throw new Error("recordIds must be non-empty");
+  const records = [];
+  if (parent) for (const rid of recordIds) records.push(await store.getRecord(rid));
+  const decision = manualOp({
+    op: "split",
+    entity: entityId,
+    entity_exists: Boolean(parent),
+    record_ids: parent ? [...recordIds] : [],
+    owners: records.map((r) => r?.entityId ?? null),
+  });
+  if (decision.error === "entity_not_found") throw new Error(`Entity ${entityId} not found`);
+  if (decision.error === "empty_records") throw new Error("recordIds must be non-empty");
+  if (decision.error !== undefined || !parent) throw unexpectedManualOpError(decision);
+  const moves = decision["moves"] as boolean[];
 
   const now = new Date();
   const newId = newEntityId();
@@ -159,11 +182,11 @@ export async function manualSplit(
   });
 
   const moved: string[] = [];
-  for (const rid of recordIds) {
-    const rec = await store.getRecord(rid);
-    if (!rec || rec.entityId !== entityId) continue;
+  for (let i = 0; i < recordIds.length; i++) {
+    const rec = records[i];
+    if (!moves[i] || !rec) continue;
     await store.upsertRecord({ ...rec, entityId: newId, lastSeenAt: now });
-    moved.push(rid);
+    moved.push(recordIds[i]!);
   }
   const runName = opts.runName ?? "manual";
   const prov = provenance(opts);
@@ -213,14 +236,22 @@ export async function claimRecord(
   at: string;
 }> {
   const target = await store.getIdentity(entityId);
-  if (!target) throw new Error(`Entity ${entityId} not found`);
-  if (target.status !== "active") throw new Error("Target entity must be active");
-  const rec = await store.getRecord(recordId);
-  if (!rec) throw new Error(`Record ${recordId} not found`);
+  const rec = target ? await store.getRecord(recordId) : null;
+  const decision = manualOp({
+    op: "claim",
+    target: entityId,
+    target_status: target?.status ?? null,
+    record_exists: Boolean(rec),
+    record_owner: rec?.entityId ?? null,
+  });
+  if (decision.error === "entity_not_found") throw new Error(`Entity ${entityId} not found`);
+  if (decision.error === "target_not_active") throw new Error("Target entity must be active");
+  if (decision.error === "record_not_found") throw new Error(`Record ${recordId} not found`);
+  if (decision.error !== undefined || !target || !rec) throw unexpectedManualOpError(decision);
 
   const prevEntity = rec.entityId;
   const now = new Date();
-  if (prevEntity === entityId) {
+  if (!decision["moved"]) {
     return {
       entityId,
       recordId,
@@ -243,7 +274,7 @@ export async function claimRecord(
     ...prov,
     recordedAt: now,
   });
-  if (prevEntity) {
+  if (decision["notify_previous"] && prevEntity) {
     await store.emitEvent({
       eventId: null,
       entityId: prevEntity,

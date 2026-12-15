@@ -11,6 +11,10 @@ import {
   type IdentityNode,
   type SourceRecord,
 } from "../../src/core/identity/index.js";
+import { enableIdentityWasm } from "../../src/core/identityWasm.js";
+
+// The manual operations decide through identity-core; there is no TS fallback.
+enableIdentityWasm();
 
 function makeNode(entityId: string, dataset = "d", confidence = 0.9): IdentityNode {
   const now = new Date();

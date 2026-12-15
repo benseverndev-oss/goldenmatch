@@ -23,6 +23,10 @@ import type {
 import { SqliteIdentityStore } from "../../../src/node/identity/sqlite-store.js";
 import { claimRecord } from "../../../src/core/identity/query.js";
 import { mediateConflict, openConflicts } from "../../../src/core/identity/mediation.js";
+import { enableIdentityWasm } from "../../../src/core/identityWasm.js";
+
+// The manual operations decide through identity-core; there is no TS fallback.
+enableIdentityWasm();
 
 function makeNode(entityId: string, dataset = "test", confidence = 0.9): IdentityNode {
   const now = new Date();

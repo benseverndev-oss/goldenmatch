@@ -290,6 +290,17 @@ inconsistency: a verdict with an unrecognized resolution was open in
 treats it as no verdict everywhere. B5 routes TypeScript to the same entry point
 through `identity-wasm` and deletes its copies.
 
+**Done (B5).** `identity-wasm` exports the same `manual_op` entry point (the wasm
+grows from 77 KB to 130 KB, mostly the JSON parser). TypeScript's merge, split,
+claim, mediation and open-conflict list ask it and keep their writes and messages;
+their hand-written checks, and the verdict bookkeeping in `mediation.ts`, are
+deleted. TypeScript never had the claim lifecycle or the mediation summary, so
+there was nothing to route for those. The Node surfaces (CLI, MCP identity tools,
+REST routes) enable the core themselves (`src/node/identity/ensure-identity-core.ts`),
+since Node can always compile wasm; only direct `goldenmatch/core` callers enable
+it by hand, as for `resolveClusters`. With B5 every identity decision has one
+owner; evidence selection and conflict carry-forward stay host code, per §5.2.
+
 The original plan:
 
 - `identity-core` (pyo3-free, like `fingerprint-core`/`cluster-core`): `decide`
@@ -324,6 +335,26 @@ SQLite and Postgres, using `scripts/bench_identity_control_plane.py` with
 bench today, and the scale runs need the 64 GB runner, so dispatching it needs
 Ben's go-ahead (no paid-runner schedules). A per-cluster FFI call would regress at
 5M; that's why §5.3 batches per chunk.
+
+**Result (B2, 2026-12-15).** `bench-identity-control-plane.yml` on the 64 GB
+runner, base = the commit before B1 (`d0bfc2fd2`), head = `main` with B1, median of
+3 runs per cell, cold and with half the clusters re-resolved (incremental):
+
+| rows | phase | SQLite head/base wall | Postgres head/base wall | peak RSS head/base |
+|---|---|---|---|---|
+| 1M | cold | 1.014, 1.023 | 1.008 | 1.008 to 1.010 |
+| 1M | incremental | 1.001, 0.996 | 1.029 | 0.999 to 1.008 |
+| 5M | cold | 1.015, 1.025 | 1.014 | 1.004 to 1.005 |
+| 5M | incremental | 1.010, 1.030 | 1.023 | 1.001 to 1.004 |
+
+(Two SQLite runs, runs 49620933571 and 49627958751; Postgres from the second, after
+#3420 added the missing `postgres` extra.) The Rust core is within 1 to 3% of the
+Python decision on wall and within 1% on peak RSS, and the gap is consistent
+rather than noise: on cold paths the slowest base run is usually faster than the
+fastest head run. Ben's call: that is a pass. The Python path and both stores had
+been tuned hard for this workload, and the point of B was one owner for the rule,
+which the core matches out of the box. The likely cost is the Python-side encoding
+of each chunk into the core's integer arrays; it has not been profiled.
 
 ## 6. Decisions needed from the owner
 

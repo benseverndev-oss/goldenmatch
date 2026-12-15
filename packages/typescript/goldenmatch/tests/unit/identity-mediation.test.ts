@@ -12,6 +12,10 @@ import { InMemoryIdentityStore } from "../../src/core/identity/in-memory-store.j
 import { claimRecord } from "../../src/core/identity/query.js";
 import { mediateConflict, openConflicts } from "../../src/core/identity/mediation.js";
 import type { IdentityNode, SourceRecord } from "../../src/core/identity/types.js";
+import { enableIdentityWasm } from "../../src/core/identityWasm.js";
+
+// The manual operations decide through identity-core; there is no TS fallback.
+enableIdentityWasm();
 
 const NOW = new Date("2026-01-01T00:00:00.000Z");
 

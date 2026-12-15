@@ -7,8 +7,14 @@
  * guessing, and the core rejects a bad encoding loudly.
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { InMemoryIdentityStore, resolveClusters } from "../../src/core/identity/index.js";
-import { decideClusters, enableIdentityWasm } from "../../src/core/identityWasm.js";
+import {
+  InMemoryIdentityStore,
+  manualMerge,
+  mediateConflict,
+  resolveClusters,
+} from "../../src/core/identity/index.js";
+import { ensureIdentityCore } from "../../src/node/identity/ensure-identity-core.js";
+import { decideClusters, enableIdentityWasm, manualOp } from "../../src/core/identityWasm.js";
 import {
   disableIdentityWasm,
   IdentityWasmRequiredError,
@@ -63,5 +69,31 @@ describe("identity-wasm", () => {
     expect(() =>
       decideClusters(Uint32Array.from([0, 2]), Int32Array.from([-1]), Int32Array.from([-1]), new Uint32Array(), true),
     ).toThrow(/member_offsets/);
+  });
+
+  it("the manual operations refuse without the decision core too", async () => {
+    disableIdentityWasm();
+    const store = new InMemoryIdentityStore();
+    await expect(manualMerge(store, "a", "b")).rejects.toBeInstanceOf(IdentityWasmRequiredError);
+    await expect(mediateConflict(store, "a", "b", "same")).rejects.toBeInstanceOf(
+      IdentityWasmRequiredError,
+    );
+  });
+
+  it("Node surfaces enable the core themselves", () => {
+    disableIdentityWasm();
+    ensureIdentityCore();
+    expect(isIdentityWasmEnabled()).toBe(true);
+  });
+
+  it("an unrecognized verdict reads as no verdict", () => {
+    const out = manualOp({
+      op: "conflicts",
+      conflicts: [["a", "b"]],
+      verdicts: [["b", "a", "bogus"]],
+      include_deferred: true,
+    });
+    expect(out["items"]).toEqual([{ index: 0, deferred: false }]);
+    expect(manualOp({ op: "mediate", resolution: "maybe" })).toEqual({ error: "invalid_resolution" });
   });
 });
