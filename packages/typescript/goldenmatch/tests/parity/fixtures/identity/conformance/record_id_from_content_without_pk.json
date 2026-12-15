@@ -1,0 +1,146 @@
+{
+  "scenario": "record_id_from_content_without_pk",
+  "semantic": "A.13",
+  "rule": "Without a primary-key column, a record's id is derived from its content, so the same content resolves to the same record on a later run.",
+  "ops": [
+    {
+      "op": "resolve",
+      "run": "r1",
+      "rows": [
+        {
+          "pk": "a",
+          "name": "Ann Smith"
+        },
+        {
+          "pk": "b",
+          "name": "Ann Smyth"
+        }
+      ],
+      "clusters": [
+        {
+          "members": [
+            0,
+            1
+          ],
+          "confidence": 0.95,
+          "pair_scores": [
+            [
+              0,
+              1,
+              0.95
+            ]
+          ]
+        }
+      ],
+      "options": {
+        "source_pk_col": null
+      }
+    },
+    {
+      "op": "resolve",
+      "run": "r2",
+      "rows": [
+        {
+          "pk": "a",
+          "name": "Ann Smith"
+        },
+        {
+          "pk": "b",
+          "name": "Ann Smyth"
+        }
+      ],
+      "clusters": [
+        {
+          "members": [
+            0,
+            1
+          ],
+          "confidence": 0.95,
+          "pair_scores": [
+            [
+              0,
+              1,
+              0.95
+            ]
+          ]
+        }
+      ],
+      "options": {
+        "source_pk_col": null
+      }
+    }
+  ],
+  "expect": {
+    "summaries": [
+      {
+        "created": 1,
+        "absorbed_records": 0,
+        "merged": 0,
+        "split": 0,
+        "edges_added": 1,
+        "events_emitted": 1,
+        "records_upserted": 2,
+        "conflicts_flagged": 0,
+        "relationships_added": 0,
+        "relationships_deleted": 0,
+        "deterministic_merged": 0
+      },
+      {
+        "created": 0,
+        "absorbed_records": 0,
+        "merged": 0,
+        "split": 0,
+        "edges_added": 0,
+        "events_emitted": 0,
+        "records_upserted": 2,
+        "conflicts_flagged": 0,
+        "relationships_added": 0,
+        "relationships_deleted": 0,
+        "deterministic_merged": 0
+      }
+    ],
+    "state": {
+      "entities": {
+        "E1": {
+          "status": "active",
+          "merged_into": null,
+          "records": [
+            "s:h1:4715f26e1d35",
+            "s:h1:ea0488524194"
+          ],
+          "golden_record": {
+            "name": "Ann Smith",
+            "pk": "a"
+          }
+        }
+      },
+      "events": [
+        [
+          "E1",
+          "created",
+          "r1",
+          "pipeline",
+          {
+            "cluster_id": 0,
+            "member_count": 2,
+            "record_ids": [
+              "s:h1:4715f26e1d35",
+              "s:h1:ea0488524194"
+            ]
+          }
+        ]
+      ],
+      "edges": [
+        [
+          "E1",
+          "s:h1:4715f26e1d35",
+          "s:h1:ea0488524194",
+          "same_as",
+          "r1",
+          0.95,
+          null
+        ]
+      ]
+    }
+  }
+}

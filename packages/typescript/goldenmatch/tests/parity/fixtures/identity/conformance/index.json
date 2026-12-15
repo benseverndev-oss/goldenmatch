@@ -1,0 +1,16 @@
+{
+  "scenarios": [
+    "create_with_singletons",
+    "create_without_singletons",
+    "absorb_new_record",
+    "merge_most_members_wins",
+    "merge_tie_oldest_wins",
+    "reobserve_new_run_writes_nothing",
+    "replay_same_run_is_noop",
+    "weak_cluster_flags_bottleneck",
+    "weak_threshold_zero_disables",
+    "merge_carries_prior_conflict",
+    "record_id_from_source_and_pk",
+    "record_id_from_content_without_pk"
+  ]
+}

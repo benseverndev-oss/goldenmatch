@@ -123,6 +123,10 @@ python_goldenmatch_postgres:
   - 'packages/python/goldenmatch/tests/test_reconcile.py'
   - 'packages/python/goldenmatch/tests/test_memory_store_postgres.py'
   - 'packages/python/goldenmatch/tests/identity/test_store_pg_lookup_2893.py'
+  # The identity conformance suite runs on Postgres here too, so a scenario or
+  # runner change must re-run it against a real Postgres.
+  - 'packages/python/goldenmatch/tests/identity/test_conformance.py'
+  - 'packages/typescript/goldenmatch/tests/parity/fixtures/identity/conformance/**'
   - 'packages/python/goldenmatch/tests/_pg_helpers.py'
   - 'packages/python/goldenmatch/goldenmatch/db/**'
   - 'packages/python/goldenmatch/goldenmatch/core/memory/**'
