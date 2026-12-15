@@ -48,7 +48,7 @@ config = gm.GoldenMatchConfig(backend="duckdb")
 
 ```bash
 goldenmatch dedupe big.csv --backend ray
-goldenmatch dedupe big.csv --chunked
+goldenmatch dedupe big.csv --backend chunked
 ```
 
 Or let auto-config pick. By default it chooses `duckdb` at 1M+ rows and `chunked` for 5M+. To override the choice, set `backend=` in config or pass `--backend` on the CLI.
