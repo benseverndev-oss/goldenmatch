@@ -54,6 +54,11 @@
       "import": "./dist/core/clusterWasm.js",
       "require": "./dist/core/clusterWasm.cjs"
     },
+    "./core/identity-wasm": {
+      "types": "./dist/core/identityWasm.d.ts",
+      "import": "./dist/core/identityWasm.js",
+      "require": "./dist/core/identityWasm.cjs"
+    },
     "./core/score-wasm": {
       "types": "./dist/core/scoreWasm.d.ts",
       "import": "./dist/core/scoreWasm.js",

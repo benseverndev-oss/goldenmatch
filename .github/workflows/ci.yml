@@ -119,6 +119,7 @@ jobs:
       goldengraph_wasm: ${{ steps.filter.outputs.goldengraph_wasm }}
       hnsw_wasm: ${{ steps.filter.outputs.hnsw_wasm }}
       graph_wasm: ${{ steps.filter.outputs.graph_wasm }}
+      identity_wasm: ${{ steps.filter.outputs.identity_wasm }}
       fingerprint_wasm: ${{ steps.filter.outputs.fingerprint_wasm }}
       key_integrity_wasm: ${{ steps.filter.outputs.key_integrity_wasm }}
       goldenembed_wasm: ${{ steps.filter.outputs.goldenembed_wasm }}
@@ -1977,6 +1978,21 @@ jobs:
             exit 1
           fi
           npx vitest run tests/parity/graph-wasm.parity.test.ts tests/unit/graph-wasm-reroute.test.ts
+      # Identity decision core: resolveClusters has NO pure-TS copy of the
+      # create / absorb / merge rule, so the committed wasm IS the TS behavior.
+      # Rebuild it from the live identity-core and run the Python-emitted
+      # identity conformance suite + resolve parity against the rebuilt bytes:
+      # a core change the committed wasm doesn't carry fails here. (No golden
+      # fixture to diff; the wasm bytes vary by toolchain, so they aren't
+      # diffed either.)
+      - name: Rebuild + verify embedded identity wasm
+        if: needs.changes.outputs.identity_wasm == 'true' || needs.changes.outputs.force_all == 'true'
+        working-directory: packages/typescript/goldenmatch
+        run: |
+          rustup target add wasm32-unknown-unknown
+          command -v wasm-pack >/dev/null 2>&1 || curl -sSf https://rustwasm.github.io/wasm-pack/installer/init.sh | sh
+          node scripts/build_identity_wasm.mjs
+          npx vitest run tests/parity/identity-conformance.test.ts tests/parity/resolve-clusters.test.ts tests/unit/identity-wasm.test.ts
       # Same drift guard for the fingerprint wasm surface: rebuild the inlined
       # wasm + bindings + copy the golden fixture from the live kernel, diff ONLY
       # the deterministic golden JSON (not the version-varying wasm bytes), then
@@ -2515,10 +2531,11 @@ jobs:
       - run: cargo test --manifest-path survivorship-core/Cargo.toml
       - run: cargo clippy --manifest-path survivorship-core/Cargo.toml --all-targets -- -D warnings
       # identity-core (2026-12-15): the identity-transition decision (create /
-      # absorb / merge) the native ext and a later identity-wasm share. Its own
+      # absorb / merge) the native ext and identity-wasm share. Its own
       # [workspace], so its own lines.
       - run: cargo test --manifest-path identity-core/Cargo.toml
       - run: cargo clippy --manifest-path identity-core/Cargo.toml --all-targets -- -D warnings
+      - run: cargo clippy --manifest-path identity-wasm/Cargo.toml --all-targets -- -D warnings
       - run: cargo test --locked --manifest-path transforms-core/Cargo.toml
       - run: cargo clippy --locked --manifest-path transforms-core/Cargo.toml --all-targets -- -D warnings
       - run: cargo test --locked --manifest-path score-jni/Cargo.toml

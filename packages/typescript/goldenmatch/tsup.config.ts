@@ -8,7 +8,7 @@ import type { Plugin } from "esbuild";
 // Keep those imports as runtime imports of the sibling dist files instead: the
 // kernel registries are process-wide slots (src/core/kernelSlot.ts), so state is
 // shared across bundles either way. Only imports FROM src/index.ts are rewritten.
-const BATTERIES_SIBLINGS = /^\.\/core\/(index|fsScore|clusterWasm|scoreWasm)\.js$/;
+const BATTERIES_SIBLINGS = /^\.\/core\/(index|fsScore|clusterWasm|scoreWasm|identityWasm)\.js$/;
 const batteriesSiblings: Plugin = {
   name: "batteries-siblings",
   setup(build) {
@@ -59,6 +59,11 @@ export default defineConfig({
     // shared core. ~40 KB inlined base64 as a separate subpath
     // (`goldenmatch/core/cluster-wasm`), out of the default core bundle.
     "core/clusterWasm": "src/core/clusterWasm.ts",
+    // The identity-core resolve-cluster decision compiled to wasm: the only
+    // create / absorb / merge rule `resolveClusters` has (no TS copy). The
+    // batteries entry registers it; this subpath (`goldenmatch/core/identity-wasm`)
+    // is how lean-core callers enable it. ~100 KB inlined base64.
+    "core/identityWasm": "src/core/identityWasm.ts",
     // The score-core string-similarity kernel compiled to wasm (the `scoreMatrix`
     // backend). The batteries entry registers it by default; this subpath
     // (`goldenmatch/core/score-wasm`) is the lean-core opt-in. ~1.97 MB inlined

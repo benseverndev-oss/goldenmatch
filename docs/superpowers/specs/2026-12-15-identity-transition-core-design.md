@@ -263,6 +263,18 @@ Not in B1: the evidence selection and conflict carry-forward (still Python, a
 per-pair filter that would cost more to cross the boundary than to run), the
 manual operations (merge, split, claim, mediation), and `identity-wasm` (B3).
 
+**Done (B3).** `packages/rust/extensions/identity-wasm` wraps `identity-core` for
+TypeScript (77 KB of wasm, inlined as base64 like the other kernels). Per D2 (a),
+`resolveClusters` has no TypeScript copy of the rule any more: it encodes each run's
+clusters once, makes one `decideClusters` call, and keeps every store write. The
+batteries entry `goldenmatch` registers the kernel at import. `goldenmatch/core`
+stays wasm-free, so its callers import `goldenmatch/core/identity-wasm` and call
+`enableIdentityWasm()`; without it `resolveClusters` throws
+`IdentityWasmRequiredError` naming that import. That is a breaking change for the
+lean entry, so it ships as goldenmatch-js 2.0.0. The identity conformance suite
+passes unchanged through the wasm (TS on in-memory and SQLite), and CI rebuilds the
+wasm from the live core and reruns the suite whenever the core changes.
+
 The original plan:
 
 - `identity-core` (pyo3-free, like `fingerprint-core`/`cluster-core`): `decide`
@@ -287,7 +299,7 @@ The original plan:
 - **Python:** native is the default when the wheel is present; the pure-Python
   `decide` from §5.1 stays as the fallback and must pass the same fixtures (frame
   decision 2: a no-wheel install keeps full fidelity).
-- **TypeScript:** see decision D2.
+- **TypeScript:** `identity-wasm` only, no fallback (decision D2 (a), done in B3).
 
 ### 5.5 Measurement
 

@@ -36,3 +36,4 @@ export {
   type MediationAction,
   type MediationResult,
 } from "./mediation.js";
+export { IdentityWasmRequiredError, isIdentityWasmEnabled } from "../identityWasmBackend.js";

@@ -62,6 +62,7 @@ default_routing:
       - enableFsWasmScoring   # fs_core default-on: registerFsKernel() at import (was the fs-default gap)
       - enableClusterWasm     # cluster_core default-on: output-identical to pure-TS, dedupe() wall neutral at 2k/10k/50k (2026-12-11)
       - enableScoreWasm       # score_core default-on: identical clusters + pair scores, dedupe() 1.4-1.9x faster at 10k-50k (2026-12-11)
+      - enableIdentityWasm    # identity_core default-on: the ONLY TS copy of the create / absorb / merge rule (no pure-TS fallback, D2 2026-12-15); goldenmatch/core enables it via goldenmatch/core/identity-wasm
     opt_in:                   # edge-bundle discipline: reachable only via an explicit enable*() call
       - enableAutoconfigWasm
       - enableFingerprintWasm
@@ -545,12 +546,19 @@ weaknesses:
       docs/superpowers/specs/2026-12-15-identity-transition-core-design.md (D1/D2 decided
       2026-12-15: build it, and route TS to identity-wasm). B1 (2026-12-15): the create /
       absorb / merge decision now has its Rust owner, identity-core; Python calls it through
-      the native module by default and keeps decide_action as the checked fallback. Still
+      the native module by default and keeps decide_action as the checked fallback. B3
+      (2026-12-15): TS runs the same core through identity-wasm and its hand-written
+      decision is DELETED (no TS fallback); the batteries entry registers it, and
+      goldenmatch/core callers enable it from goldenmatch/core/identity-wasm or
+      resolveClusters throws IdentityWasmRequiredError (goldenmatch-js 2.0.0). Still
       open: evidence selection, conflict carry-forward and the manual operations are
-      Python + TS, and TS keeps its port until identity-wasm (B3).
+      Python + TS.
     evidence:
       - packages/rust/extensions/identity-core/src/lib.rs
       - packages/python/goldenmatch/tests/identity/test_transitions.py
+      - packages/rust/extensions/identity-wasm/src/lib.rs
+      - packages/typescript/goldenmatch/src/core/identityWasm.ts
+      - packages/typescript/goldenmatch/tests/unit/identity-wasm.test.ts
       - packages/typescript/goldenmatch/tests/parity/fixtures/identity/conformance/index.json
       - packages/typescript/goldenmatch/tests/parity/identity-conformance.test.ts
       - packages/python/goldenmatch/tests/identity/test_conformance.py

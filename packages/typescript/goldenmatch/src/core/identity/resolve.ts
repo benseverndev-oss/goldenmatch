@@ -2,8 +2,10 @@
  * resolve.ts -- map run-local clusters to durable identities.
  *
  * Edge-safe port of the Python `goldenmatch/identity/resolve.py` core
- * (dict/Map path). Per cluster it decides create / absorb / merge from which
- * existing identities cover the cluster's records, upserts nodes + records,
+ * (dict/Map path). The create / absorb / merge decision is NOT made here: it
+ * comes from identity-core (Rust, via identity-wasm), the same rule Python's
+ * native path runs, and there is no TS copy of it. Per cluster this module then
+ * upserts nodes + records,
  * records SAME_AS evidence edges, emits an idempotent event log, and (when a
  * weak-confidence threshold is set) flags the bottleneck pair as a
  * `conflicts_with` edge.
@@ -22,6 +24,11 @@ import { recordFingerprint } from "../record-fingerprint.js";
 import { newEntityId } from "./new-entity-id.js";
 import type { ClusterInfo, PairKey, Row } from "../types.js";
 import type { IdentityStore } from "./types.js";
+import {
+  getIdentityWasmBackend,
+  IdentityWasmRequiredError,
+  type IdentityWasmBackend,
+} from "../identityWasmBackend.js";
 
 export interface ResolveSummary {
   created: number;
@@ -111,6 +118,104 @@ function goldenFromMembers(
   return out;
 }
 
+/** One cluster's decision, in record and entity ids. */
+interface ClusterDecision {
+  action: "create" | "absorb" | "merge";
+  /** The absorbing entity or merge winner; null for create. */
+  entity: string | null;
+  /** Merged-away entities, best-ranked first. */
+  losers: string[];
+  /** The cluster's record ids, in member order. */
+  recordIds: string[];
+  /** Records this run created, merged or newly absorbed. */
+  changed: Set<string>;
+  /** The same, in member order (one absorbed_record event each). */
+  changedInOrder: string[];
+}
+
+const ACTIONS = [null, "create", "absorb", "merge"] as const;
+
+/**
+ * Decide every cluster with identity-core. Record and entity ids stay here; the
+ * core gets identity-core's integer encoding. An entity the store has no node for
+ * ages as younger than every real one, tied with any other such entity.
+ */
+async function decideAll(
+  backend: IdentityWasmBackend,
+  clusters: readonly (readonly number[])[],
+  rowIdToRecId: ReadonlyMap<number, string>,
+  ownerOf: ReadonlyMap<string, string>,
+  store: IdentityStore,
+  emitSingletons: boolean,
+): Promise<(ClusterDecision | null)[]> {
+  const offsets = [0];
+  const owner: number[] = [];
+  const ownedRecord: number[] = [];
+  const entities = new Map<string, number>();
+  const ownedRecords = new Map<string, number>();
+  for (const members of clusters) {
+    for (const m of members) {
+      const rid = rowIdToRecId.get(m);
+      if (rid === undefined) {
+        owner.push(-2);
+        ownedRecord.push(-1);
+        continue;
+      }
+      const eid = ownerOf.get(rid);
+      if (eid === undefined) {
+        owner.push(-1);
+        ownedRecord.push(-1);
+        continue;
+      }
+      if (!entities.has(eid)) entities.set(eid, entities.size);
+      if (!ownedRecords.has(rid)) ownedRecords.set(rid, ownedRecords.size);
+      owner.push(entities.get(eid)!);
+      ownedRecord.push(ownedRecords.get(rid)!);
+    }
+    offsets.push(owner.length);
+  }
+
+  const names = [...entities.keys()];
+  const ages: number[] = [];
+  for (const eid of names) {
+    const node = await store.getIdentity(eid);
+    ages.push(node ? node.createdAt.getTime() : Number.POSITIVE_INFINITY);
+  }
+  const distinct = [...new Set(ages)].sort((x, y) => x - y);
+  const rankOf = new Map(distinct.map((age, i) => [age, i]));
+  const ranks = Uint32Array.from(ages, (age) => rankOf.get(age)!);
+
+  const d = backend.decideClusters(
+    Uint32Array.from(offsets),
+    Int32Array.from(owner),
+    Int32Array.from(ownedRecord),
+    ranks,
+    emitSingletons,
+  );
+  return clusters.map((members, c) => {
+    const action = ACTIONS[d.action[c]!];
+    if (action === null || action === undefined) return null;
+    const lo = offsets[c]!;
+    const recordIds: string[] = [];
+    const changedInOrder: string[] = [];
+    members.forEach((m, i) => {
+      const rid = rowIdToRecId.get(m);
+      if (rid === undefined) return;
+      recordIds.push(rid);
+      if (d.changed[lo + i]) changedInOrder.push(rid);
+    });
+    const e = d.entity[c]!;
+    return {
+      action,
+      entity: e >= 0 ? names[e]! : null,
+      losers: d.losers.slice(d.loserOffsets[c]!, d.loserOffsets[c + 1]!).map((x) => names[x]!),
+      recordIds,
+      changed: new Set(changedInOrder),
+      changedInOrder,
+    };
+  });
+}
+
 export async function resolveClusters(
   opts: ResolveOptions,
 ): Promise<ResolveSummary> {
@@ -173,41 +278,43 @@ export async function resolveClusters(
   const allRecIds = [...new Set(rowIdToRecId.values())];
   const existingById = await store.lookupEntityIds(allRecIds);
 
-  // 3. Iterate clusters in ascending cluster_id order (matches Python).
+  // 3. Decide every cluster through identity-core (the one owner of the
+  // create / absorb / merge rule; there is no TS copy), then write the clusters
+  // in ascending cluster_id order (matches Python). Decisions read only the
+  // pre-flight ownership and ages, never what this run has written, so they can
+  // all be made before the first write.
+  const backend = getIdentityWasmBackend();
+  if (backend === null) throw new IdentityWasmRequiredError();
+  const preflight = new Map(existingById);
   const clusterIds = [...clusters.keys()].sort((a, b) => a - b);
-  for (const clusterId of clusterIds) {
+  const decisions = await decideAll(
+    backend,
+    clusterIds.map((id) => clusters.get(id)!.members),
+    rowIdToRecId,
+    preflight,
+    store,
+    emitSingletons,
+  );
+  for (let ci = 0; ci < clusterIds.length; ci++) {
+    const decision = decisions[ci];
+    if (decision === null || decision === undefined) continue;
+    const clusterId = clusterIds[ci]!;
     const info = clusters.get(clusterId)!;
     const members = info.members;
-    if (members.length === 0) continue;
     const size = members.length;
-    if (size === 1 && !emitSingletons) continue;
-
-    const recordIds = members
-      .map((m) => rowIdToRecId.get(m))
-      .filter((r): r is string => r !== undefined);
-    if (recordIds.length === 0) continue;
-
-    // 3a. Existing identities covering these records.
-    const existing = new Map<string, string>();
-    for (const rid of recordIds) {
-      const eid = existingById.get(rid);
-      if (eid !== undefined) existing.set(rid, eid);
-    }
-    const uniqueEntities = [...new Set(existing.values())];
-
+    const recordIds = decision.recordIds;
     const confidence = info.confidence ?? null;
     const golden = goldenFromMembers(rows, rowIdToIndex, members);
     const now = new Date();
     let entityId: string;
-    // Python's `structural_change` / `changed_records`: evidence is written only
-    // for a run that created, merged, or absorbed at least one new record, and
-    // only for pairs touching a record it changed.
-    let structuralChange = false;
-    let changedRecords = new Set<string>();
-    let mergedLosers: string[] = [];
+    // Evidence is written only for a run that created, merged, or absorbed at
+    // least one new record, and only for pairs touching a record it changed
+    // (#2197).
+    const changedRecords = decision.changed;
+    const structuralChange = changedRecords.size > 0;
+    const mergedLosers = decision.losers;
 
-    if (uniqueEntities.length === 0) {
-      // create
+    if (decision.action === "create") {
       entityId = newEntityId();
       await store.upsertIdentity({
         entityId,
@@ -234,11 +341,8 @@ export async function resolveClusters(
         summary.eventsEmitted += 1;
       }
       summary.created += 1;
-      structuralChange = true;
-      changedRecords = new Set(recordIds);
-    } else if (uniqueEntities.length === 1) {
-      // absorb
-      entityId = uniqueEntities[0]!;
+    } else if (decision.action === "absorb") {
+      entityId = decision.entity!;
       const node = await store.getIdentity(entityId);
       await store.upsertIdentity({
         entityId,
@@ -250,41 +354,26 @@ export async function resolveClusters(
         createdAt: node?.createdAt ?? now,
         updatedAt: now,
       });
-      for (const rid of recordIds) {
-        if (!existing.has(rid)) {
-          await store.emitEvent({
-            eventId: null,
-            entityId,
-            kind: "absorbed_record",
-            payload: { record_id: rid, cluster_id: clusterId },
-            runName,
-            dataset,
-            recordedAt: now,
-            actor,
-            trust: confidence,
-          });
-          summary.eventsEmitted += 1;
-          summary.absorbedRecords += 1;
-          changedRecords.add(rid);
-        }
+      for (const rid of decision.changedInOrder) {
+        await store.emitEvent({
+          eventId: null,
+          entityId,
+          kind: "absorbed_record",
+          payload: { record_id: rid, cluster_id: clusterId },
+          runName,
+          dataset,
+          recordedAt: now,
+          actor,
+          trust: confidence,
+        });
+        summary.eventsEmitted += 1;
+        summary.absorbedRecords += 1;
       }
-      // Only records this run actually added get evidence; a pure
-      // re-observation writes nothing (#2197).
-      structuralChange = changedRecords.size > 0;
     } else {
-      // merge: winner = most members in this cluster, tie-break oldest createdAt.
-      const counts = new Map<string, number>();
-      for (const eid of existing.values()) counts.set(eid, (counts.get(eid) ?? 0) + 1);
-      const ages = new Map<string, number>();
-      for (const eid of uniqueEntities) {
-        const n = await store.getIdentity(eid);
-        ages.set(eid, n ? n.createdAt.getTime() : now.getTime());
-      }
-      const ranked = [...counts.entries()].sort(
-        (x, y) => y[1] - x[1] || ages.get(x[0])! - ages.get(y[0])!,
-      );
-      const winner = ranked[0]![0];
-      const losers = ranked.slice(1).map((kv) => kv[0]);
+      // merge: identity-core ranked the winner (most records, then oldest, then
+      // first met) and the losers.
+      const winner = decision.entity!;
+      const losers = decision.losers;
       entityId = winner;
       const winnerNode = await store.getIdentity(winner);
       await store.upsertIdentity({
@@ -325,14 +414,12 @@ export async function resolveClusters(
         summary.eventsEmitted += 1;
       }
       summary.merged += 1;
-      structuralChange = true;
-      changedRecords = new Set(recordIds);
-      mergedLosers = losers;
 
       // Reassign loser records to the winner before re-upserting cluster rows.
       const loserSet = new Set(losers);
-      for (const [rid, oldEid] of existing) {
-        if (loserSet.has(oldEid)) {
+      for (const rid of new Set(recordIds)) {
+        const oldEid = preflight.get(rid);
+        if (oldEid !== undefined && loserSet.has(oldEid)) {
           const rec = await store.getRecord(rid);
           if (rec) {
             await store.upsertRecord({ ...rec, entityId: winner, lastSeenAt: new Date() });

@@ -14,6 +14,10 @@ import {
 import { pairKey } from "../../src/core/cluster.js";
 import type { ClusterInfo, Row, PairKey } from "../../src/core/types.js";
 import fixture from "./fixtures/resolve-clusters.json" with { type: "json" };
+import { enableIdentityWasm } from "../../src/core/identityWasm.js";
+
+// resolveClusters decides through identity-core; there is no TS fallback.
+enableIdentityWasm();
 
 interface FixtureRun {
   run_name: string;

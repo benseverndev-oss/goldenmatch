@@ -22,7 +22,7 @@ import { fileURLToPath } from "node:url";
 const dist = join(dirname(fileURLToPath(import.meta.url)), "..", "dist");
 
 // 1. batteries cjs -> cjs siblings
-const SIBLINGS = ["index", "fsScore", "clusterWasm", "scoreWasm"];
+const SIBLINGS = ["index", "fsScore", "clusterWasm", "scoreWasm", "identityWasm"];
 const cjsPath = join(dist, "index.cjs");
 let cjs = await readFile(cjsPath, "utf8");
 for (const name of SIBLINGS) {

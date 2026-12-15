@@ -26,6 +26,11 @@ import { resolveClusters } from "../../src/core/identity/resolve.js";
 import type { EdgeKind, IdentityStore } from "../../src/core/identity/types.js";
 import type { ClusterInfo, PairKey, Row } from "../../src/core/types.js";
 import { SqliteIdentityStore } from "../../src/node/identity/sqlite-store.js";
+import { enableIdentityWasm } from "../../src/core/identityWasm.js";
+
+// resolveClusters decides through identity-core (the same Rust rule Python's
+// native path runs); there is no TS fallback.
+enableIdentityWasm();
 
 const DIR = join(__dirname, "fixtures", "identity", "conformance");
 
