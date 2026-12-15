@@ -1,0 +1,257 @@
+{
+  "scenario": "mediate_same_then_defer_appends",
+  "semantic": "A.11",
+  "rule": "Mediating keeps the entity on same and only logs on defer; mediating the same pair again appends a new verdict instead of replacing the old one.",
+  "ops": [
+    {
+      "op": "resolve",
+      "run": "r1",
+      "rows": [
+        {
+          "pk": "a",
+          "name": "Ann Smith"
+        },
+        {
+          "pk": "b",
+          "name": "Ann Smyth"
+        },
+        {
+          "pk": "c",
+          "name": "Ann Smithe"
+        }
+      ],
+      "clusters": [
+        {
+          "members": [
+            0,
+            1,
+            2
+          ],
+          "confidence": 0.5,
+          "pair_scores": [
+            [
+              0,
+              1,
+              0.9
+            ],
+            [
+              0,
+              2,
+              0.6
+            ],
+            [
+              1,
+              2,
+              0.5
+            ]
+          ],
+          "bottleneck_pair": [
+            1,
+            2
+          ]
+        }
+      ],
+      "options": {
+        "source_pk_col": "pk"
+      }
+    },
+    {
+      "op": "mediate",
+      "record_a": "s:b",
+      "record_b": "s:c",
+      "resolution": "same",
+      "steward": "ann"
+    },
+    {
+      "op": "mediate",
+      "record_a": "s:b",
+      "record_b": "s:c",
+      "resolution": "defer",
+      "steward": "ann"
+    }
+  ],
+  "expect": {
+    "summaries": [
+      {
+        "absorbed_records": 0,
+        "conflicts_flagged": 1,
+        "created": 1,
+        "deterministic_merged": 0,
+        "edges_added": 3,
+        "events_emitted": 1,
+        "merged": 0,
+        "records_upserted": 3,
+        "relationships_added": 0,
+        "relationships_deleted": 0,
+        "split": 0
+      },
+      {
+        "action": {
+          "type": "none"
+        },
+        "applied": true,
+        "entity_id": "E1",
+        "record_a_id": "s:b",
+        "record_b_id": "s:c",
+        "resolution": "same"
+      },
+      {
+        "action": {
+          "type": "none"
+        },
+        "applied": true,
+        "entity_id": "E1",
+        "record_a_id": "s:b",
+        "record_b_id": "s:c",
+        "resolution": "defer"
+      }
+    ],
+    "state": {
+      "entities": {
+        "E1": {
+          "status": "active",
+          "merged_into": null,
+          "records": [
+            "s:a",
+            "s:b",
+            "s:c"
+          ],
+          "golden_record": {
+            "name": "Ann Smithe",
+            "pk": "a"
+          }
+        }
+      },
+      "events": [
+        [
+          "E1",
+          "created",
+          "r1",
+          "pipeline",
+          {
+            "cluster_id": 0,
+            "member_count": 3,
+            "record_ids": [
+              "s:a",
+              "s:b",
+              "s:c"
+            ]
+          },
+          {
+            "trust": 0.5
+          }
+        ],
+        [
+          "E1",
+          "conflict_mediated",
+          "mediation#1",
+          "steward:ann",
+          {
+            "action": "none",
+            "reason": null,
+            "record_a_id": "s:b",
+            "record_b_id": "s:c",
+            "resolution": "same",
+            "steward": "ann"
+          },
+          {}
+        ],
+        [
+          "E1",
+          "conflict_mediated",
+          "mediation#2",
+          "steward:ann",
+          {
+            "action": "none",
+            "reason": null,
+            "record_a_id": "s:b",
+            "record_b_id": "s:c",
+            "resolution": "defer",
+            "steward": "ann"
+          },
+          {}
+        ]
+      ],
+      "edges": [
+        [
+          "E1",
+          "s:a",
+          "s:b",
+          "same_as",
+          "r1",
+          0.9,
+          null,
+          "pipeline",
+          0.9
+        ],
+        [
+          "E1",
+          "s:a",
+          "s:c",
+          "same_as",
+          "r1",
+          0.6,
+          null,
+          "pipeline",
+          0.6
+        ],
+        [
+          "E1",
+          "s:b",
+          "s:c",
+          "conflicts_with",
+          "r1",
+          0.5,
+          {
+            "cluster_confidence": 0.5,
+            "reason": "weak_cluster_bottleneck",
+            "threshold": 0.6
+          },
+          "pipeline",
+          0.5
+        ],
+        [
+          "E1",
+          "s:b",
+          "s:c",
+          "mediation_verdict",
+          "mediation#1",
+          null,
+          {
+            "reason": null,
+            "resolution": "same",
+            "steward": "ann"
+          },
+          "steward:ann",
+          null
+        ],
+        [
+          "E1",
+          "s:b",
+          "s:c",
+          "mediation_verdict",
+          "mediation#2",
+          null,
+          {
+            "reason": null,
+            "resolution": "defer",
+            "steward": "ann"
+          },
+          "steward:ann",
+          null
+        ],
+        [
+          "E1",
+          "s:b",
+          "s:c",
+          "same_as",
+          "r1",
+          0.5,
+          null,
+          "pipeline",
+          0.5
+        ]
+      ]
+    }
+  }
+}

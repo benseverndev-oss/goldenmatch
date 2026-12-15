@@ -84,43 +84,43 @@
   "expect": {
     "summaries": [
       {
-        "created": 1,
         "absorbed_records": 0,
-        "merged": 0,
-        "split": 0,
+        "conflicts_flagged": 0,
+        "created": 1,
+        "deterministic_merged": 0,
         "edges_added": 0,
         "events_emitted": 1,
+        "merged": 0,
         "records_upserted": 1,
-        "conflicts_flagged": 0,
         "relationships_added": 0,
         "relationships_deleted": 0,
-        "deterministic_merged": 0
+        "split": 0
       },
       {
-        "created": 1,
         "absorbed_records": 0,
-        "merged": 0,
-        "split": 0,
+        "conflicts_flagged": 0,
+        "created": 1,
+        "deterministic_merged": 0,
         "edges_added": 0,
         "events_emitted": 1,
+        "merged": 0,
         "records_upserted": 1,
-        "conflicts_flagged": 0,
         "relationships_added": 0,
         "relationships_deleted": 0,
-        "deterministic_merged": 0
+        "split": 0
       },
       {
+        "absorbed_records": 0,
+        "conflicts_flagged": 0,
         "created": 0,
-        "absorbed_records": 0,
-        "merged": 1,
-        "split": 0,
+        "deterministic_merged": 0,
         "edges_added": 1,
         "events_emitted": 2,
+        "merged": 1,
         "records_upserted": 2,
-        "conflicts_flagged": 0,
         "relationships_added": 0,
         "relationships_deleted": 0,
-        "deterministic_merged": 0
+        "split": 0
       }
     ],
     "state": {
@@ -159,6 +159,9 @@
             "record_ids": [
               "s:a"
             ]
+          },
+          {
+            "trust": 1.0
           }
         ],
         [
@@ -172,6 +175,9 @@
             "record_ids": [
               "s:b"
             ]
+          },
+          {
+            "trust": 1.0
           }
         ],
         [
@@ -185,6 +191,9 @@
             ],
             "cluster_id": 0,
             "member_count": 2
+          },
+          {
+            "trust": 0.9
           }
         ],
         [
@@ -194,6 +203,9 @@
           "pipeline",
           {
             "merged_into": "E1"
+          },
+          {
+            "trust": 0.9
           }
         ]
       ],
@@ -205,7 +217,9 @@
           "same_as",
           "r3",
           0.9,
-          null
+          null,
+          "pipeline",
+          0.9
         ]
       ]
     }

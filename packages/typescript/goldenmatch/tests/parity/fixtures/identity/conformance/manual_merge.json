@@ -1,0 +1,150 @@
+{
+  "scenario": "manual_merge",
+  "semantic": "A.9",
+  "rule": "A steward merge moves the absorbed entity's records to the kept entity, retires it with merged_into, and logs the merge on both.",
+  "ops": [
+    {
+      "op": "resolve",
+      "run": "r1",
+      "rows": [
+        {
+          "pk": "a",
+          "name": "Ann Smith"
+        },
+        {
+          "pk": "d",
+          "name": "Bob Jones"
+        }
+      ],
+      "clusters": [
+        {
+          "members": [
+            0
+          ],
+          "confidence": 0.95,
+          "pair_scores": []
+        },
+        {
+          "members": [
+            1
+          ],
+          "confidence": 0.95,
+          "pair_scores": []
+        }
+      ],
+      "options": {
+        "source_pk_col": "pk"
+      }
+    },
+    {
+      "op": "manual_merge",
+      "keep": "E1",
+      "absorb": "E2",
+      "reason": "same person",
+      "actor": "steward:ann"
+    }
+  ],
+  "expect": {
+    "summaries": [
+      {
+        "absorbed_records": 0,
+        "conflicts_flagged": 0,
+        "created": 2,
+        "deterministic_merged": 0,
+        "edges_added": 0,
+        "events_emitted": 2,
+        "merged": 0,
+        "records_upserted": 2,
+        "relationships_added": 0,
+        "relationships_deleted": 0,
+        "split": 0
+      },
+      {
+        "absorbed": "E2",
+        "keep": "E1"
+      }
+    ],
+    "state": {
+      "entities": {
+        "E1": {
+          "status": "active",
+          "merged_into": null,
+          "records": [
+            "s:a",
+            "s:d"
+          ],
+          "golden_record": {
+            "name": "Ann Smith",
+            "pk": "a"
+          }
+        },
+        "E2": {
+          "status": "merged_into",
+          "merged_into": "E1",
+          "records": [],
+          "golden_record": {
+            "name": "Bob Jones",
+            "pk": "d"
+          }
+        }
+      },
+      "events": [
+        [
+          "E1",
+          "created",
+          "r1",
+          "pipeline",
+          {
+            "cluster_id": 0,
+            "member_count": 1,
+            "record_ids": [
+              "s:a"
+            ]
+          },
+          {
+            "trust": 0.95
+          }
+        ],
+        [
+          "E2",
+          "created",
+          "r1",
+          "pipeline",
+          {
+            "cluster_id": 1,
+            "member_count": 1,
+            "record_ids": [
+              "s:d"
+            ]
+          },
+          {
+            "trust": 0.95
+          }
+        ],
+        [
+          "E1",
+          "manual_merge",
+          "manual",
+          "steward:ann",
+          {
+            "absorbed": "E2",
+            "reason": "same person"
+          },
+          {}
+        ],
+        [
+          "E2",
+          "manual_merge",
+          "manual",
+          "steward:ann",
+          {
+            "merged_into": "E1",
+            "reason": "same person"
+          },
+          {}
+        ]
+      ],
+      "edges": []
+    }
+  }
+}

@@ -154,12 +154,14 @@ sources of truth — the survivorship spec entry picks one authoritative owner.
 - **C2 (persisted index) — LANDED (§4 (ii) 2026-07-26):** store block-key index + population
   on write (slices 1–2); the §4(ii) bidirectional seam wired into `resolve_record_incremental`
   (slice 3); exact-matchkey incremental (slice 3b). Closes the critical.
-- **C3 (conformance layer) — IN PROGRESS:** spec entries + fixtures for the §5 semantics. The
-  golden-record rollup is single-sourced (`three-golden-record-implementations` resolved).
-  The fixture suite is under way: design
-  `docs/superpowers/specs/2026-12-15-identity-transition-core-design.md`, scenarios in
+- **C3 (conformance layer) — LANDED (2026-12-15):** spec entries + fixtures for the §5
+  semantics. The golden-record rollup is single-sourced (`three-golden-record-implementations`
+  resolved). The rules are written in `identity-transitions.md`; 23 scenarios in
   `packages/typescript/goldenmatch/tests/parity/fixtures/identity/conformance/`, emitted by
-  `scripts/emit_identity_conformance.py` and run by `tests/identity/test_conformance.py`.
+  `scripts/emit_identity_conformance.py`, run by `tests/identity/test_conformance.py`
+  (SQLite + Postgres) and `tests/parity/identity-conformance.test.ts` (TS in-memory +
+  SQLite). Next: one Rust identity core, per
+  `docs/superpowers/specs/2026-12-15-identity-transition-core-design.md` Phase B.
 - **C4 (scale proof) — LANDED:** incremental resolve of N new records against an M-identity
   store does bounded work — the candidate gather is exactly the block-mates and store-read work
   is invariant in M (measured M=100 vs M=1000), no full-corpus materialization. Delivered as a

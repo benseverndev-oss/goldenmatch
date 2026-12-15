@@ -88,6 +88,16 @@ no-PK record ids as the bare 64-hex fingerprint instead of the canonical
 `<source>:h1:<12>`; and the in-memory store de-duplicating edges without `kind`,
 which dropped a pair's conflict edge when it also had a `same_as` edge.
 
+**Update (PR A3):** A3 brought the suite to 23 scenarios covering A.1 to A.14. It
+found one nondeterminism in Python: the deterministic-merge survivor was the
+smallest UUIDv7, random for entities created in the same millisecond. A3 makes it
+the oldest entity, ties going to the smallest record id held (SQLite and Postgres;
+the Snowflake backend keeps the old rule). A3 also recorded three behaviors for
+Phase B to decide rather than change in passing: golden records are not recomputed
+after manual operations, deterministic merges write no audit events, and a claim
+can leave an empty active entity. The list is in
+`context-network/architecture/identity-transitions.md`, "Known gaps".
+
 ## 3. Goals and non-goals
 
 **Goals**
@@ -253,6 +263,9 @@ Ben's go-ahead (no paid-runner schedules). A per-cluster FFI call would regress 
 5M; that's why §5.3 batches per chunk.
 
 ## 6. Decisions needed from the owner
+
+**Decided 2026-12-15:** D1 yes, build Phase B. D2 (a), delete the TS decision code
+and route TS identity to `identity-wasm`. The reasoning below is kept as the record.
 
 **D1. Do Phase B at all, or stop after Phase A?** Phase B doesn't reduce the
 implementation count by itself: today there are two (Python, TS). After Phase B

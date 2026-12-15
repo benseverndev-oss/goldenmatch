@@ -1,0 +1,194 @@
+{
+  "scenario": "manual_split",
+  "semantic": "A.9",
+  "rule": "A steward split moves the named records to a new entity and logs the split on both.",
+  "ops": [
+    {
+      "op": "resolve",
+      "run": "r1",
+      "rows": [
+        {
+          "pk": "a",
+          "name": "Ann Smith"
+        },
+        {
+          "pk": "b",
+          "name": "Ann Smyth"
+        },
+        {
+          "pk": "c",
+          "name": "Ann Smithe"
+        }
+      ],
+      "clusters": [
+        {
+          "members": [
+            0,
+            1,
+            2
+          ],
+          "confidence": 0.95,
+          "pair_scores": [
+            [
+              0,
+              1,
+              0.95
+            ],
+            [
+              0,
+              2,
+              0.95
+            ],
+            [
+              1,
+              2,
+              0.95
+            ]
+          ]
+        }
+      ],
+      "options": {
+        "source_pk_col": "pk"
+      }
+    },
+    {
+      "op": "manual_split",
+      "entity": "E1",
+      "records": [
+        "s:c"
+      ],
+      "reason": "different person",
+      "actor": "steward:ann"
+    }
+  ],
+  "expect": {
+    "summaries": [
+      {
+        "absorbed_records": 0,
+        "conflicts_flagged": 0,
+        "created": 1,
+        "deterministic_merged": 0,
+        "edges_added": 3,
+        "events_emitted": 1,
+        "merged": 0,
+        "records_upserted": 3,
+        "relationships_added": 0,
+        "relationships_deleted": 0,
+        "split": 0
+      },
+      {
+        "moved": [
+          "s:c"
+        ],
+        "new_entity_id": "E2"
+      }
+    ],
+    "state": {
+      "entities": {
+        "E1": {
+          "status": "active",
+          "merged_into": null,
+          "records": [
+            "s:a",
+            "s:b"
+          ],
+          "golden_record": {
+            "name": "Ann Smithe",
+            "pk": "a"
+          }
+        },
+        "E2": {
+          "status": "active",
+          "merged_into": null,
+          "records": [
+            "s:c"
+          ],
+          "golden_record": null
+        }
+      },
+      "events": [
+        [
+          "E1",
+          "created",
+          "r1",
+          "pipeline",
+          {
+            "cluster_id": 0,
+            "member_count": 3,
+            "record_ids": [
+              "s:a",
+              "s:b",
+              "s:c"
+            ]
+          },
+          {
+            "trust": 0.95
+          }
+        ],
+        [
+          "E1",
+          "manual_split",
+          "manual",
+          "steward:ann",
+          {
+            "reason": "different person",
+            "records": [
+              "s:c"
+            ],
+            "split_to": "E2"
+          },
+          {}
+        ],
+        [
+          "E2",
+          "manual_split",
+          "manual",
+          "steward:ann",
+          {
+            "reason": "different person",
+            "records": [
+              "s:c"
+            ],
+            "split_from": "E1"
+          },
+          {}
+        ]
+      ],
+      "edges": [
+        [
+          "E1",
+          "s:a",
+          "s:b",
+          "same_as",
+          "r1",
+          0.95,
+          null,
+          "pipeline",
+          0.95
+        ],
+        [
+          "E1",
+          "s:a",
+          "s:c",
+          "same_as",
+          "r1",
+          0.95,
+          null,
+          "pipeline",
+          0.95
+        ],
+        [
+          "E1",
+          "s:b",
+          "s:c",
+          "same_as",
+          "r1",
+          0.95,
+          null,
+          "pipeline",
+          0.95
+        ]
+      ]
+    }
+  }
+}

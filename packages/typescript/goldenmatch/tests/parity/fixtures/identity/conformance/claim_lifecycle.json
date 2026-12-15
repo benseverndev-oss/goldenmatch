@@ -1,0 +1,167 @@
+{
+  "scenario": "claim_lifecycle",
+  "semantic": "A.10",
+  "rule": "A claim's authority can be promoted, amended and revoked; each step is a new event chained to the claim it changes, and nothing is deleted.",
+  "ts": {
+    "not_ported": "promote_claim / amend_claim / revoke_claim"
+  },
+  "ops": [
+    {
+      "op": "resolve",
+      "run": "r1",
+      "rows": [
+        {
+          "pk": "a",
+          "name": "Ann Smith"
+        }
+      ],
+      "clusters": [
+        {
+          "members": [
+            0
+          ],
+          "confidence": 0.95,
+          "pair_scores": []
+        }
+      ],
+      "options": {
+        "source_pk_col": "pk"
+      }
+    },
+    {
+      "op": "promote_claim",
+      "entity": "E1",
+      "to_claim_type": "verified",
+      "previous_event": 0,
+      "evidence_ref": "user_confirmation",
+      "actor": "steward:ann"
+    },
+    {
+      "op": "amend_claim",
+      "entity": "E1",
+      "previous_event": 1,
+      "payload": {
+        "note": "corrected"
+      },
+      "actor": "steward:ann"
+    },
+    {
+      "op": "revoke_claim",
+      "entity": "E1",
+      "previous_event": 2,
+      "reason": "wrong",
+      "actor": "steward:ann"
+    }
+  ],
+  "expect": {
+    "summaries": [
+      {
+        "absorbed_records": 0,
+        "conflicts_flagged": 0,
+        "created": 1,
+        "deterministic_merged": 0,
+        "edges_added": 0,
+        "events_emitted": 1,
+        "merged": 0,
+        "records_upserted": 1,
+        "relationships_added": 0,
+        "relationships_deleted": 0,
+        "split": 0
+      },
+      {
+        "claim_type": "verified",
+        "entity_id": "E1",
+        "evidence_ref": "user_confirmation",
+        "operation": "promote",
+        "previous_claim_id": "#0"
+      },
+      {
+        "claim_type": null,
+        "entity_id": "E1",
+        "evidence_ref": null,
+        "operation": "amend",
+        "previous_claim_id": "#1"
+      },
+      {
+        "claim_type": null,
+        "entity_id": "E1",
+        "evidence_ref": null,
+        "operation": "revoke",
+        "previous_claim_id": "#2"
+      }
+    ],
+    "state": {
+      "entities": {
+        "E1": {
+          "status": "active",
+          "merged_into": null,
+          "records": [
+            "s:a"
+          ],
+          "golden_record": {
+            "name": "Ann Smith",
+            "pk": "a"
+          }
+        }
+      },
+      "events": [
+        [
+          "E1",
+          "created",
+          "r1",
+          "pipeline",
+          {
+            "cluster_id": 0,
+            "member_count": 1,
+            "record_ids": [
+              "s:a"
+            ]
+          },
+          {
+            "trust": 0.95
+          }
+        ],
+        [
+          "E1",
+          "promote",
+          "manual",
+          "steward:ann",
+          {
+            "reason": null
+          },
+          {
+            "claim_type": "verified",
+            "evidence_ref": "user_confirmation",
+            "previous_claim_id": "#0"
+          }
+        ],
+        [
+          "E1",
+          "amend",
+          "manual",
+          "steward:ann",
+          {
+            "note": "corrected",
+            "reason": null
+          },
+          {
+            "previous_claim_id": "#1"
+          }
+        ],
+        [
+          "E1",
+          "revoke",
+          "manual",
+          "steward:ann",
+          {
+            "reason": "wrong"
+          },
+          {
+            "previous_claim_id": "#2"
+          }
+        ]
+      ],
+      "edges": []
+    }
+  }
+}

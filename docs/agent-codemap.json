@@ -6478,14 +6478,35 @@
           "defines": [
             "_all_identities",
             "_clusters",
+            "_entity",
+            "_event_id",
+            "_field_strategies",
+            "_labels",
+            "_normalizer",
+            "_op_add_edge",
+            "_op_amend_claim",
+            "_op_claim",
+            "_op_manual_merge",
+            "_op_manual_split",
+            "_op_mediate",
+            "_op_promote_claim",
             "_op_resolve",
+            "_op_revoke_claim",
+            "_op_seal",
+            "_op_stabilize",
+            "_op_verify",
             "_rows_table",
             "run_scenario",
             "snapshot"
           ],
           "imports": [
+            "goldenmatch.config.schemas",
+            "goldenmatch.identity.audit",
+            "goldenmatch.identity.mediation",
             "goldenmatch.identity.model",
-            "goldenmatch.identity.resolve"
+            "goldenmatch.identity.query",
+            "goldenmatch.identity.resolve",
+            "goldenmatch.identity.stabilize"
           ]
         },
         {

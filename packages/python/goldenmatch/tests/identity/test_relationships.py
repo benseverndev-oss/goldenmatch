@@ -337,7 +337,7 @@ def test_suggest_excludes_near_unique_matchkeys(store):
 
 def test_deterministic_merge_collapses_shared_id(store):
     """Two distinct entities that share an NPI (a missed merge) collapse into one:
-    records reassign to the surviving (lowest) id; idempotent on re-run."""
+    records reassign to the surviving (oldest) entity; idempotent on re-run."""
     df = _df([{"id": "1", "name": "Robert Smith", "npi": "999"},
               {"id": "2", "name": "Bob Smith", "npi": "999"}])
     _resolve(store, df, _singletons(2), None)
@@ -346,7 +346,7 @@ def test_deterministic_merge_collapses_shared_id(store):
     assert a != b
     assert store.merge_by_shared_field("d", "npi") == (1, 1)
     assert store.find_entity_by_record("src:1") == store.find_entity_by_record("src:2")
-    assert store.find_entity_by_record("src:1") == min(a, b)
+    assert store.find_entity_by_record("src:1") == a   # created first
     assert store.merge_by_shared_field("d", "npi") == (0, 0)   # idempotent
 
 
@@ -375,6 +375,32 @@ def test_deterministic_merge_composite_key_requires_all_fields(store):
     assert store.find_entity_by_record("src:1") == store.find_entity_by_record("src:2")
     assert store.find_entity_by_record("src:3") == c
     assert store.merge_by_shared_field("d", ["npi", "last_name"]) == (0, 0)  # idempotent
+
+
+def test_deterministic_merge_survivor_ignores_random_id_bits(store: IdentityStore) -> None:
+    """The survivor is the oldest entity, ties going to the smallest record id held,
+    never the smaller UUID. UUIDv7 ids are time-ordered only to the millisecond, so
+    ranking by id picked a random survivor for entities made in the same one."""
+    df = _df([{"id": "1", "name": "A", "npi": "555"},
+              {"id": "2", "name": "B", "npi": "555"}])
+    _resolve(store, df, _singletons(2), None)
+    a = store.find_entity_by_record("src:1")
+    b = store.find_entity_by_record("src:2")
+    # Same created_at, and make the entity holding src:2 the smaller UUID, so the
+    # old rule would pick it.
+    same = "2026-12-15T00:00:00"
+    store._conn.commit()
+    store._conn.execute("PRAGMA foreign_keys = OFF")   # rewriting the ids themselves
+    store._conn.execute("UPDATE identity_nodes SET created_at = ?", (same,))
+    small, large = "00000000-0000-7000-8000-000000000000", "ffffffff-ffff-7fff-bfff-ffffffffffff"
+    for old, new in ((b, small), (a, large)):
+        store._conn.execute("UPDATE identity_nodes SET entity_id = ? WHERE entity_id = ?", (new, old))
+        store._conn.execute("UPDATE source_records SET entity_id = ? WHERE entity_id = ?", (new, old))
+    store._conn.commit()
+    store._conn.execute("PRAGMA foreign_keys = ON")
+    assert store.merge_by_shared_field("d", "npi") == (1, 1)
+    assert store.find_entity_by_record("src:1") == large   # holds the smaller record id
+    assert store.find_entity_by_record("src:2") == large
 
 
 def test_deterministic_merge_single_key_still_string(store):

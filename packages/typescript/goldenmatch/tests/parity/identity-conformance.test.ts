@@ -18,7 +18,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { pairKey } from "../../src/core/cluster.js";
+import { sealAuditLog, verifyAuditChain } from "../../src/core/identity/audit.js";
 import { InMemoryIdentityStore } from "../../src/core/identity/in-memory-store.js";
+import { mediateConflict } from "../../src/core/identity/mediation.js";
+import { claimRecord, manualMerge, manualSplit } from "../../src/core/identity/query.js";
 import { resolveClusters } from "../../src/core/identity/resolve.js";
 import type { EdgeKind, IdentityStore } from "../../src/core/identity/types.js";
 import type { ClusterInfo, PairKey, Row } from "../../src/core/types.js";
@@ -32,44 +35,61 @@ interface ClusterSpec {
   pair_scores?: [number, number, number][];
   bottleneck_pair?: [number, number];
 }
-interface ResolveOp {
-  op: "resolve";
-  run: string;
-  rows: Record<string, unknown>[];
-  clusters: ClusterSpec[];
-  options: {
-    source_pk_col?: string | null;
-    source?: string;
-    dataset?: string;
-    matchkey_name?: string;
-    emit_singletons?: boolean;
-    weak_confidence_threshold?: number;
-  };
+interface ResolveOptions {
+  source_pk_col?: string | null;
+  source?: string;
+  dataset?: string;
+  matchkey_name?: string;
+  emit_singletons?: boolean;
+  weak_confidence_threshold?: number;
+  deterministic_merge_keys?: string[];
+  field_strategies?: Record<string, unknown>;
 }
+// One op of a scenario. Ops name entities by label ("E1") and events by
+// audit-log position, both resolved against the store as it stands then.
+type Op = { op: string; [key: string]: unknown };
 interface Scenario {
   scenario: string;
   rule: string;
-  ops: ResolveOp[];
+  ops: Op[];
   ts?: { not_ported: string };
-  expect: { summaries: Record<string, number>[]; state: unknown };
+  expect: { summaries: unknown[]; state: unknown };
 }
 
 const VOLATILE = new Set([
   "recorded_at", "created_at", "updated_at", "first_seen_at", "last_seen_at",
-  "event_id", "edge_id", "seal_id", "entry_hash",
-  "recordedAt", "createdAt", "updatedAt", "firstSeenAt", "lastSeenAt",
-  "eventId", "edgeId", "sealId", "entryHash",
+  "event_id", "edge_id", "seal_id", "entry_hash", "at",
+  "root_hash", "prev_root", "prev_seal_id",
 ]);
+const EVENT_ID_KEYS = new Set(["previous_claim_id", "last_event_id"]);
+const EVENT_ID_LIST_KEYS = new Set(["content_mismatches"]);
+const MEDIATION_PREFIX = "mediation:";
 const EDGE_KINDS: EdgeKind[] = [
   "same_as", "possible_same_as", "conflicts_with", "derived_from", "mediation_verdict",
 ];
 
-async function applyResolve(store: IdentityStore, op: ResolveOp): Promise<Record<string, number>> {
-  const opts = op.options ?? {};
+/** camelCase keys -> snake_case, recursively: TS results in the fixture's wire form. */
+function snake(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(snake);
+  if (v !== null && typeof v === "object" && !(v instanceof Date)) {
+    return Object.fromEntries(
+      Object.entries(v).map(([k, x]) => [k.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`), snake(x)]),
+    );
+  }
+  return v;
+}
+
+async function applyResolve(store: IdentityStore, op: Op): Promise<Record<string, number>> {
+  const opts = (op.options ?? {}) as ResolveOptions;
+  if (opts.deterministic_merge_keys !== undefined || opts.field_strategies !== undefined) {
+    throw new Error("resolveClusters has no deterministic_merge_keys / field_strategies");
+  }
   const source = opts.source ?? "s";
-  const rows: Row[] = op.rows.map((r, i) => ({ ...r, __row_id__: i, __source__: source }));
+  const rows: Row[] = (op.rows as Record<string, unknown>[]).map((r, i) => ({
+    ...r, __row_id__: i, __source__: source,
+  }));
   const clusters = new Map<number, ClusterInfo>();
-  op.clusters.forEach((c, cid) => {
+  (op.clusters as ClusterSpec[]).forEach((c, cid) => {
     const scores = new Map<PairKey, number>();
     for (const [a, b, s] of c.pair_scores ?? []) scores.set(pairKey(a, b), s);
     clusters.set(cid, {
@@ -80,13 +100,13 @@ async function applyResolve(store: IdentityStore, op: ResolveOp): Promise<Record
       confidence: c.confidence ?? 1,
       bottleneckPair: c.bottleneck_pair ?? null,
       clusterQuality: "strong",
-    } as ClusterInfo);
+    });
   });
   const s = await resolveClusters({
     clusters,
     rows,
     store,
-    runName: op.run,
+    runName: op.run as string,
     matchkeyName: opts.matchkey_name ?? "identity",
     dataset: opts.dataset ?? null,
     sourcePkCol: opts.source_pk_col === undefined ? null : opts.source_pk_col,
@@ -108,52 +128,134 @@ async function applyResolve(store: IdentityStore, op: ResolveOp): Promise<Record
   };
 }
 
-/** Python's `snapshot`, in TypeScript. Keys are snake_case to match the fixture. */
-async function snapshot(store: IdentityStore): Promise<unknown> {
-  const events = await store.exportAuditLog();
+async function entity(store: IdentityStore, label: unknown): Promise<string> {
+  for (const [eid, l] of await labelsOf(store)) if (l === label) return eid;
+  throw new Error(`no entity labeled ${String(label)} in the store`);
+}
+
+const OPS: Record<string, (store: IdentityStore, op: Op) => Promise<unknown>> = {
+  resolve: applyResolve,
+  manual_merge: async (store, op) => manualMerge(
+    store, await entity(store, op.keep), await entity(store, op.absorb),
+    { ...(op.reason ? { reason: op.reason as string } : {}), ...(op.actor ? { actor: op.actor as string } : {}) },
+  ),
+  manual_split: async (store, op) => manualSplit(
+    store, await entity(store, op.entity), op.records as string[],
+    { ...(op.reason ? { reason: op.reason as string } : {}), ...(op.actor ? { actor: op.actor as string } : {}) },
+  ),
+  claim: async (store, op) => claimRecord(
+    store, await entity(store, op.entity), op.record as string,
+    { ...(op.reason ? { reason: op.reason as string } : {}), ...(op.actor ? { actor: op.actor as string } : {}) },
+  ),
+  mediate: async (store, op) => mediateConflict(
+    store, op.record_a as string, op.record_b as string, op.resolution as string,
+    {
+      ...(op.steward ? { steward: op.steward as string } : {}),
+      ...(op.reason ? { reason: op.reason as string } : {}),
+      apply: (op.apply as boolean | undefined) ?? true,
+    },
+  ),
+  seal: async (store, op) => sealAuditLog(store, { actor: (op.actor as string | undefined) ?? null }),
+  verify: async (store) => verifyAuditChain(store),
+  add_edge: async (store, op) => {
+    await store.addEdge({
+      edgeId: null,
+      entityId: await entity(store, op.entity),
+      recordAId: op.record_a as string,
+      recordBId: op.record_b as string,
+      kind: op.kind as EdgeKind,
+      score: (op.score as number | undefined) ?? null,
+      matchkeyName: null,
+      fieldScores: null,
+      negativeEvidence: null,
+      controllerSnapshot: null,
+      runName: op.run as string,
+      dataset: null,
+      recordedAt: new Date(),
+    });
+    return {};
+  },
+};
+
+async function allNodes(store: IdentityStore) {
   const nodes = new Map<string, Awaited<ReturnType<IdentityStore["listIdentities"]>>[number]>();
   for (let offset = 0; ; offset += 1000) {
     const page = await store.listIdentities({ limit: 1000, offset });
     for (const n of page) nodes.set(n.entityId, n);
-    if (page.length < 1000) break;
+    if (page.length < 1000) return nodes;
   }
-  const records = new Map<string, string[]>();
-  for (const eid of nodes.keys()) {
-    records.set(eid, (await store.getRecordsForEntity(eid)).map((r) => r.recordId).sort());
-  }
+}
 
+/** Entity id -> `E<n>`: audit-log order, then unlogged entities by first record. */
+async function labelsOf(store: IdentityStore): Promise<Map<string, string>> {
   const labels = new Map<string, string>();
-  for (const ev of events) if (!labels.has(ev.entityId)) labels.set(ev.entityId, `E${labels.size + 1}`);
-  const unseen = [...nodes.keys()].filter((e) => !labels.has(e));
-  unseen.sort((x, y) => {
-    const kx = `${records.get(x)?.[0] ?? ""}\u0000${x}`;
-    const ky = `${records.get(y)?.[0] ?? ""}\u0000${y}`;
+  for (const ev of await store.exportAuditLog()) {
+    if (!labels.has(ev.entityId)) labels.set(ev.entityId, `E${labels.size + 1}`);
+  }
+  const first = new Map<string, string>();
+  for (const eid of (await allNodes(store)).keys()) {
+    if (labels.has(eid)) continue;
+    const recs = (await store.getRecordsForEntity(eid)).map((r) => r.recordId).sort();
+    first.set(eid, recs[0] ?? "");
+  }
+  const unseen = [...first.keys()].sort((x, y) => {
+    const kx = `${first.get(x)}\u0000${x}`, ky = `${first.get(y)}\u0000${y}`;
     return kx < ky ? -1 : kx > ky ? 1 : 0;
   });
   for (const e of unseen) labels.set(e, `E${labels.size + 1}`);
+  return labels;
+}
 
-  const norm = (v: unknown): unknown => {
-    if (typeof v === "string") return labels.get(v) ?? v;
+/** Python's `_normalizer`, in TypeScript. Takes snake_case input. */
+async function normalizer(store: IdentityStore): Promise<(v: unknown, key?: string) => unknown> {
+  const labels = await labelsOf(store);
+  const events = await store.exportAuditLog();
+  const positions = new Map<unknown, string>(events.map((ev, i) => [ev.eventId, `#${i}`]));
+  const mediationRuns = new Map<string, string>();
+  const runNames: (string | null | undefined)[] = events.map((ev) => ev.runName);
+  for (const kind of EDGE_KINDS) for (const e of await store.edgesByKind(kind)) runNames.push(e.runName);
+  for (const rn of runNames) {
+    if (rn && rn.startsWith(MEDIATION_PREFIX) && !mediationRuns.has(rn)) {
+      mediationRuns.set(rn, `mediation#${mediationRuns.size + 1}`);
+    }
+  }
+  const norm = (v: unknown, key?: string): unknown => {
+    if (key !== undefined && EVENT_ID_KEYS.has(key) && v !== null && v !== undefined) {
+      return positions.get(v) ?? "#?";
+    }
+    if (key !== undefined && EVENT_ID_LIST_KEYS.has(key) && Array.isArray(v)) {
+      return v.map((x) => positions.get(x) ?? "#?");
+    }
+    if (typeof v === "string") return labels.get(v) ?? mediationRuns.get(v) ?? v;
     if (typeof v === "number") return Number.isInteger(v) ? v : Math.round(v * 1e6) / 1e6;
-    if (Array.isArray(v)) return v.map(norm);
+    if (Array.isArray(v)) return v.map((x) => norm(x));
     if (v instanceof Date) return v;
     if (v !== null && typeof v === "object") {
       const out: Record<string, unknown> = {};
       for (const [k, x] of Object.entries(v)) {
         if (VOLATILE.has(k)) continue;
-        out[String(norm(k))] = norm(x);
+        out[String(norm(k))] = norm(x, k);
       }
       return out;
     }
     return v ?? null;
   };
+  return norm;
+}
+
+/** Python's `snapshot`, in TypeScript. Keys are snake_case to match the fixture. */
+async function snapshot(store: IdentityStore): Promise<unknown> {
+  const events = await store.exportAuditLog();
+  const nodes = await allNodes(store);
+  const labels = await labelsOf(store);
+  const norm = await normalizer(store);
 
   const entities: Record<string, unknown> = {};
   for (const [eid, n] of nodes) {
     entities[labels.get(eid)!] = {
       status: n.status,
       merged_into: norm(n.mergedInto ?? null),
-      records: records.get(eid) ?? [],
+      records: (await store.getRecordsForEntity(eid)).map((r) => r.recordId).sort(),
       golden_record: norm(n.goldenRecord ?? null),
     };
   }
@@ -163,7 +265,8 @@ async function snapshot(store: IdentityStore): Promise<unknown> {
     for (const e of await store.edgesByKind(kind)) {
       edges.push([
         labels.get(e.entityId) ?? e.entityId, e.recordAId, e.recordBId, e.kind,
-        e.runName ?? null, norm(e.score ?? null), norm(e.negativeEvidence ?? null),
+        norm(e.runName ?? null), norm(e.score ?? null), norm(e.negativeEvidence ?? null),
+        e.actor ?? null, norm(e.trust ?? null),
       ]);
     }
   }
@@ -174,11 +277,20 @@ async function snapshot(store: IdentityStore): Promise<unknown> {
     return 0;
   });
 
+  const claim = (ev: (typeof events)[number]) => {
+    const out: Record<string, unknown> = {};
+    if (ev.trust !== null && ev.trust !== undefined) out.trust = ev.trust;
+    if (ev.claimType) out.claim_type = ev.claimType;
+    if (ev.evidenceRef) out.evidence_ref = ev.evidenceRef;
+    if (ev.previousClaimId !== null && ev.previousClaimId !== undefined) out.previous_claim_id = ev.previousClaimId;
+    return norm(out);
+  };
+
   return {
     entities,
     events: events.map((ev) => [
-      labels.get(ev.entityId) ?? ev.entityId, ev.kind, ev.runName ?? null, ev.actor ?? null,
-      norm(ev.payload ?? null),
+      labels.get(ev.entityId) ?? ev.entityId, ev.kind, norm(ev.runName ?? null), ev.actor ?? null,
+      norm(ev.payload ?? null), claim(ev),
     ]),
     edges,
   };
@@ -186,12 +298,14 @@ async function snapshot(store: IdentityStore): Promise<unknown> {
 
 async function run(scenario: Scenario, store: IdentityStore) {
   if (scenario.ops.length === 0) throw new Error(`${scenario.scenario} has no ops`);
-  const summaries = [];
+  const results: unknown[] = [];
   for (const op of scenario.ops) {
-    if (op.op !== "resolve") throw new Error(`unknown conformance op ${String(op.op)}`);
-    summaries.push(await applyResolve(store, op));
+    const handler = OPS[op.op];
+    if (handler === undefined) throw new Error(`no TypeScript handler for op ${op.op}`);
+    results.push(snake(await handler(store, op)));
   }
-  return { summaries, state: await snapshot(store) };
+  const norm = await normalizer(store);
+  return { summaries: results.map((r) => norm(r)), state: await snapshot(store) };
 }
 
 const index = JSON.parse(readFileSync(join(DIR, "index.json"), "utf8")) as { scenarios: string[] };

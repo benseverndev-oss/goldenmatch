@@ -59,17 +59,17 @@
   "expect": {
     "summaries": [
       {
-        "created": 1,
         "absorbed_records": 0,
-        "merged": 0,
-        "split": 0,
+        "conflicts_flagged": 1,
+        "created": 1,
+        "deterministic_merged": 0,
         "edges_added": 3,
         "events_emitted": 1,
+        "merged": 0,
         "records_upserted": 3,
-        "conflicts_flagged": 1,
         "relationships_added": 0,
         "relationships_deleted": 0,
-        "deterministic_merged": 0
+        "split": 0
       }
     ],
     "state": {
@@ -102,6 +102,9 @@
               "s:b",
               "s:c"
             ]
+          },
+          {
+            "trust": 0.5
           }
         ]
       ],
@@ -113,7 +116,9 @@
           "same_as",
           "r1",
           0.5,
-          null
+          null,
+          "pipeline",
+          0.5
         ],
         [
           "E1",
@@ -122,7 +127,9 @@
           "same_as",
           "r1",
           0.5,
-          null
+          null,
+          "pipeline",
+          0.5
         ],
         [
           "E1",
@@ -135,7 +142,9 @@
             "cluster_confidence": 0.5,
             "reason": "weak_cluster_bottleneck",
             "threshold": 0.6
-          }
+          },
+          "pipeline",
+          0.5
         ],
         [
           "E1",
@@ -144,7 +153,9 @@
           "same_as",
           "r1",
           0.5,
-          null
+          null,
+          "pipeline",
+          0.5
         ]
       ]
     }

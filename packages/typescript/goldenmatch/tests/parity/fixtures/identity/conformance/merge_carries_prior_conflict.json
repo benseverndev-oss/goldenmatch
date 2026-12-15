@@ -185,43 +185,43 @@
   "expect": {
     "summaries": [
       {
-        "created": 1,
         "absorbed_records": 0,
-        "merged": 0,
-        "split": 0,
+        "conflicts_flagged": 0,
+        "created": 1,
+        "deterministic_merged": 0,
         "edges_added": 3,
         "events_emitted": 1,
+        "merged": 0,
         "records_upserted": 3,
-        "conflicts_flagged": 0,
         "relationships_added": 0,
         "relationships_deleted": 0,
-        "deterministic_merged": 0
+        "split": 0
       },
       {
-        "created": 1,
         "absorbed_records": 0,
-        "merged": 0,
-        "split": 0,
+        "conflicts_flagged": 1,
+        "created": 1,
+        "deterministic_merged": 0,
         "edges_added": 1,
         "events_emitted": 1,
+        "merged": 0,
         "records_upserted": 2,
-        "conflicts_flagged": 1,
         "relationships_added": 0,
         "relationships_deleted": 0,
-        "deterministic_merged": 0
+        "split": 0
       },
       {
-        "created": 0,
         "absorbed_records": 0,
-        "merged": 1,
-        "split": 0,
+        "conflicts_flagged": 1,
+        "created": 0,
+        "deterministic_merged": 0,
         "edges_added": 10,
         "events_emitted": 2,
+        "merged": 1,
         "records_upserted": 5,
-        "conflicts_flagged": 1,
         "relationships_added": 0,
         "relationships_deleted": 0,
-        "deterministic_merged": 0
+        "split": 0
       }
     ],
     "state": {
@@ -265,6 +265,9 @@
               "s:b",
               "s:c"
             ]
+          },
+          {
+            "trust": 0.95
           }
         ],
         [
@@ -279,6 +282,9 @@
               "s:d",
               "s:e"
             ]
+          },
+          {
+            "trust": 0.5
           }
         ],
         [
@@ -292,6 +298,9 @@
             ],
             "cluster_id": 0,
             "member_count": 5
+          },
+          {
+            "trust": 0.9
           }
         ],
         [
@@ -301,6 +310,9 @@
           "pipeline",
           {
             "merged_into": "E1"
+          },
+          {
+            "trust": 0.9
           }
         ]
       ],
@@ -312,7 +324,9 @@
           "same_as",
           "r1",
           0.95,
-          null
+          null,
+          "pipeline",
+          0.95
         ],
         [
           "E1",
@@ -321,7 +335,9 @@
           "same_as",
           "r3",
           0.9,
-          null
+          null,
+          "pipeline",
+          0.9
         ],
         [
           "E1",
@@ -330,7 +346,9 @@
           "same_as",
           "r1",
           0.95,
-          null
+          null,
+          "pipeline",
+          0.95
         ],
         [
           "E1",
@@ -339,7 +357,9 @@
           "same_as",
           "r3",
           0.9,
-          null
+          null,
+          "pipeline",
+          0.9
         ],
         [
           "E1",
@@ -348,7 +368,9 @@
           "same_as",
           "r3",
           0.9,
-          null
+          null,
+          "pipeline",
+          0.9
         ],
         [
           "E1",
@@ -357,7 +379,9 @@
           "same_as",
           "r3",
           0.9,
-          null
+          null,
+          "pipeline",
+          0.9
         ],
         [
           "E1",
@@ -366,7 +390,9 @@
           "same_as",
           "r1",
           0.95,
-          null
+          null,
+          "pipeline",
+          0.95
         ],
         [
           "E1",
@@ -375,7 +401,9 @@
           "same_as",
           "r3",
           0.9,
-          null
+          null,
+          "pipeline",
+          0.9
         ],
         [
           "E1",
@@ -384,7 +412,9 @@
           "same_as",
           "r3",
           0.9,
-          null
+          null,
+          "pipeline",
+          0.9
         ],
         [
           "E1",
@@ -393,7 +423,9 @@
           "same_as",
           "r3",
           0.9,
-          null
+          null,
+          "pipeline",
+          0.9
         ],
         [
           "E1",
@@ -402,7 +434,9 @@
           "same_as",
           "r3",
           0.9,
-          null
+          null,
+          "pipeline",
+          0.9
         ],
         [
           "E1",
@@ -411,7 +445,9 @@
           "same_as",
           "r3",
           0.9,
-          null
+          null,
+          "pipeline",
+          0.9
         ],
         [
           "E1",
@@ -424,7 +460,9 @@
             "from_entity": "E2",
             "original_run": "r2",
             "reason": "carried_forward_from_merge"
-          }
+          },
+          "pipeline",
+          0.5
         ],
         [
           "E1",
@@ -433,7 +471,9 @@
           "same_as",
           "r3",
           0.9,
-          null
+          null,
+          "pipeline",
+          0.9
         ],
         [
           "E2",
@@ -446,7 +486,9 @@
             "cluster_confidence": 0.5,
             "reason": "weak_cluster_bottleneck",
             "threshold": 0.6
-          }
+          },
+          "pipeline",
+          0.5
         ],
         [
           "E2",
@@ -455,7 +497,9 @@
           "same_as",
           "r2",
           0.5,
-          null
+          null,
+          "pipeline",
+          0.5
         ]
       ]
     }

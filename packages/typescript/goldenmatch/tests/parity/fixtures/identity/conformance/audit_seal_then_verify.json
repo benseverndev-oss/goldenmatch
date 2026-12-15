@@ -1,0 +1,233 @@
+{
+  "scenario": "audit_seal_then_verify",
+  "semantic": "A.12",
+  "rule": "A seal covers every event so far and the chain verifies; a later seal chains onto it and covers the new events.",
+  "ops": [
+    {
+      "op": "resolve",
+      "run": "r1",
+      "rows": [
+        {
+          "pk": "a",
+          "name": "Ann Smith"
+        },
+        {
+          "pk": "b",
+          "name": "Ann Smyth"
+        }
+      ],
+      "clusters": [
+        {
+          "members": [
+            0,
+            1
+          ],
+          "confidence": 0.95,
+          "pair_scores": [
+            [
+              0,
+              1,
+              0.95
+            ]
+          ]
+        }
+      ],
+      "options": {
+        "source_pk_col": "pk"
+      }
+    },
+    {
+      "op": "seal",
+      "actor": "auditor"
+    },
+    {
+      "op": "resolve",
+      "run": "r2",
+      "rows": [
+        {
+          "pk": "a",
+          "name": "Ann Smith"
+        },
+        {
+          "pk": "b",
+          "name": "Ann Smyth"
+        },
+        {
+          "pk": "c",
+          "name": "Ann Smithe"
+        }
+      ],
+      "clusters": [
+        {
+          "members": [
+            0,
+            1,
+            2
+          ],
+          "confidence": 0.95,
+          "pair_scores": [
+            [
+              0,
+              1,
+              0.95
+            ],
+            [
+              0,
+              2,
+              0.95
+            ],
+            [
+              1,
+              2,
+              0.95
+            ]
+          ]
+        }
+      ],
+      "options": {
+        "source_pk_col": "pk"
+      }
+    },
+    {
+      "op": "seal",
+      "actor": "auditor"
+    },
+    {
+      "op": "verify"
+    }
+  ],
+  "expect": {
+    "summaries": [
+      {
+        "absorbed_records": 0,
+        "conflicts_flagged": 0,
+        "created": 1,
+        "deterministic_merged": 0,
+        "edges_added": 1,
+        "events_emitted": 1,
+        "merged": 0,
+        "records_upserted": 2,
+        "relationships_added": 0,
+        "relationships_deleted": 0,
+        "split": 0
+      },
+      {
+        "actor": "auditor",
+        "dataset": null,
+        "event_count": 1,
+        "last_event_id": "#0"
+      },
+      {
+        "absorbed_records": 1,
+        "conflicts_flagged": 0,
+        "created": 0,
+        "deterministic_merged": 0,
+        "edges_added": 2,
+        "events_emitted": 1,
+        "merged": 0,
+        "records_upserted": 3,
+        "relationships_added": 0,
+        "relationships_deleted": 0,
+        "split": 0
+      },
+      {
+        "actor": "auditor",
+        "dataset": null,
+        "event_count": 2,
+        "last_event_id": "#1"
+      },
+      {
+        "content_mismatches": [],
+        "events_checked": 2,
+        "missing_sealed_events": [],
+        "ok": true,
+        "seal_mismatches": [],
+        "seals_checked": 2
+      }
+    ],
+    "state": {
+      "entities": {
+        "E1": {
+          "status": "active",
+          "merged_into": null,
+          "records": [
+            "s:a",
+            "s:b",
+            "s:c"
+          ],
+          "golden_record": {
+            "name": "Ann Smithe",
+            "pk": "a"
+          }
+        }
+      },
+      "events": [
+        [
+          "E1",
+          "created",
+          "r1",
+          "pipeline",
+          {
+            "cluster_id": 0,
+            "member_count": 2,
+            "record_ids": [
+              "s:a",
+              "s:b"
+            ]
+          },
+          {
+            "trust": 0.95
+          }
+        ],
+        [
+          "E1",
+          "absorbed_record",
+          "r2",
+          "pipeline",
+          {
+            "cluster_id": 0,
+            "record_id": "s:c"
+          },
+          {
+            "trust": 0.95
+          }
+        ]
+      ],
+      "edges": [
+        [
+          "E1",
+          "s:a",
+          "s:b",
+          "same_as",
+          "r1",
+          0.95,
+          null,
+          "pipeline",
+          0.95
+        ],
+        [
+          "E1",
+          "s:a",
+          "s:c",
+          "same_as",
+          "r2",
+          0.95,
+          null,
+          "pipeline",
+          0.95
+        ],
+        [
+          "E1",
+          "s:b",
+          "s:c",
+          "same_as",
+          "r2",
+          0.95,
+          null,
+          "pipeline",
+          0.95
+        ]
+      ]
+    }
+  }
+}
