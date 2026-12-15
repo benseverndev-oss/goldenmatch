@@ -29,6 +29,7 @@ export const KERNEL_SLOT_VERSIONS = {
   fingerprint: 1,
   fsScore: 1,
   graph: 1,
+  identity: 1,
   keyIntegrity: 1,
   scorer: 1,
   sketch: 1,

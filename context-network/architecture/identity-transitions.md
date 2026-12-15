@@ -17,6 +17,8 @@ The create / absorb / merge decision (A.1 to A.3) is owned by the Rust crate
 module, one call per chunk of clusters, and falls back to `decide_action` in
 `goldenmatch/identity/transitions.py` when the wheel lacks it; the two must decide
 the same way (`tests/identity/test_transitions.py` checks them against each other).
+TypeScript calls the same core through `identity-wasm` and has no copy of the rule
+(`goldenmatch/core` callers enable it from `goldenmatch/core/identity-wasm`).
 The evidence that follows a decision (A.4, A.5) and `carried_conflicts` are still
 Python only. `apply_batch` does every read and write around them.
 

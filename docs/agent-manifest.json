@@ -10284,6 +10284,10 @@
       "path": "packages/rust/extensions/graph-wasm"
     },
     {
+      "name": "identity-wasm",
+      "path": "packages/rust/extensions/identity-wasm"
+    },
+    {
       "name": "infermap-core",
       "path": "packages/rust/extensions/infermap-core"
     },

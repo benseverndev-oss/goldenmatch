@@ -212,6 +212,11 @@ typescript:
   # wrapper change must re-run the TS lane's graph drift guard.
   - 'packages/rust/extensions/graph-core/**'
   - 'packages/rust/extensions/graph-wasm/**'
+  # Same for the identity decision core: resolveClusters has no TS copy of
+  # the rule, so a kernel or wrapper change must re-run the TS lane's
+  # identity drift guard + conformance suite.
+  - 'packages/rust/extensions/identity-core/**'
+  - 'packages/rust/extensions/identity-wasm/**'
   # Same for the fingerprint wasm core: a kernel or wrapper change
   # must re-run the TS lane's record-fingerprint drift guard.
   - 'packages/rust/extensions/fingerprint-core/**'
@@ -382,6 +387,13 @@ graph_wasm:
   - 'packages/rust/extensions/graph-core/**'
   - 'packages/rust/extensions/graph-wasm/**'
   - 'packages/typescript/goldenmatch/scripts/build_graph_wasm.mjs'
+identity_wasm:
+  # Gates the identity-core wasm rebuild + drift guard inside the
+  # typescript lane: the decision core, its wasm wrapper, or the embed
+  # script.
+  - 'packages/rust/extensions/identity-core/**'
+  - 'packages/rust/extensions/identity-wasm/**'
+  - 'packages/typescript/goldenmatch/scripts/build_identity_wasm.mjs'
 fingerprint_wasm:
   # Gates the (rust-toolchain-heavy) fingerprint wasm rebuild + drift
   # guard inside the typescript lane. Only fires when the fingerprint

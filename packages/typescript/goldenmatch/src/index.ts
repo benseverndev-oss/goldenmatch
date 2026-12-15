@@ -19,6 +19,11 @@
  *   produced identical clusters and pair scores to the pure-TS scorers at 2k /
  *   10k / 50k rows over 5 seeds, and ran 1.4-1.9x faster at 10k-50k (2026-12-11).
  *   The pure-TS scorers stay the fallback for scorers the kernel doesn't cover.
+ * - `identity_core`, the create / absorb / merge decision in `resolveClusters`.
+ *   This one has NO pure-TS fallback: identity-core is the only copy of the rule
+ *   (design docs/superpowers/specs/2026-12-15-identity-transition-core-design.md,
+ *   D2). From `goldenmatch/core`, import `goldenmatch/core/identity-wasm` and call
+ *   `enableIdentityWasm()` before resolving identities.
  *
  * Cost of this default: the bare `goldenmatch` bundle carries the inlined wasm
  * (fs ~490 KB + cluster ~65 KB + score ~1.97 MB of base64, ~670 KB of it after
@@ -47,13 +52,16 @@ export * from "./core/index.js";
 export { enableFsWasmScoring, disableFsWasmScoring } from "./core/fsScore.js";
 export { enableClusterWasm, disableClusterWasm } from "./core/clusterWasm.js";
 export { enableScoreWasm, disableScoreWasm } from "./core/scoreWasm.js";
+export { enableIdentityWasm, disableIdentityWasm } from "./core/identityWasm.js";
 
 import { enableFsWasmScoring as registerFsKernel } from "./core/fsScore.js";
 import { enableClusterWasm as registerClusterKernel } from "./core/clusterWasm.js";
 import { enableScoreWasm as registerScoreKernel } from "./core/scoreWasm.js";
+import { enableIdentityWasm as registerIdentityKernel } from "./core/identityWasm.js";
 
 // Batteries-included default: register the shared kernels. Idempotent; no wasm
 // is instantiated until a kernel is first called.
 registerFsKernel();
 registerClusterKernel();
 registerScoreKernel();
+registerIdentityKernel();
