@@ -8,6 +8,15 @@ follows [Semantic Versioning](https://semver.org/).
 > This file was started at 0.7.0. Releases before that are not reconstructed
 > here — see `git log -- packages/typescript/infermap` for the earlier history.
 
+## [0.8.5](https://github.com/benseverndev-oss/goldenmatch/compare/infermap-js-v0.8.4...infermap-js-v0.8.5) (2026-12-15)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * goldenmatch bumped to 1.31.1
+
 ## [0.8.4](https://github.com/benseverndev-oss/goldenmatch/compare/infermap-js-v0.8.3...infermap-js-v0.8.4) (2026-12-15)
 
 
