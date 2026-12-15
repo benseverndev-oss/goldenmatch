@@ -78,7 +78,7 @@ jobs:
           set -euo pipefail
           for R in base head; do
             ( cd "$R"
-              uv sync --all-packages --no-install-package goldenmatch-native --no-install-package goldenflow-native
+              uv sync --all-packages --extra postgres --no-install-package goldenmatch-native --no-install-package goldenflow-native
               uv run python scripts/build_native.py
               echo "$R: $(git rev-parse --short HEAD) identity core: $(uv run python -c 'import goldenmatch._native as n; print(hasattr(n, "identity_decide_clusters"))')" )
           done
