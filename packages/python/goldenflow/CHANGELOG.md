@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.3.0](https://github.com/benseverndev-oss/goldenmatch/compare/goldenflow-v2.2.0...goldenflow-v2.3.0) (2026-12-15)
+
+
+### Features
+
+* **goldenmatch:** run summaries and notices on the Python API and CLI (ADR 0071 PR 2) ([#3386](https://github.com/benseverndev-oss/goldenmatch/issues/3386)) ([50d2fbd](https://github.com/benseverndev-oss/goldenmatch/commit/50d2fbdf73bf2ccea02f2fde70efad1589ecc2f5))
+
 ## [Unreleased]
 
 ### Fixed
