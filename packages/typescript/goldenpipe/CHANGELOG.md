@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.5.6](https://github.com/benseverndev-oss/goldenmatch/compare/goldenpipe-js-v0.5.5...goldenpipe-js-v0.5.6) (2026-12-15)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * goldenmatch bumped to 1.31.1
+    * infermap bumped to 0.8.4
+
 ## [0.5.5](https://github.com/benseverndev-oss/goldenmatch/compare/goldenpipe-js-v0.5.4...goldenpipe-js-v0.5.5) (2026-12-15)
 
 
