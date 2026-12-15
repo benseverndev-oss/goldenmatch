@@ -20,7 +20,7 @@
 import { pairKey, parsePairKey } from "../cluster.js";
 import { recordFingerprint } from "../record-fingerprint.js";
 import { newEntityId } from "./new-entity-id.js";
-import type { ClusterInfo, Row } from "../types.js";
+import type { ClusterInfo, PairKey, Row } from "../types.js";
 import type { IdentityStore } from "./types.js";
 
 export interface ResolveSummary {
@@ -50,6 +50,8 @@ export interface ResolveOptions {
   readonly sourcePkCol?: string | null;
   readonly emitSingletons?: boolean;
   readonly weakConfidenceThreshold?: number;
+  /** Who made the change, stamped on every event and edge (Python's `actor`). */
+  readonly actor?: string;
 }
 
 function emptySummary(): ResolveSummary {
@@ -122,6 +124,7 @@ export async function resolveClusters(
     sourcePkCol = null,
     emitSingletons = true,
     weakConfidenceThreshold = 0.6,
+    actor = "pipeline",
   } = opts;
 
   const summary = emptySummary();
@@ -151,8 +154,13 @@ export async function resolveClusters(
       pk = String(pkVal);
       recId = `${source}:${pk}`;
     } else {
-      recId = await recordFingerprint({ ...payload, __source__: source });
-      pk = recId.startsWith(`${source}:`) ? recId.slice(source.length + 1) : recId;
+      // The canonical cross-surface content id, as Python's
+      // `_record_id_candidates`: "<source>:h1:<first 12 hex of the fingerprint>".
+      // It used to be the bare 64-hex fingerprint, so a no-PK record got a
+      // different id here than in Python and their identity DBs disagreed.
+      const fingerprint = await recordFingerprint({ ...payload, __source__: source });
+      recId = `${source}:h1:${fingerprint.slice(0, 12)}`;
+      pk = recId.slice(source.length + 1);
     }
     rowIdToIndex.set(rid, i);
     rowIdToRecId.set(rid, recId);
@@ -191,6 +199,12 @@ export async function resolveClusters(
     const golden = goldenFromMembers(rows, rowIdToIndex, members);
     const now = new Date();
     let entityId: string;
+    // Python's `structural_change` / `changed_records`: evidence is written only
+    // for a run that created, merged, or absorbed at least one new record, and
+    // only for pairs touching a record it changed.
+    let structuralChange = false;
+    let changedRecords = new Set<string>();
+    let mergedLosers: string[] = [];
 
     if (uniqueEntities.length === 0) {
       // create
@@ -214,10 +228,14 @@ export async function resolveClusters(
           runName,
           dataset,
           recordedAt: now,
+          actor,
+          trust: confidence,
         });
         summary.eventsEmitted += 1;
       }
       summary.created += 1;
+      structuralChange = true;
+      changedRecords = new Set(recordIds);
     } else if (uniqueEntities.length === 1) {
       // absorb
       entityId = uniqueEntities[0]!;
@@ -242,11 +260,17 @@ export async function resolveClusters(
             runName,
             dataset,
             recordedAt: now,
+            actor,
+            trust: confidence,
           });
           summary.eventsEmitted += 1;
           summary.absorbedRecords += 1;
+          changedRecords.add(rid);
         }
       }
+      // Only records this run actually added get evidence; a pure
+      // re-observation writes nothing (#2197).
+      structuralChange = changedRecords.size > 0;
     } else {
       // merge: winner = most members in this cluster, tie-break oldest createdAt.
       const counts = new Map<string, number>();
@@ -281,6 +305,8 @@ export async function resolveClusters(
         runName,
         dataset,
         recordedAt: now,
+        actor,
+        trust: confidence,
       });
       summary.eventsEmitted += 1;
       for (const loser of losers) {
@@ -293,10 +319,15 @@ export async function resolveClusters(
           runName,
           dataset,
           recordedAt: now,
+          actor,
+          trust: confidence,
         });
         summary.eventsEmitted += 1;
       }
       summary.merged += 1;
+      structuralChange = true;
+      changedRecords = new Set(recordIds);
+      mergedLosers = losers;
 
       // Reassign loser records to the winner before re-upserting cluster rows.
       const loserSet = new Set(losers);
@@ -329,12 +360,14 @@ export async function resolveClusters(
       existingById.set(rid, entityId);
     }
 
-    // 3d. SAME_AS evidence edges for every scored within-cluster pair.
-    for (const [pk, score] of info.pairScores) {
+    // 3d. SAME_AS evidence edges for the scored within-cluster pairs this run
+    // changed (#2197: an unchanged cluster re-observed writes nothing).
+    for (const [pk, score] of structuralChange ? info.pairScores : new Map<PairKey, number>()) {
       const [a, b] = parsePairKey(pk);
       const ra = rowIdToRecId.get(a);
       const rb = rowIdToRecId.get(b);
       if (!ra || !rb) continue;
+      if (!changedRecords.has(ra) && !changedRecords.has(rb)) continue;
       await store.addEdge({
         edgeId: null,
         entityId,
@@ -349,12 +382,15 @@ export async function resolveClusters(
         runName,
         dataset,
         recordedAt: now,
+        actor,
+        trust: score,
       });
       summary.edgesAdded += 1;
     }
 
     // 3e. Weak-bottleneck conflict edge (v2.1).
     if (
+      structuralChange &&
       weakConfidenceThreshold > 0 &&
       confidence !== null &&
       confidence < weakConfidenceThreshold &&
@@ -383,6 +419,38 @@ export async function resolveClusters(
           runName,
           dataset,
           recordedAt: now,
+          actor,
+          trust: bScore,
+        });
+        summary.conflictsFlagged += 1;
+      }
+    }
+
+    // 3f. A merge carries each loser's conflicts_with edges forward onto the
+    // winner, so a steward re-verifies them after the merge (Python v2.1).
+    for (const loser of mergedLosers) {
+      for (const prior of await store.edgesForEntity(loser)) {
+        if (prior.kind !== "conflicts_with") continue;
+        await store.addEdge({
+          edgeId: null,
+          entityId,
+          recordAId: prior.recordAId,
+          recordBId: prior.recordBId,
+          kind: "conflicts_with",
+          score: prior.score,
+          matchkeyName: prior.matchkeyName,
+          fieldScores: null,
+          negativeEvidence: {
+            reason: "carried_forward_from_merge",
+            from_entity: loser,
+            original_run: prior.runName,
+          },
+          controllerSnapshot: null,
+          runName,
+          dataset,
+          recordedAt: now,
+          actor,
+          trust: prior.score,
         });
         summary.conflictsFlagged += 1;
       }

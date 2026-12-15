@@ -519,3 +519,34 @@ weaknesses:
       nothing to measure in the current set.
     evidence:
       - parity/goldenmatch.yaml
+  - id: identity-transitions-two-hand-implementations
+    tenet: T1
+    severity: medium   # two hand-written owners of identity-transition semantics; the
+                       # shared conformance suite now holds them together, a single
+                       # owner is the gated Phase B of the design below
+    declared: true
+    title: "Identity-transition logic has two hand-written implementations (Python + the TS port)"
+    detail: >-
+      create / absorb / merge / conflict decisions, and manual merge / split / claim /
+      mediation, live in Python (identity/resolve.py, query.py, mediation.py) and in a
+      hand port in TypeScript (src/core/identity/resolve.ts, query.ts, mediation.ts).
+      Until 2026-12-15 nothing shared checked them against each other beyond one
+      structural fixture, and the first run of the shared identity conformance suite
+      found five divergences in TS, all fixed in the same change: re-observed clusters
+      wrote a new same_as edge every run (Python fixed this in #2197); a merge dropped the
+      loser's conflicts_with edges instead of carrying them to the winner; events and
+      edges carried no actor; no-PK record ids were the bare 64-hex fingerprint instead
+      of the canonical "<source>:h1:<12>" (so Python and TS identity DBs disagreed on the
+      same record); and the in-memory store de-duplicated edges without `kind`, dropping a
+      pair's conflicts_with edge when it also had a same_as edge. The suite now runs both
+      languages on every change (Python on SQLite + Postgres, TS on in-memory + SQLite).
+      Python features TS does not have are declared per scenario as not ported, not
+      silently absent. Single-sourcing into a Rust identity-transition core is Phase B of
+      docs/superpowers/specs/2026-12-15-identity-transition-core-design.md, gated on
+      owner decisions D1/D2 there.
+    evidence:
+      - packages/typescript/goldenmatch/tests/parity/fixtures/identity/conformance/index.json
+      - packages/typescript/goldenmatch/tests/parity/identity-conformance.test.ts
+      - packages/python/goldenmatch/tests/identity/test_conformance.py
+      - packages/python/goldenmatch/scripts/emit_identity_conformance.py
+      - docs/superpowers/specs/2026-12-15-identity-transition-core-design.md
