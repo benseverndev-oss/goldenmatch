@@ -43,8 +43,8 @@ def test_the_candidate_set_is_a_minority_of_modules():
     assert 0 < len(cands) < 300
 
 
-def test_real_ast_graph_yields_133_unimported() -> None:
-    """Verify the production AST graph passes validation and yields exactly 133.
+def test_real_ast_graph_yields_134_unimported() -> None:
+    """Verify the production AST graph passes validation and yields exactly 134.
 
     134 (down from the codemap-backed source's 176) was the measured effect of
     switching sources: 42 of the codemap's 176 were false candidates -- modules
@@ -59,9 +59,14 @@ def test_real_ast_graph_yields_133_unimported() -> None:
     `goldenmatch.output.contract` (ADR 0071) was briefly the 134th: PR 1 of the
     output contract landed it with no importer, and PR 2 wired the API and CLI
     onto it.
+
+    134: `goldenmatch.identity._conformance` (2026-12-15), the identity conformance
+    suite's executor. Only the fixture emitter script and the conformance tests
+    import it, by design, so it has no importer inside the package. Allowlisted in
+    parity/dead_code/goldenmatch.yaml.
     """
     cands = unimported_modules()
-    assert len(cands) == 133
+    assert len(cands) == 134
 
 
 def test_missing_package_raises() -> None:

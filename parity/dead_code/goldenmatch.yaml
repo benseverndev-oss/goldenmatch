@@ -33,3 +33,6 @@ goldenmatch.db.alembic.versions.0004_claim_authority: "surface -- Alembic migrat
 # -- maintenance regeneration scripts (run by hand to refresh committed reference data)
 goldenmatch.refdata.scripts: "surface -- maintenance package (regen scripts, not runtime)"
 goldenmatch.refdata.scripts.fetch_census_surnames: "surface -- maintenance regen script"
+
+# -- identity conformance executor: reached only from the fixture emitter and the conformance tests
+goldenmatch.identity._conformance: "surface -- conformance-suite executor (scripts/emit_identity_conformance.py + tests/identity/test_conformance.py), not runtime"
