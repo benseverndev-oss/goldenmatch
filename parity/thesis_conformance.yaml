@@ -550,12 +550,18 @@ weaknesses:
       (2026-12-15): TS runs the same core through identity-wasm and its hand-written
       decision is DELETED (no TS fallback); the batteries entry registers it, and
       goldenmatch/core callers enable it from goldenmatch/core/identity-wasm or
-      resolveClusters throws IdentityWasmRequiredError (goldenmatch-js 2.0.0). Still
-      open: evidence selection, conflict carry-forward and the manual operations are
-      Python + TS.
+      resolveClusters throws IdentityWasmRequiredError (goldenmatch-js 2.0.0). B4
+      (2026-12-15): the manual operations' decisions (merge, split, claim, claim
+      lifecycle, mediation, open conflicts) are owned by identity-core's ops module;
+      Python routes through identity_manual_op with manual_ops.py as the checked
+      fallback. Still open: TS manual operations are a hand port until B5 routes them
+      through identity-wasm; evidence selection and conflict carry-forward stay host
+      code by design (a per-pair filter cheaper to run than to cross a boundary).
     evidence:
       - packages/rust/extensions/identity-core/src/lib.rs
       - packages/python/goldenmatch/tests/identity/test_transitions.py
+      - packages/rust/extensions/identity-core/src/ops.rs
+      - packages/python/goldenmatch/tests/identity/test_manual_ops.py
       - packages/rust/extensions/identity-wasm/src/lib.rs
       - packages/typescript/goldenmatch/src/core/identityWasm.ts
       - packages/typescript/goldenmatch/tests/unit/identity-wasm.test.ts

@@ -183,10 +183,8 @@ def _run_real_coverage(src: Path, tests: Path) -> Path:
     env = {**os.environ, "COVERAGE_FILE": str(data_file), "PYTHONPATH": str(src)}
     result = subprocess.run(
         [
-            "uv",
-            "run",
-            "--with",
-            "pytest-cov",
+            sys.executable,
+            "-m",
             "pytest",
             str(tests),
             "--cov=.",
@@ -447,10 +445,15 @@ def test_the_real_alias_score_matrix_claim_resolves_via_coverage():
 
     scratch = goldenmatch_src.parent  # packages/python/goldenmatch
     data_file = scratch / "coverage_alias_probe.dat"
+    # The test's own interpreter, never `uv run`: inside the workspace a plain
+    # `uv run` re-syncs the project, which builds goldenmatch-native from Rust
+    # source (the CI job installs everything else but skips it). That build
+    # took ~100-140 s against this call's 120 s timeout, so the test flaked
+    # whenever the native crate changed and the compile cache missed.
     result = subprocess.run(
         [
-            "uv",
-            "run",
+            sys.executable,
+            "-m",
             "pytest",
             "tests/test_semantic_scorers.py",
             "--cov=goldenmatch",

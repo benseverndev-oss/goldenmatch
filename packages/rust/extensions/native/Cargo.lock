@@ -555,6 +555,9 @@ dependencies = [
 [[package]]
 name = "goldenmatch-identity-core"
 version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
 
 [[package]]
 name = "goldenmatch-key-integrity-core"

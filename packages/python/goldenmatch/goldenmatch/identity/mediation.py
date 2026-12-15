@@ -34,6 +34,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
+from goldenmatch.identity.manual_ops import manual_op
 from goldenmatch.identity.model import (
     EdgeKind,
     EventKind,
@@ -51,10 +52,6 @@ class ConflictResolution(StrEnum):
     SAME = "same"          # confirmed one person -> keep entity intact
     DISTINCT = "distinct"  # confirmed over-merge -> split the record out
     DEFER = "defer"        # needs more info -> stays open
-
-
-# Verdicts that CLOSE a conflict (remove it from the open queue).
-_TERMINAL = frozenset({ConflictResolution.SAME.value, ConflictResolution.DISTINCT.value})
 
 
 @dataclass
@@ -93,26 +90,30 @@ class MediationVerdict:
 # ── Verdict storage / lookup ────────────────────────────────────────────────
 
 
-def _latest_verdicts(
-    store: IdentityStore, dataset: str | None,
-) -> dict[tuple[str, str], MediationVerdict]:
-    """Most-recent verdict per canonical record pair (verdict edges are stored
-    newest-first; the first one we see for a pair wins)."""
-    out: dict[tuple[str, str], MediationVerdict] = {}
-    for e in store.edges_by_kind(EdgeKind.MEDIATION_VERDICT.value, dataset=dataset):
-        pair = canon_record_pair(e.record_a_id, e.record_b_id)
-        if pair in out:
-            continue  # edges_by_kind is recorded_at DESC -> first = latest
-        ne = e.negative_evidence or {}
-        out[pair] = MediationVerdict(
-            record_a_id=e.record_a_id,
-            record_b_id=e.record_b_id,
-            resolution=str(ne.get("resolution", "")),
-            steward=ne.get("steward"),
-            reason=ne.get("reason"),
-            resolved_at=e.recorded_at,
-        )
-    return out
+def _verdict_rows(store: IdentityStore, dataset: str | None) -> list[list[str]]:
+    """``[a, b, resolution]`` per verdict edge, newest first (``edges_by_kind`` is
+    ``recorded_at DESC``), for identity-core to pick the latest per pair."""
+    return [
+        [e.record_a_id, e.record_b_id, str((e.negative_evidence or {}).get("resolution", ""))]
+        for e in store.edges_by_kind(EdgeKind.MEDIATION_VERDICT.value, dataset=dataset)
+    ]
+
+
+def _classify(
+    store: IdentityStore,
+    dataset: str | None,
+    conflicts: list[EvidenceEdge],
+    include_deferred: bool,
+) -> dict[str, Any]:
+    """identity-core's open-conflict items (indexes into ``conflicts``) and the
+    summary counts. One item per canonical pair (the newest edge); ``same`` and
+    ``distinct`` close a pair; ``defer`` keeps it open but marked."""
+    return manual_op({
+        "op": "conflicts",
+        "conflicts": [[e.record_a_id, e.record_b_id] for e in conflicts],
+        "verdicts": _verdict_rows(store, dataset),
+        "include_deferred": include_deferred,
+    })
 
 
 def pair_verdict(
@@ -123,15 +124,12 @@ def pair_verdict(
     dataset: str | None = None,
 ) -> ConflictResolution | None:
     """The current verdict on a record pair, or ``None`` if never mediated."""
-    v = _latest_verdicts(store, dataset).get(
-        canon_record_pair(record_a_id, record_b_id)
-    )
-    if v is None or not v.resolution:
-        return None
-    try:
-        return ConflictResolution(v.resolution)
-    except ValueError:
-        return None
+    decision = manual_op({
+        "op": "pair_verdict", "a": record_a_id, "b": record_b_id,
+        "verdicts": _verdict_rows(store, dataset),
+    })
+    res = decision.get("resolution")
+    return ConflictResolution(res) if res else None
 
 
 # ── Queue ───────────────────────────────────────────────────────────────────
@@ -150,22 +148,12 @@ def open_conflicts(
     wins if a pair was flagged in several runs). ``include_deferred=False`` also
     hides pairs already marked ``defer``.
     """
-    verdicts = _latest_verdicts(store, dataset)
-    seen: set[tuple[str, str]] = set()
+    conflicts = store.find_conflicts(dataset=dataset)  # recorded_at DESC
+    decision = _classify(store, dataset, conflicts, include_deferred)
     items: list[ConflictItem] = []
-    for e in store.find_conflicts(dataset=dataset):  # recorded_at DESC
-        pair = canon_record_pair(e.record_a_id, e.record_b_id)
-        if pair in seen:
-            continue
-        seen.add(pair)
-        v = verdicts.get(pair)
-        deferred = False
-        if v is not None and v.resolution in _TERMINAL:
-            continue  # already adjudicated -> closed
-        if v is not None and v.resolution == ConflictResolution.DEFER.value:
-            deferred = True
-            if not include_deferred:
-                continue
+    for item in decision["items"]:
+        e = conflicts[item["index"]]
+        deferred = bool(item["deferred"])
         ne = e.negative_evidence or {}
         items.append(ConflictItem(
             record_a_id=e.record_a_id,
@@ -209,14 +197,6 @@ def mediate_conflict(
     ``config`` (a ``MediationConfig``) supplies the ``apply`` default; an explicit
     ``apply`` keyword always wins.
     """
-    try:
-        res = ConflictResolution(str(resolution))
-    except ValueError as exc:
-        raise ValueError(
-            f"Invalid resolution {resolution!r}; must be one of "
-            f"{[r.value for r in ConflictResolution]}"
-        ) from exc
-
     if config is not None and apply is True:
         apply = config.auto_apply
 
@@ -224,6 +204,23 @@ def mediate_conflict(
         store.find_entity_by_record(record_a_id)
         or store.find_entity_by_record(record_b_id)
     )
+    # Only split record_b if it's actually in this entity (idempotent).
+    rec_b = store.get_record(record_b_id) if entity_id is not None else None
+    decision = manual_op({
+        "op": "mediate",
+        "resolution": str(resolution),
+        "apply": bool(apply),
+        "entity_known": entity_id is not None,
+        "record_b_in_entity": rec_b is not None and rec_b.entity_id == entity_id,
+    })
+    if decision.get("error") == "invalid_resolution":
+        raise ValueError(
+            f"Invalid resolution {resolution!r}; must be one of "
+            f"{[r.value for r in ConflictResolution]}"
+        )
+    if "error" in decision:
+        raise RuntimeError(f"identity-core refused a mediation: {decision}")
+    res = ConflictResolution(decision["resolution"])
     now = datetime.now()
     # Provenance (#1075/#1078): attribute the verdict. Falls back to the steward
     # id when no explicit actor is given.
@@ -254,19 +251,17 @@ def mediate_conflict(
 
     # 2. Act on it.
     action: dict[str, Any] = {"type": "none"}
-    if res == ConflictResolution.DISTINCT and apply and entity_id is not None:
+    if decision["split"]:
         from goldenmatch.identity.query import manual_split
 
-        # Only split record_b if it's actually in this entity (idempotent).
-        rec_b = store.get_record(record_b_id)
-        if rec_b is not None and rec_b.entity_id == entity_id:
-            split = manual_split(
-                store, entity_id, [record_b_id],
-                reason=reason or "conflict_mediation:distinct",
-                run_name=verdict_run,
-                actor=actor, trust=trust,
-            )
-            action = {"type": "split", **split}
+        assert entity_id is not None
+        split = manual_split(
+            store, entity_id, [record_b_id],
+            reason=reason or "conflict_mediation:distinct",
+            run_name=verdict_run,
+            actor=actor, trust=trust,
+        )
+        action = {"type": "split", **split}
 
     # 3. Audit event on the (origin) entity.
     if entity_id is not None:
@@ -308,27 +303,5 @@ def mediation_summary(
     """Roll-up of the conflict feed: how many are open, deferred, and resolved
     each way. ``open`` excludes terminally-resolved pairs; ``deferred`` is the
     subset of open with a standing ``defer`` verdict."""
-    verdicts = _latest_verdicts(store, dataset)
-    conflict_pairs = {
-        canon_record_pair(e.record_a_id, e.record_b_id)
-        for e in store.find_conflicts(dataset=dataset)
-    }
-    same = distinct = deferred = open_count = 0
-    for pair in conflict_pairs:
-        v = verdicts.get(pair)
-        if v is None or not v.resolution:
-            open_count += 1
-        elif v.resolution == ConflictResolution.SAME.value:
-            same += 1
-        elif v.resolution == ConflictResolution.DISTINCT.value:
-            distinct += 1
-        elif v.resolution == ConflictResolution.DEFER.value:
-            deferred += 1
-            open_count += 1
-    return {
-        "total": len(conflict_pairs),
-        "open": open_count,
-        "deferred": deferred,
-        "resolved_same": same,
-        "resolved_distinct": distinct,
-    }
+    conflicts = store.find_conflicts(dataset=dataset)
+    return dict(_classify(store, dataset, conflicts, True)["summary"])

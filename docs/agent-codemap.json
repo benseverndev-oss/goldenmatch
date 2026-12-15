@@ -4,7 +4,7 @@
   "packages": {
     "goldenmatch": {
       "root": "packages/python/goldenmatch/goldenmatch",
-      "module_count": 491,
+      "module_count": 492,
       "modules": [
         {
           "module": "goldenmatch",
@@ -6569,6 +6569,21 @@
           ]
         },
         {
+          "module": "goldenmatch.identity.manual_ops",
+          "file": "packages/python/goldenmatch/goldenmatch/identity/manual_ops.py",
+          "purpose": "Decisions for the manual identity operations, owned by ``identity-core``.",
+          "defines": [
+            "_canon",
+            "_err",
+            "_latest",
+            "manual_op",
+            "python_op"
+          ],
+          "imports": [
+            "goldenmatch.core._native_loader"
+          ]
+        },
+        {
           "module": "goldenmatch.identity.mediation",
           "file": "packages/python/goldenmatch/goldenmatch/identity/mediation.py",
           "purpose": "Conflict mediation workflow -- Identity v3 (#1113, epic #1108).",
@@ -6576,7 +6591,8 @@
             "ConflictItem",
             "ConflictResolution",
             "MediationVerdict",
-            "_latest_verdicts",
+            "_classify",
+            "_verdict_rows",
             "mediate_conflict",
             "mediation_summary",
             "open_conflicts",
@@ -6584,6 +6600,7 @@
           ],
           "imports": [
             "goldenmatch.config.schemas",
+            "goldenmatch.identity.manual_ops",
             "goldenmatch.identity.model",
             "goldenmatch.identity.query",
             "goldenmatch.identity.store"
@@ -6694,9 +6711,9 @@
           "purpose": "Read-side API for the Identity Graph.",
           "defines": [
             "IdentityView",
+            "_check_claim_lifecycle",
             "_emit_claim_lifecycle",
-            "_require_active_entity",
-            "_resolve_prior_claim",
+            "_raise_unexpected",
             "amend_claim",
             "claim_record",
             "find_by_record",
@@ -6710,6 +6727,7 @@
             "revoke_claim"
           ],
           "imports": [
+            "goldenmatch.identity.manual_ops",
             "goldenmatch.identity.model",
             "goldenmatch.identity.store"
           ]
