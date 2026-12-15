@@ -1,0 +1,112 @@
+{
+  "scenario": "create_without_singletons",
+  "semantic": "A.1",
+  "rule": "With emit_singletons off, a singleton cluster creates no entity.",
+  "ops": [
+    {
+      "op": "resolve",
+      "run": "r1",
+      "rows": [
+        {
+          "pk": "a",
+          "name": "Ann Smith"
+        },
+        {
+          "pk": "b",
+          "name": "Ann Smyth"
+        },
+        {
+          "pk": "c",
+          "name": "Ann Smithe"
+        }
+      ],
+      "clusters": [
+        {
+          "members": [
+            0,
+            1
+          ],
+          "confidence": 0.95,
+          "pair_scores": [
+            [
+              0,
+              1,
+              0.95
+            ]
+          ]
+        },
+        {
+          "members": [
+            2
+          ],
+          "confidence": 1.0,
+          "pair_scores": []
+        }
+      ],
+      "options": {
+        "source_pk_col": "pk",
+        "emit_singletons": false
+      }
+    }
+  ],
+  "expect": {
+    "summaries": [
+      {
+        "created": 1,
+        "absorbed_records": 0,
+        "merged": 0,
+        "split": 0,
+        "edges_added": 1,
+        "events_emitted": 1,
+        "records_upserted": 2,
+        "conflicts_flagged": 0,
+        "relationships_added": 0,
+        "relationships_deleted": 0,
+        "deterministic_merged": 0
+      }
+    ],
+    "state": {
+      "entities": {
+        "E1": {
+          "status": "active",
+          "merged_into": null,
+          "records": [
+            "s:a",
+            "s:b"
+          ],
+          "golden_record": {
+            "name": "Ann Smith",
+            "pk": "a"
+          }
+        }
+      },
+      "events": [
+        [
+          "E1",
+          "created",
+          "r1",
+          "pipeline",
+          {
+            "cluster_id": 0,
+            "member_count": 2,
+            "record_ids": [
+              "s:a",
+              "s:b"
+            ]
+          }
+        ]
+      ],
+      "edges": [
+        [
+          "E1",
+          "s:a",
+          "s:b",
+          "same_as",
+          "r1",
+          0.95,
+          null
+        ]
+      ]
+    }
+  }
+}

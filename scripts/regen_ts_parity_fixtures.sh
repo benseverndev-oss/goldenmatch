@@ -90,6 +90,7 @@ $PY "$GM/scripts/emit_config_edits_fixture.py"
 $PY "$GM/scripts/emit_config_optimizer_fixture.py"
 $PY "$GM/scripts/emit_pprl_fixture.py"
 $PY "$GM/scripts/emit_resolve_fixture.py"
+$PY "$GM/scripts/emit_identity_conformance.py"
 
 echo "== goldenmatch: autoconfig-verify (allowlisted; regenerated for completeness) =="
 $PY "$GM/tests/parity/export_ts_fixtures.py"

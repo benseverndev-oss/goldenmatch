@@ -6,13 +6,12 @@ compute->control handoff to be an EXPLICIT, VERSIONED batch rather than the loos
 in-memory args `resolve_clusters` took (`controller_snapshot: dict`, `run_name: str`,
 … plus an env-only residency knob). This module introduces that contract object.
 
-Scope of C1 (this file): the **metadata + config** half of the seam -- the fields
-that were loose args -- plus the frame-residency budget (`flush_rows`) as a first-class
-CONTRACT TERM instead of a bare env read. The bulk DATA (records / clusters /
-pair-evidence frames) still flows to `resolve_clusters` as frames for now; folding those
-arrays into the batch, and extracting an `apply_batch(store, batch)` body, is the C1
-follow-on (kept separate to keep this change byte-identical -- `resolve_clusters` builds
-a batch from its kwargs when none is passed, so every current caller is unchanged).
+The batch carries both halves of the seam: the **metadata + config** fields that were
+loose args, with the frame-residency budget (`flush_rows`) as a first-class CONTRACT TERM
+instead of a bare env read, and the bulk DATA (cluster partition, record frame,
+scored-pair stream, pair-score view), attached with `with_data`. `apply_batch(store,
+batch)` in `resolve.py` consumes it. `resolve_clusters` is the adapter: it builds a
+batch from its kwargs when none is passed, so every older caller is unchanged.
 
 Bumping `CONTRACT_VERSION` is required for any field change; the version travels on the
 object so a persisted or logged batch is self-describing.

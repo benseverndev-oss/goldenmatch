@@ -4,7 +4,7 @@
   "packages": {
     "goldenmatch": {
       "root": "packages/python/goldenmatch/goldenmatch",
-      "module_count": 489,
+      "module_count": 490,
       "modules": [
         {
           "module": "goldenmatch",
@@ -6469,6 +6469,23 @@
             "goldenmatch.identity.stitching",
             "goldenmatch.identity.store",
             "goldenmatch.identity.survivorship"
+          ]
+        },
+        {
+          "module": "goldenmatch.identity._conformance",
+          "file": "packages/python/goldenmatch/goldenmatch/identity/_conformance.py",
+          "purpose": "Run identity conformance scenarios and snapshot the result.",
+          "defines": [
+            "_all_identities",
+            "_clusters",
+            "_op_resolve",
+            "_rows_table",
+            "run_scenario",
+            "snapshot"
+          ],
+          "imports": [
+            "goldenmatch.identity.model",
+            "goldenmatch.identity.resolve"
           ]
         },
         {

@@ -1,0 +1,140 @@
+{
+  "scenario": "weak_threshold_zero_disables",
+  "semantic": "A.5",
+  "rule": "weak_confidence_threshold 0 turns the weak-cluster conflict off.",
+  "ops": [
+    {
+      "op": "resolve",
+      "run": "r1",
+      "rows": [
+        {
+          "pk": "a",
+          "name": "Ann Smith"
+        },
+        {
+          "pk": "b",
+          "name": "Ann Smyth"
+        },
+        {
+          "pk": "c",
+          "name": "Ann Smithe"
+        }
+      ],
+      "clusters": [
+        {
+          "members": [
+            0,
+            1,
+            2
+          ],
+          "confidence": 0.5,
+          "pair_scores": [
+            [
+              0,
+              1,
+              0.5
+            ],
+            [
+              0,
+              2,
+              0.5
+            ],
+            [
+              1,
+              2,
+              0.5
+            ]
+          ],
+          "bottleneck_pair": [
+            1,
+            2
+          ]
+        }
+      ],
+      "options": {
+        "source_pk_col": "pk",
+        "weak_confidence_threshold": 0
+      }
+    }
+  ],
+  "expect": {
+    "summaries": [
+      {
+        "created": 1,
+        "absorbed_records": 0,
+        "merged": 0,
+        "split": 0,
+        "edges_added": 3,
+        "events_emitted": 1,
+        "records_upserted": 3,
+        "conflicts_flagged": 0,
+        "relationships_added": 0,
+        "relationships_deleted": 0,
+        "deterministic_merged": 0
+      }
+    ],
+    "state": {
+      "entities": {
+        "E1": {
+          "status": "active",
+          "merged_into": null,
+          "records": [
+            "s:a",
+            "s:b",
+            "s:c"
+          ],
+          "golden_record": {
+            "name": "Ann Smithe",
+            "pk": "a"
+          }
+        }
+      },
+      "events": [
+        [
+          "E1",
+          "created",
+          "r1",
+          "pipeline",
+          {
+            "cluster_id": 0,
+            "member_count": 3,
+            "record_ids": [
+              "s:a",
+              "s:b",
+              "s:c"
+            ]
+          }
+        ]
+      ],
+      "edges": [
+        [
+          "E1",
+          "s:a",
+          "s:b",
+          "same_as",
+          "r1",
+          0.5,
+          null
+        ],
+        [
+          "E1",
+          "s:a",
+          "s:c",
+          "same_as",
+          "r1",
+          0.5,
+          null
+        ],
+        [
+          "E1",
+          "s:b",
+          "s:c",
+          "same_as",
+          "r1",
+          0.5,
+          null
+        ]
+      ]
+    }
+  }
+}
