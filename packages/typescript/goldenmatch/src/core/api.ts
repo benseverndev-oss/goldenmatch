@@ -29,6 +29,7 @@ import { maybeSuggest, heal, serializeSuggestions } from "./suggest.js";
 import { RunContext } from "./outputRun.js";
 import { autoConfigureRowsIterate } from "./autoconfig.js";
 import { recordConfidence } from "./autoconfigConfidence.js";
+import { validateColumns } from "./requiredColumns.js";
 
 // ---------------------------------------------------------------------------
 // Options
@@ -291,6 +292,9 @@ async function dedupeRun(
   ctx: RunContext,
 ): Promise<DedupeResult> {
   const config = await resolveConfig(rows, options, ctx);
+  // An explicit config is checked against the input first (GM-E006), as Python
+  // does; auto-config only picks columns the input has.
+  if (!isZeroConfig(options)) validateColumns(rows, config);
   const result = await runDedupePipeline(rows, config, {
     runContext: ctx,
     ...(options?.memoryStore !== undefined
@@ -358,6 +362,11 @@ export async function match(
   // Zero-config: auto-configure over both inputs, so the matchkeys and
   // blocking apply across the join (Python passes `reference=`).
   const config = await resolveConfig([...target, ...reference], options, ctx);
+  // Python checks each input on its own, so a column missing from either side fails.
+  if (!isZeroConfig(options)) {
+    validateColumns(target, config);
+    validateColumns(reference, config);
+  }
   const result = await runMatchPipeline(target, reference, config, {
     runContext: ctx,
     ...(options?.memoryStore !== undefined

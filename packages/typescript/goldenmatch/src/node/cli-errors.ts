@@ -11,6 +11,7 @@ import { formatError, renderSummaryText, type RunSummary } from "../core/outputC
 import { buildErrorSummary } from "../core/outputRun.js";
 import { loadConfigFile } from "./config-file.js";
 import { AutoConfigFailedError } from "../core/api.js";
+import { MissingColumnsError } from "../core/requiredColumns.js";
 import type { GoldenMatchConfig } from "../core/types.js";
 
 /** What the TypeScript readers accept, for GM-E003's fix. */
@@ -71,6 +72,12 @@ export function classifyError(err: unknown): CliFailure {
   if (err instanceof CliFailure) return err;
   if (err instanceof AutoConfigFailedError) {
     return new CliFailure("GM-E007", { reason: oneLine(err.message) });
+  }
+  if (err instanceof MissingColumnsError) {
+    return new CliFailure("GM-E006", {
+      missing: err.missing.join(", "),
+      available: err.available.join(", "),
+    });
   }
   const e = err as { code?: unknown; path?: unknown; message?: unknown };
   const path = typeof e.path === "string" ? e.path : "the input";

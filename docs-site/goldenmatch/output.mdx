@@ -113,7 +113,7 @@ With `--json`, the same error comes back as a summary with `"status": "error"`.
 | `GM-E007` | autoconfig-failed | Auto-config couldn't choose a config for this data. | 1 |
 | `GM-E900` | internal-error | A bug. `--verbose` adds the traceback. | 3 |
 
-The TypeScript CLI doesn't raise `GM-E006` yet: it doesn't check config columns against the input.
+Both CLIs check an explicit config against the input before the run. A zero-config run skips the check, since auto-config only picks columns the input has.
 
 ## Exit codes
 

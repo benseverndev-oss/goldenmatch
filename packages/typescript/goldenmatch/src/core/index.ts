@@ -239,6 +239,7 @@ export { runDedupePipeline, runMatchPipeline } from "./pipeline.js";
 // ---------------------------------------------------------------------------
 
 export { dedupe, match, scoreStrings, scorePairRecord, AutoConfigFailedError } from "./api.js";
+export { MissingColumnsError, getRequiredColumns } from "./requiredColumns.js";
 
 // Output contract (ADR 0071): run summaries and notices, rendered from the
 // catalog shared with the Python package.

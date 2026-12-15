@@ -86,12 +86,14 @@ describe.each(["dedupe", "match"])("goldenmatch-js %s help", (name) => {
 });
 
 describe("goldenmatch-js help examples run", () => {
+  // `name` is there for `-f name:0.85`: an example that names a column the
+  // file lacks now fails as GM-E006, as it always did in Python.
   const PEOPLE = [
-    "first_name,last_name,email",
-    "Ann,Smith,ann@example.com",
-    "Anne,Smith,ann@example.com",
-    "Bob,Jones,bob@example.com",
-    "Cara,Diaz,cara@example.com",
+    "name,first_name,last_name,email",
+    "Ann Smith,Ann,Smith,ann@example.com",
+    "Anne Smith,Anne,Smith,ann@example.com",
+    "Bob Jones,Bob,Jones,bob@example.com",
+    "Cara Diaz,Cara,Diaz,cara@example.com",
   ].join("\n");
   const cases = (["dedupe", "match"] as const).flatMap((c) =>
     catalog.help.examples["goldenmatch-js"]![c]!.map((ex) => ex.args),
