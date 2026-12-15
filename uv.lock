@@ -1091,7 +1091,7 @@ provides-extras = ["dev"]
 
 [[package]]
 name = "goldenflow"
-version = "2.2.0"
+version = "2.3.0"
 source = { editable = "packages/python/goldenflow" }
 dependencies = [
     { name = "fastapi" },
