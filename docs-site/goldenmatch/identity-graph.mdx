@@ -86,11 +86,17 @@ After clustering, the pipeline takes each cluster and:
 2. **Decide what happened:**
    - No overlap, mint a new identity (UUIDv7), emit `created`.
    - One existing identity covers all overlapping records, absorb the new records, emit `absorbed_record` per addition.
-   - Multiple existing identities overlap, merge them. Winner = most members (tie-break: oldest `created_at`). Emit `merged_with` on winner, retire losers with `status='merged_into', merged_into=<winner>`.
+   - Multiple existing identities overlap, merge them. Winner = the identity holding the most of the cluster's records (tie-break: oldest `created_at`, then the one seen first). Emit `merged_with` on winner, retire losers with `status='merged_into', merged_into=<winner>`.
 3. **Upsert** every cluster record under the chosen identity.
 4. **Record evidence**, one row in `evidence_edges` for every scored within-cluster pair, including matchkey name, per-field scores, negative-evidence penalties, and a controller-telemetry snapshot.
 
 The result: `entity_id` is **stable across runs**. The same Alice Smith on a Tuesday run and a Wednesday run with one extra record both resolve to the same UUID, evidence in `evidence_edges` shows which run added which edge.
+
+**One engine decides, every surface agrees.** The decision in step 2, and the checks behind the steward operations (merge, split, claim and its promote / amend / revoke lifecycle, conflict mediation and the open-conflict list), come from one Rust core, `identity-core`. Python calls it through `goldenmatch-native` (0.3.0 or newer) and falls back to a pure-Python copy without it, with identical results checked by a shared conformance suite. The TypeScript package calls the same core compiled to WASM. Reading the store and writing the results stay with each host, so SQLite and Postgres behave as before.
+
+A verdict stored with a resolution other than `same`, `distinct` or `defer` counts as no verdict: the conflict stays open. (Before 3.25.0 the summary left such a conflict out of every count; only a write that bypasses validation can store one.)
+
+When several entities share a deterministic merge key, the survivor is the oldest by `created_at`, ties going to the entity that holds the smallest record id, then the smaller entity id. Before 3.25.0 the smallest entity id won, which for two entities created in the same millisecond was effectively random. The Snowflake backend still uses the old rule.
 
 Resolution is **idempotent**: replaying the same `run_name` is a no-op. Edges deduplicate on `(entity_id, record_a_id, record_b_id, run_name)`. Events deduplicate on `(run_name, kind, entity_id)`.
 
