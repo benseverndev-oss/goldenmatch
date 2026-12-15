@@ -4,7 +4,7 @@
   "packages": {
     "goldenmatch": {
       "root": "packages/python/goldenmatch/goldenmatch",
-      "module_count": 490,
+      "module_count": 491,
       "modules": [
         {
           "module": "goldenmatch",
@@ -6804,7 +6804,8 @@
             "goldenmatch.identity.model",
             "goldenmatch.identity.relationships",
             "goldenmatch.identity.resolution_batch",
-            "goldenmatch.identity.store"
+            "goldenmatch.identity.store",
+            "goldenmatch.identity.transitions"
           ]
         },
         {
@@ -6911,6 +6912,16 @@
             "goldenmatch.config.schemas",
             "goldenmatch.core.golden",
             "goldenmatch.core.memory.store"
+          ]
+        },
+        {
+          "module": "goldenmatch.identity.transitions",
+          "file": "packages/python/goldenmatch/goldenmatch/identity/transitions.py",
+          "purpose": "Identity-transition decisions for one resolve cluster, with no I/O.",
+          "defines": [
+            "ClusterDecision",
+            "carried_conflicts",
+            "decide_cluster"
           ]
         },
         {

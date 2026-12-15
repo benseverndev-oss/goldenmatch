@@ -17,11 +17,10 @@ import hashlib
 import json
 import logging
 import os
-from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from goldenmatch._polars_lazy import pl
 
@@ -47,6 +46,7 @@ from goldenmatch.identity.model import (
     canon_record_pair,
 )
 from goldenmatch.identity.store import IdentityStore, new_entity_id
+from goldenmatch.identity.transitions import carried_conflicts, decide_cluster
 
 log = logging.getLogger("goldenmatch.identity.resolve")
 
@@ -1427,40 +1427,42 @@ def apply_batch(store: IdentityStore, batch: ResolutionBatch) -> ResolveSummary:
             # 3. Iterate clusters.
             for cluster_id, info in _cluster_iter:
                 members: list[int] = list(info.get("members") or [])
-                if not members:
+                cluster_conf = _cluster_confidence(info)
+
+                def _cluster_pair_scores(
+                    cid: Any = cluster_id, cinfo: dict = info,
+                ) -> Mapping[Any, float]:
+                    return (
+                        pair_score_view.for_cluster(cid)
+                        if pair_score_view is not None
+                        else (cinfo.get("pair_scores") or {})
+                    )
+
+                # 3a. Decide (pure: transitions.decide_cluster), then write.
+                # Ownership comes from the pre-flight dict, not a per-cluster SELECT.
+                decision = decide_cluster(
+                    members=members,
+                    record_id_of=rowid_to_recid,
+                    owner_of=preflight_existing,
+                    entity_age=lambda eid: _node_age(store, eid, preflight_nodes),
+                    pair_scores=_cluster_pair_scores,
+                    confidence=cluster_conf,
+                    bottleneck=info.get("bottleneck_pair"),
+                    emit_singletons=emit_singletons,
+                    weak_confidence_threshold=weak_confidence_threshold,
+                )
+                if decision is None:
                     continue
                 size = len(members)
-                if size == 1 and not emit_singletons:
-                    continue
-
-                record_ids = [rowid_to_recid[m] for m in members if m in rowid_to_recid]
-                if not record_ids:
-                    continue
-
-                # 3a. Look up existing identities for these records.
-                # Use the pre-flight dict instead of per-cluster SELECT.
-                existing = {
-                    rid: preflight_existing[rid]
-                    for rid in record_ids if rid in preflight_existing
-                }
-                unique_entities = list(set(existing.values()))
+                record_ids = list(decision.record_ids)
 
                 # 3a'. Bulk fast-path: brand-new cluster -> accumulate rows for
                 # bulk flush, skip the per-row writes for this cluster. A weak
                 # cluster takes it too: its `conflicts_with` bottleneck edge is one
-                # more bulk edge row (3e below). It used to fall back to the
-                # per-row path, which at 14M records with the default threshold
-                # was ~95% of brand-new clusters.
-                cluster_conf_check = _cluster_confidence(info)
-                weak_bottleneck = info.get("bottleneck_pair")
-                is_weak = (
-                    weak_confidence_threshold > 0
-                    and cluster_conf_check is not None
-                    and cluster_conf_check < weak_confidence_threshold
-                    and isinstance(weak_bottleneck, tuple)
-                    and len(weak_bottleneck) == 2
-                )
-                if use_bulk_fast_path and not unique_entities:
+                # more bulk edge row. It used to fall back to the per-row path,
+                # which at 14M records with the default threshold was ~95% of
+                # brand-new clusters.
+                if use_bulk_fast_path and decision.action == "create":
                     entity_id = new_entity_id()
                     now = datetime.now()
                     golden = _golden_record_from_payloads(rowid_to_payload, members, field_strategies)
@@ -1469,7 +1471,7 @@ def apply_batch(store: IdentityStore, batch: ResolutionBatch) -> ResolveSummary:
                         "status": IdentityStatus.ACTIVE.value,
                         "merged_into": None,
                         "golden_record": json.dumps(golden, default=str) if golden else None,
-                        "confidence": cluster_conf_check,
+                        "confidence": cluster_conf,
                         "dataset": dataset,
                         "created_at": now,
                         "updated_at": now,
@@ -1497,20 +1499,7 @@ def apply_batch(store: IdentityStore, batch: ResolutionBatch) -> ResolveSummary:
                             "last_seen_at": now,
                         })
                         summary.records_upserted += 1
-                    pair_scores = (
-                        pair_score_view.for_cluster(cluster_id)
-                        if pair_score_view is not None
-                        else (info.get("pair_scores") or {})
-                    )
-                    for pair_key, score in pair_scores.items():
-                        if isinstance(pair_key, tuple) and len(pair_key) == 2:
-                            a, b = pair_key
-                        else:
-                            continue
-                        ra = rowid_to_recid.get(int(a))
-                        rb = rowid_to_recid.get(int(b))
-                        if not ra or not rb:
-                            continue
+                    for ra, rb, score in decision.same_as:
                         # Canonicalize by record_id -- the per-row add_edge does
                         # (canon_record_pair), so the stored (a, b) ordering
                         # must match for the bulk path to be parity-identical.
@@ -1520,7 +1509,7 @@ def apply_batch(store: IdentityStore, batch: ResolutionBatch) -> ResolveSummary:
                             "record_a_id": ra,
                             "record_b_id": rb,
                             "kind": EdgeKind.SAME_AS.value,
-                            "score": float(score),
+                            "score": score,
                             "matchkey_name": matchkey_name,
                             "negative_evidence": None,
                             # Edge provenance the per-row add_edge records
@@ -1536,48 +1525,39 @@ def apply_batch(store: IdentityStore, batch: ResolutionBatch) -> ResolveSummary:
                             "run_name": run_name,
                             "dataset": dataset,
                             "actor": actor,
-                            "trust": float(score),
+                            "trust": score,
                             "recorded_at": now,
                         })
                         summary.edges_added += 1
                     # 3e (bulk). The weak-bottleneck `conflicts_with` edge the
                     # per-row path writes for this cluster -- same canonical pair,
                     # score / trust and negative_evidence payload.
-                    if is_weak and isinstance(weak_bottleneck, tuple):
-                        ba, bb = weak_bottleneck
-                        cra = rowid_to_recid.get(int(ba))
-                        crb = rowid_to_recid.get(int(bb))
-                        if cra and crb:
-                            # `pair_scores` is this cluster's view dict, built
-                            # above; `score_for` would rebuild it. Same lookup:
-                            # canonical (min, max) key against as-given keys.
-                            b_score = pair_scores.get(
-                                (min(int(ba), int(bb)), max(int(ba), int(bb))))
-                            b_score = float(b_score) if b_score is not None else None
-                            cra, crb = canon_record_pair(cra, crb)
-                            bulk_edge_rows.append({
-                                "entity_id": entity_id,
-                                "record_a_id": cra,
-                                "record_b_id": crb,
-                                "kind": EdgeKind.CONFLICTS_WITH.value,
-                                "score": b_score,
-                                "matchkey_name": matchkey_name,
-                                "negative_evidence": json.dumps({
-                                    "reason": "weak_cluster_bottleneck",
-                                    "cluster_confidence": cluster_conf_check,
-                                    "threshold": weak_confidence_threshold,
-                                }),
-                                "controller_snapshot": (
-                                    json.dumps(controller_snapshot)
-                                    if controller_snapshot else None
-                                ),
-                                "run_name": run_name,
-                                "dataset": dataset,
-                                "actor": actor,
-                                "trust": b_score,
-                                "recorded_at": now,
-                            })
-                            summary.conflicts_flagged += 1
+                    if decision.conflict is not None:
+                        cra, crb, b_score = decision.conflict
+                        cra, crb = canon_record_pair(cra, crb)
+                        bulk_edge_rows.append({
+                            "entity_id": entity_id,
+                            "record_a_id": cra,
+                            "record_b_id": crb,
+                            "kind": EdgeKind.CONFLICTS_WITH.value,
+                            "score": b_score,
+                            "matchkey_name": matchkey_name,
+                            "negative_evidence": json.dumps({
+                                "reason": "weak_cluster_bottleneck",
+                                "cluster_confidence": cluster_conf,
+                                "threshold": weak_confidence_threshold,
+                            }),
+                            "controller_snapshot": (
+                                json.dumps(controller_snapshot)
+                                if controller_snapshot else None
+                            ),
+                            "run_name": run_name,
+                            "dataset": dataset,
+                            "actor": actor,
+                            "trust": b_score,
+                            "recorded_at": now,
+                        })
+                        summary.conflicts_flagged += 1
                     bulk_event_rows.append({
                         "entity_id": entity_id,
                         "kind": EventKind.CREATED.value,
@@ -1593,7 +1573,7 @@ def apply_batch(store: IdentityStore, batch: ResolutionBatch) -> ResolveSummary:
                         "run_name": run_name,
                         "dataset": dataset,
                         "actor": actor,
-                        "trust": cluster_conf_check,
+                        "trust": cluster_conf,
                         "recorded_at": now,
                     })
                     summary.events_emitted += 1
@@ -1609,8 +1589,7 @@ def apply_batch(store: IdentityStore, batch: ResolutionBatch) -> ResolveSummary:
                             _flush_bulk()
                     continue
 
-
-                if not unique_entities:
+                if decision.action == "create":
                     # Brand-new identity.
                     entity_id = new_entity_id()
                     now = datetime.now()
@@ -1618,7 +1597,7 @@ def apply_batch(store: IdentityStore, batch: ResolutionBatch) -> ResolveSummary:
                         entity_id=entity_id,
                         status=IdentityStatus.ACTIVE.value,
                         golden_record=_golden_record_from_payloads(rowid_to_payload, members, field_strategies),
-                        confidence=_cluster_confidence(info),
+                        confidence=cluster_conf,
                         dataset=dataset,
                         created_at=now,
                         updated_at=now,
@@ -1639,17 +1618,15 @@ def apply_batch(store: IdentityStore, batch: ResolutionBatch) -> ResolveSummary:
                                 "record_ids": record_ids,
                             },
                             run_name=run_name, dataset=dataset, recorded_at=now,
-                            actor=actor, trust=_cluster_confidence(info),
+                            actor=actor, trust=cluster_conf,
                         ))
                         summary.events_emitted += 1
                         if _created_events is not None:
                             _created_events.add(entity_id)
                     summary.created += 1
-                    structural_change = True
-                    changed_records = set(record_ids)
-                elif len(unique_entities) == 1:
+                elif decision.action == "absorb":
                     # Absorb new records into existing identity.
-                    entity_id = unique_entities[0]
+                    entity_id = cast(str, decision.entity)
                     existing_node = preflight_nodes.get(entity_id)
                     now = datetime.now()
                     store.upsert_identity(IdentityNode(
@@ -1657,37 +1634,26 @@ def apply_batch(store: IdentityStore, batch: ResolutionBatch) -> ResolveSummary:
                         status=existing_node.status if existing_node else IdentityStatus.ACTIVE.value,
                         merged_into=existing_node.merged_into if existing_node else None,
                         golden_record=_golden_record_from_payloads(rowid_to_payload, members, field_strategies),
-                        confidence=_cluster_confidence(info),
+                        confidence=cluster_conf,
                         dataset=dataset,
                         created_at=existing_node.created_at if existing_node else now,
                         updated_at=now,
                     ))
-                    newly_added = [rid for rid in record_ids if rid not in existing]
-                    for rid in newly_added:
+                    for rid in decision.changed:
                         _emit(IdentityEvent(
                             entity_id=entity_id,
                             kind=EventKind.ABSORBED_RECORD.value,
                             payload={"record_id": rid, "cluster_id": cluster_id},
                             run_name=run_name, dataset=dataset, recorded_at=now,
-                            actor=actor, trust=_cluster_confidence(info),
+                            actor=actor, trust=cluster_conf,
                         ))
                         summary.events_emitted += 1
                         summary.absorbed_records += 1
-                    # Edges/conflicts are re-emitted below ONLY for the records
-                    # this run actually added; a pure re-observation (nothing new)
-                    # writes nothing (#2197).
-                    structural_change = bool(newly_added)
-                    changed_records = set(newly_added)
                 else:
-                    # Multi-entity overlap -> merge into the one with most members
-                    # (tie-break: oldest created_at).
-                    counts = Counter(existing.values())
-                    ranked = sorted(
-                        counts.items(),
-                        key=lambda kv: (-kv[1], _node_age(store, kv[0], preflight_nodes)),
-                    )
-                    winner = ranked[0][0]
-                    losers = [eid for eid, _ in ranked[1:]]
+                    # Multi-entity overlap -> merge into the winner the decision
+                    # ranked first (most members, then oldest).
+                    winner = cast(str, decision.entity)
+                    losers = list(decision.losers)
                     now = datetime.now()
                     winner_node = preflight_nodes.get(winner)
                     store.upsert_identity(IdentityNode(
@@ -1695,7 +1661,7 @@ def apply_batch(store: IdentityStore, batch: ResolutionBatch) -> ResolveSummary:
                         status=IdentityStatus.ACTIVE.value,
                         merged_into=None,
                         golden_record=_golden_record_from_payloads(rowid_to_payload, members, field_strategies),
-                        confidence=_cluster_confidence(info),
+                        confidence=cluster_conf,
                         dataset=dataset,
                         created_at=winner_node.created_at if winner_node else now,
                         updated_at=now,
@@ -1709,7 +1675,7 @@ def apply_batch(store: IdentityStore, batch: ResolutionBatch) -> ResolveSummary:
                             "member_count": size,
                         },
                         run_name=run_name, dataset=dataset, recorded_at=now,
-                        actor=actor, trust=_cluster_confidence(info),
+                        actor=actor, trust=cluster_conf,
                     ))
                     summary.events_emitted += 1
                     for loser in losers:
@@ -1719,22 +1685,18 @@ def apply_batch(store: IdentityStore, batch: ResolutionBatch) -> ResolveSummary:
                             kind=EventKind.MERGED_WITH.value,
                             payload={"merged_into": winner},
                             run_name=run_name, dataset=dataset, recorded_at=now,
-                            actor=actor, trust=_cluster_confidence(info),
+                            actor=actor, trust=cluster_conf,
                         ))
                         summary.events_emitted += 1
                     entity_id = winner
                     summary.merged += 1
-                    structural_change = True
-                    changed_records = set(record_ids)
 
-                # 3b. Reassign losers' records to winner BEFORE upserting cluster records,
-                # so an absorb branch on the next iteration sees them already migrated.
-                # In merge branch above, loser records are reassigned here:
-                if len(unique_entities) > 1:
-                    # Migrate records that previously pointed at losers.
-                    losers_set = {eid for eid in unique_entities if eid != entity_id}
-                    for rid, old_eid in existing.items():
-                        if old_eid in losers_set:
+                    # 3b. Reassign losers' records to the winner BEFORE upserting
+                    # cluster records, so an absorb branch on the next iteration
+                    # sees them already migrated.
+                    losers_set = set(losers)
+                    for rid in dict.fromkeys(record_ids):
+                        if preflight_existing.get(rid) in losers_set:
                             rec = store.get_record(rid)
                             if rec is not None:
                                 rec.entity_id = entity_id
@@ -1758,125 +1720,77 @@ def apply_batch(store: IdentityStore, batch: ResolutionBatch) -> ResolveSummary:
                     ))
                     summary.records_upserted += 1
 
-                # 3d. Record evidence edges for the scored within-cluster pairs
-                # THIS RUN CHANGED. ``run_name`` is part of the edge's unique key
-                # (audit spine), so re-emitting an unchanged cluster's edges every
-                # run appends a duplicate set under the new run_name and grows the
-                # store / conflict counts without bound (#2197). ``changed_records``
-                # is the whole cluster for a new/merged entity (so new clusters are
-                # byte-identical to before) and only the newly absorbed records for
-                # an absorb -- so a no-op re-resolve writes nothing, mirroring the
-                # event layer, which already skips via has_run_event / newly_added.
-                pair_scores = (
-                    (pair_score_view.for_cluster(cluster_id)
-                     if pair_score_view is not None
-                     else (info.get("pair_scores") or {}))
-                    if structural_change else {}
-                )
-                for pair_key, score in pair_scores.items():
-                    if isinstance(pair_key, tuple) and len(pair_key) == 2:
-                        a, b = pair_key
-                    else:
-                        continue
-                    ra = rowid_to_recid.get(int(a))
-                    rb = rowid_to_recid.get(int(b))
-                    if not ra or not rb:
-                        continue
-                    if ra not in changed_records and rb not in changed_records:
-                        continue
+                # 3d. Evidence edges for the scored within-cluster pairs THIS RUN
+                # CHANGED (decide_cluster filters them). ``run_name`` is part of
+                # the edge's unique key, so re-emitting an unchanged cluster's
+                # edges every run would grow the store without bound (#2197).
+                for ra, rb, score in decision.same_as:
                     _add_edge(EvidenceEdge(
                         entity_id=entity_id,
                         record_a_id=ra,
                         record_b_id=rb,
                         kind=EdgeKind.SAME_AS.value,
-                        score=float(score),
+                        score=score,
                         matchkey_name=matchkey_name,
                         controller_snapshot=controller_snapshot,
                         run_name=run_name,
                         dataset=dataset,
-                        actor=actor, trust=float(score),
+                        actor=actor, trust=score,
                     ))
                     summary.edges_added += 1
 
-                # 3e. v2.1 conflict detection -- weak bottleneck.
-                # When the cluster confidence dropped low enough that the cluster
-                # quality engine flagged it weak, surface the bottleneck pair as a
-                # `conflicts_with` edge so a steward sees it in the conflicts feed.
-                # Same-source identical row pairs (score 1.0 exact dupes) are
-                # excluded so the conflicts feed stays signal-rich.
-                cluster_conf = _cluster_confidence(info)
-                bottleneck = info.get("bottleneck_pair")
-                if (
-                    structural_change
-                    and weak_confidence_threshold > 0
-                    and cluster_conf is not None
-                    and cluster_conf < weak_confidence_threshold
-                    and bottleneck is not None
-                    and isinstance(bottleneck, tuple)
-                    and len(bottleneck) == 2
-                ):
-                    ba, bb = bottleneck
-                    ra = rowid_to_recid.get(int(ba))
-                    rb = rowid_to_recid.get(int(bb))
-                    bottleneck_score = (
-                        pair_score_view.score_for(cluster_id, int(ba), int(bb))
-                        if pair_score_view is not None
-                        else info.get("pair_scores", {}).get((min(int(ba), int(bb)), max(int(ba), int(bb))))
-                    )
-                    if ra and rb:
+                # 3e. v2.1 conflict detection -- weak bottleneck. A changed
+                # cluster below the confidence threshold surfaces its bottleneck
+                # pair as a `conflicts_with` edge for the steward feed.
+                if decision.conflict is not None:
+                    ra, rb, bottleneck_score = decision.conflict
+                    _add_edge(EvidenceEdge(
+                        entity_id=entity_id,
+                        record_a_id=ra,
+                        record_b_id=rb,
+                        kind=EdgeKind.CONFLICTS_WITH.value,
+                        score=bottleneck_score,
+                        matchkey_name=matchkey_name,
+                        negative_evidence={
+                            "reason": "weak_cluster_bottleneck",
+                            "cluster_confidence": cluster_conf,
+                            "threshold": weak_confidence_threshold,
+                        },
+                        controller_snapshot=controller_snapshot,
+                        run_name=run_name,
+                        dataset=dataset,
+                        actor=actor,
+                        trust=bottleneck_score,
+                    ))
+                    summary.conflicts_flagged += 1
+
+                # 3f. v2.1 conflict detection -- carry forward prior conflicts on
+                # merge, so a steward re-verifies them post-merge. Losers are read
+                # in rank order (it used to be set order, which varied by run).
+                if decision.losers:
+                    prior = {
+                        loser: store.edges_for_entity(loser) for loser in decision.losers
+                    }
+                    for loser, prior_edge in carried_conflicts(entity_id, prior):
                         _add_edge(EvidenceEdge(
                             entity_id=entity_id,
-                            record_a_id=ra,
-                            record_b_id=rb,
+                            record_a_id=prior_edge.record_a_id,
+                            record_b_id=prior_edge.record_b_id,
                             kind=EdgeKind.CONFLICTS_WITH.value,
-                            score=float(bottleneck_score) if bottleneck_score is not None else None,
-                            matchkey_name=matchkey_name,
+                            score=prior_edge.score,
+                            matchkey_name=prior_edge.matchkey_name,
                             negative_evidence={
-                                "reason": "weak_cluster_bottleneck",
-                                "cluster_confidence": cluster_conf,
-                                "threshold": weak_confidence_threshold,
+                                "reason": "carried_forward_from_merge",
+                                "from_entity": loser,
+                                "original_run": prior_edge.run_name,
                             },
                             controller_snapshot=controller_snapshot,
                             run_name=run_name,
                             dataset=dataset,
                             actor=actor,
-                            trust=float(bottleneck_score) if bottleneck_score is not None else None,
+                            trust=prior_edge.score,
                         ))
                         summary.conflicts_flagged += 1
-
-                # 3f. v2.1 conflict detection -- carry forward prior conflicts on merge.
-                # If we just merged two identities and either side previously had a
-                # `conflicts_with` edge between *their* members, surface a fresh
-                # `conflicts_with` on the winner so a steward can re-verify post-merge.
-                if len(unique_entities) > 1:
-                    prior_losers = [eid for eid in unique_entities if eid != entity_id]
-                    for loser in prior_losers:
-                        # Lightweight inspection: scan the loser's recent edges for
-                        # any explicit conflicts_with. (For very high-volume graphs a
-                        # dedicated query would be cheaper; this is fine for the
-                        # cluster-counts we see in practice.)
-                        for prior_edge in store.edges_for_entity(loser):
-                            if prior_edge.kind != EdgeKind.CONFLICTS_WITH.value:
-                                continue
-                            _add_edge(EvidenceEdge(
-                                entity_id=entity_id,
-                                record_a_id=prior_edge.record_a_id,
-                                record_b_id=prior_edge.record_b_id,
-                                kind=EdgeKind.CONFLICTS_WITH.value,
-                                score=prior_edge.score,
-                                matchkey_name=prior_edge.matchkey_name,
-                                negative_evidence={
-                                    "reason": "carried_forward_from_merge",
-                                    "from_entity": loser,
-                                    "original_run": prior_edge.run_name,
-                                },
-                                controller_snapshot=controller_snapshot,
-                                run_name=run_name,
-                                dataset=dataset,
-                                actor=actor,
-                                trust=prior_edge.score,
-                            ))
-                            summary.conflicts_flagged += 1
 
         # 3z. Flush the final (partial) bulk-fast-path batch. Mid-loop batches
         # were already flushed at their cluster boundaries; this drains the

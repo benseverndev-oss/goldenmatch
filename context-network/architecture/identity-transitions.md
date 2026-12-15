@@ -12,6 +12,10 @@ decisions into one Rust core that has to pass the same scenarios.
 Where this page and a scenario disagree, the scenario is what CI checks. Fix the one
 that's wrong.
 
+In Python, the resolution decisions are the pure functions `decide_cluster` and
+`carried_conflicts` in `goldenmatch/identity/transitions.py`; `apply_batch` does the
+reads and writes around them.
+
 ## Resolution (`resolve_clusters`)
 
 A run hands the control plane a partition of records into clusters. Clusters are
@@ -50,7 +54,8 @@ turns this off.
 **Conflicts survive a merge (A.6).** A merge copies each loser's `conflicts_with`
 edges onto the winner, with negative evidence
 `{reason: carried_forward_from_merge, from_entity, original_run}`, so a steward
-re-checks them.
+re-checks them. Losers are taken in rank order, so when two losers carry the same
+pair, the higher-ranked loser is the `from_entity` that's kept.
 *Scenario:* `merge_carries_prior_conflict`.
 
 **Deterministic merge keys (A.7).** After resolution, entities that share a
