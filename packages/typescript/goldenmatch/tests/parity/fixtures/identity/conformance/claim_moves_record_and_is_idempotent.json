@@ -1,0 +1,165 @@
+{
+  "scenario": "claim_moves_record_and_is_idempotent",
+  "semantic": "A.10",
+  "rule": "Claiming a record for an entity moves it there and logs the claim on both entities; claiming it again changes nothing.",
+  "ops": [
+    {
+      "op": "resolve",
+      "run": "r1",
+      "rows": [
+        {
+          "pk": "a",
+          "name": "Ann Smith"
+        },
+        {
+          "pk": "d",
+          "name": "Bob Jones"
+        }
+      ],
+      "clusters": [
+        {
+          "members": [
+            0
+          ],
+          "confidence": 0.95,
+          "pair_scores": []
+        },
+        {
+          "members": [
+            1
+          ],
+          "confidence": 0.95,
+          "pair_scores": []
+        }
+      ],
+      "options": {
+        "source_pk_col": "pk"
+      }
+    },
+    {
+      "op": "claim",
+      "entity": "E1",
+      "record": "s:d",
+      "actor": "steward:ann"
+    },
+    {
+      "op": "claim",
+      "entity": "E1",
+      "record": "s:d",
+      "actor": "steward:ann"
+    }
+  ],
+  "expect": {
+    "summaries": [
+      {
+        "absorbed_records": 0,
+        "conflicts_flagged": 0,
+        "created": 2,
+        "deterministic_merged": 0,
+        "edges_added": 0,
+        "events_emitted": 2,
+        "merged": 0,
+        "records_upserted": 2,
+        "relationships_added": 0,
+        "relationships_deleted": 0,
+        "split": 0
+      },
+      {
+        "entity_id": "E1",
+        "from_entity": "E2",
+        "moved": true,
+        "record_id": "s:d"
+      },
+      {
+        "entity_id": "E1",
+        "from_entity": "E1",
+        "moved": false,
+        "record_id": "s:d"
+      }
+    ],
+    "state": {
+      "entities": {
+        "E1": {
+          "status": "active",
+          "merged_into": null,
+          "records": [
+            "s:a",
+            "s:d"
+          ],
+          "golden_record": {
+            "name": "Ann Smith",
+            "pk": "a"
+          }
+        },
+        "E2": {
+          "status": "active",
+          "merged_into": null,
+          "records": [],
+          "golden_record": {
+            "name": "Bob Jones",
+            "pk": "d"
+          }
+        }
+      },
+      "events": [
+        [
+          "E1",
+          "created",
+          "r1",
+          "pipeline",
+          {
+            "cluster_id": 0,
+            "member_count": 1,
+            "record_ids": [
+              "s:a"
+            ]
+          },
+          {
+            "trust": 0.95
+          }
+        ],
+        [
+          "E2",
+          "created",
+          "r1",
+          "pipeline",
+          {
+            "cluster_id": 1,
+            "member_count": 1,
+            "record_ids": [
+              "s:d"
+            ]
+          },
+          {
+            "trust": 0.95
+          }
+        ],
+        [
+          "E1",
+          "claimed",
+          "manual",
+          "steward:ann",
+          {
+            "from_entity": "E2",
+            "reason": null,
+            "record_id": "s:d"
+          },
+          {}
+        ],
+        [
+          "E2",
+          "claimed",
+          "manual",
+          "steward:ann",
+          {
+            "reason": null,
+            "record_id": "s:d",
+            "to_entity": "E1"
+          },
+          {}
+        ]
+      ],
+      "edges": []
+    }
+  }
+}

@@ -51,17 +51,17 @@
   "expect": {
     "summaries": [
       {
-        "created": 2,
         "absorbed_records": 0,
-        "merged": 0,
-        "split": 0,
+        "conflicts_flagged": 0,
+        "created": 2,
+        "deterministic_merged": 0,
         "edges_added": 1,
         "events_emitted": 2,
+        "merged": 0,
         "records_upserted": 3,
-        "conflicts_flagged": 0,
         "relationships_added": 0,
         "relationships_deleted": 0,
-        "deterministic_merged": 0
+        "split": 0
       }
     ],
     "state": {
@@ -103,6 +103,9 @@
               "s:a",
               "s:b"
             ]
+          },
+          {
+            "trust": 0.95
           }
         ],
         [
@@ -116,6 +119,9 @@
             "record_ids": [
               "s:c"
             ]
+          },
+          {
+            "trust": 1.0
           }
         ]
       ],
@@ -127,7 +133,9 @@
           "same_as",
           "r1",
           0.95,
-          null
+          null,
+          "pipeline",
+          0.95
         ]
       ]
     }

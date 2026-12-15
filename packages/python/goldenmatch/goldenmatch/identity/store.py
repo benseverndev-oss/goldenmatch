@@ -1648,8 +1648,12 @@ class IdentityStore:
         by_val: dict = {}
         for r in rows:
             by_val.setdefault(r["v"], []).append(r["e"])
-        # union-find across values (an entity may share two ids -> chain); survivor
-        # is the lexicographically smallest entity id in the component.
+        # union-find across values (an entity may share two ids -> chain); the
+        # survivor is the OLDEST entity in the component (created_at), ties going
+        # to the entity holding the smallest record id. It used to be the smallest
+        # entity id: UUIDv7 ids are time-ordered only to the millisecond, so two
+        # entities created in the same millisecond had a random survivor.
+        rank = self._merge_survivor_rank({e for r in rows for e in [r["e"]]})
         parent: dict = {}
         def _find(x):
             parent.setdefault(x, x)
@@ -1660,7 +1664,7 @@ class IdentityStore:
         def _union(a, b):
             ra, rb = _find(a), _find(b)
             if ra != rb:
-                lo, hi = (ra, rb) if ra < rb else (rb, ra)
+                lo, hi = (ra, rb) if rank[ra] < rank[rb] else (rb, ra)
                 parent[hi] = lo
         for ents in by_val.values():
             for e in ents[1:]:
@@ -1696,6 +1700,26 @@ class IdentityStore:
                     self._conn.execute("ROLLBACK")
                 raise
         return (len(remap), groups)
+
+    def _merge_survivor_rank(self, entity_ids: set[str]) -> dict[str, tuple]:
+        """Sort key for a deterministic-merge survivor: oldest ``created_at``, then
+        smallest record id held, then entity id. Data-derived past the clock, so
+        the survivor does not depend on random id bits."""
+        ids = sorted(entity_ids)
+        marks = ",".join("?" for _ in ids)
+        created = {
+            r["entity_id"]: str(r["created_at"] or "")
+            for r in self._fetchall(
+                f"SELECT entity_id, created_at FROM identity_nodes WHERE entity_id IN ({marks})",
+                tuple(ids))
+        }
+        first_record = {
+            r["entity_id"]: r["m"]
+            for r in self._fetchall(
+                "SELECT entity_id, MIN(record_id) AS m FROM source_records "
+                f"WHERE entity_id IN ({marks}) GROUP BY entity_id", tuple(ids))
+        }
+        return {e: (created.get(e, ""), first_record.get(e) or "", e) for e in ids}
 
     def upsert_record(self, rec: SourceRecord) -> None:
         if self._backend == "mongo":

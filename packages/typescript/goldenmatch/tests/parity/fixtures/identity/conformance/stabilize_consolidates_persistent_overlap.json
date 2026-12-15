@@ -1,0 +1,253 @@
+{
+  "scenario": "stabilize_consolidates_persistent_overlap",
+  "semantic": "A.14",
+  "rule": "Two entities linked by cross-entity evidence in at least min_runs distinct runs consolidate into the one with the most records; a dry run changes nothing.",
+  "ts": {
+    "not_ported": "stabilize_identities"
+  },
+  "ops": [
+    {
+      "op": "resolve",
+      "run": "r1",
+      "rows": [
+        {
+          "pk": "a",
+          "name": "Ann Smith"
+        },
+        {
+          "pk": "b",
+          "name": "Ann Smyth"
+        },
+        {
+          "pk": "d",
+          "name": "Bob Jones"
+        }
+      ],
+      "clusters": [
+        {
+          "members": [
+            0,
+            1
+          ],
+          "confidence": 0.95,
+          "pair_scores": [
+            [
+              0,
+              1,
+              0.95
+            ]
+          ]
+        },
+        {
+          "members": [
+            2
+          ],
+          "confidence": 0.95,
+          "pair_scores": []
+        }
+      ],
+      "options": {
+        "source_pk_col": "pk"
+      }
+    },
+    {
+      "op": "add_edge",
+      "entity": "E1",
+      "record_a": "s:a",
+      "record_b": "s:d",
+      "kind": "possible_same_as",
+      "run": "x1",
+      "score": 0.7
+    },
+    {
+      "op": "add_edge",
+      "entity": "E1",
+      "record_a": "s:a",
+      "record_b": "s:d",
+      "kind": "possible_same_as",
+      "run": "x2",
+      "score": 0.7
+    },
+    {
+      "op": "add_edge",
+      "entity": "E1",
+      "record_a": "s:a",
+      "record_b": "s:d",
+      "kind": "possible_same_as",
+      "run": "x3",
+      "score": 0.7
+    },
+    {
+      "op": "stabilize",
+      "min_runs": 3,
+      "apply": false
+    },
+    {
+      "op": "stabilize",
+      "min_runs": 3,
+      "apply": true
+    }
+  ],
+  "expect": {
+    "summaries": [
+      {
+        "absorbed_records": 0,
+        "conflicts_flagged": 0,
+        "created": 2,
+        "deterministic_merged": 0,
+        "edges_added": 1,
+        "events_emitted": 2,
+        "merged": 0,
+        "records_upserted": 3,
+        "relationships_added": 0,
+        "relationships_deleted": 0,
+        "split": 0
+      },
+      {},
+      {},
+      {},
+      {
+        "applied": false,
+        "entities_consolidated": 0,
+        "n_candidates": 1,
+        "n_consolidations": 1
+      },
+      {
+        "applied": true,
+        "entities_consolidated": 1,
+        "n_candidates": 1,
+        "n_consolidations": 1
+      }
+    ],
+    "state": {
+      "entities": {
+        "E1": {
+          "status": "active",
+          "merged_into": null,
+          "records": [
+            "s:a",
+            "s:b",
+            "s:d"
+          ],
+          "golden_record": {
+            "name": "Ann Smith",
+            "pk": "a"
+          }
+        },
+        "E2": {
+          "status": "merged_into",
+          "merged_into": "E1",
+          "records": [],
+          "golden_record": {
+            "name": "Bob Jones",
+            "pk": "d"
+          }
+        }
+      },
+      "events": [
+        [
+          "E1",
+          "created",
+          "r1",
+          "pipeline",
+          {
+            "cluster_id": 0,
+            "member_count": 2,
+            "record_ids": [
+              "s:a",
+              "s:b"
+            ]
+          },
+          {
+            "trust": 0.95
+          }
+        ],
+        [
+          "E2",
+          "created",
+          "r1",
+          "pipeline",
+          {
+            "cluster_id": 1,
+            "member_count": 1,
+            "record_ids": [
+              "s:d"
+            ]
+          },
+          {
+            "trust": 0.95
+          }
+        ],
+        [
+          "E1",
+          "consolidated",
+          "stabilize",
+          null,
+          {
+            "absorbed": "E2",
+            "reason": "persistent_cross_run_overlap",
+            "run_support": 3,
+            "strategy": "most_records"
+          },
+          {}
+        ],
+        [
+          "E2",
+          "consolidated",
+          "stabilize",
+          null,
+          {
+            "merged_into": "E1"
+          },
+          {}
+        ]
+      ],
+      "edges": [
+        [
+          "E1",
+          "s:a",
+          "s:b",
+          "same_as",
+          "r1",
+          0.95,
+          null,
+          "pipeline",
+          0.95
+        ],
+        [
+          "E1",
+          "s:a",
+          "s:d",
+          "possible_same_as",
+          "x1",
+          0.7,
+          null,
+          null,
+          null
+        ],
+        [
+          "E1",
+          "s:a",
+          "s:d",
+          "possible_same_as",
+          "x2",
+          0.7,
+          null,
+          null,
+          null
+        ],
+        [
+          "E1",
+          "s:a",
+          "s:d",
+          "possible_same_as",
+          "x3",
+          0.7,
+          null,
+          null,
+          null
+        ]
+      ]
+    }
+  }
+}

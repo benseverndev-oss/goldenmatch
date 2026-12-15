@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import tempfile
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -55,7 +56,7 @@ def _cluster(members: list[int], conf: float = 0.95, *, bottleneck: list[int] | 
     return out
 
 
-def _resolve(run: str, rows: list[dict[str, str]], clusters: list[dict[str, Any]],
+def _resolve(run: str, rows: Sequence[Mapping[str, str | None]], clusters: list[dict[str, Any]],
              **options: Any) -> dict[str, Any]:
     return {"op": "resolve", "run": run, "rows": rows, "clusters": clusters,
             "options": {**PK, **options}}
@@ -167,6 +168,154 @@ SCENARIOS: list[dict[str, Any]] = [
         "ops": [
             _resolve("r1", _rows("a", "b"), [_cluster([0, 1])], source_pk_col=None),
             _resolve("r2", _rows("a", "b"), [_cluster([0, 1])], source_pk_col=None),
+        ],
+    },
+    # ── A.7 deterministic merge keys ──────────────────────────────────────────
+    {
+        "scenario": "deterministic_merge_shared_key",
+        "semantic": "A.7",
+        "rule": ("With deterministic_merge_keys, entities sharing a non-null value of the key "
+                 "collapse into one after resolution. The survivor is the oldest entity, ties "
+                 "going to the entity holding the smallest record id. Entities whose key differs "
+                 "are left alone."),
+        "ts": {"not_ported": "deterministic_merge_keys"},
+        "ops": [
+            _resolve("r1", [{"pk": "a", "name": "Ann Smith", "npi": "111"}], [_cluster([0])]),
+            _resolve("r2", [{"pk": "d", "name": "Bob Jones", "npi": "111"},
+                            {"pk": "f", "name": "Cara Diaz", "npi": "222"}],
+                     [_cluster([0]), _cluster([1])], deterministic_merge_keys=["npi"]),
+        ],
+    },
+    # ── A.8 golden record ─────────────────────────────────────────────────────
+    {
+        "scenario": "golden_most_complete_default",
+        "semantic": "A.8",
+        "rule": ("Without field_strategies, each golden-record field takes the most complete "
+                 "value among the entity's records; a field null in every record is omitted."),
+        "ops": [
+            _resolve("r1", [{"pk": "a", "name": "Ann Smith", "email": None, "city": None},
+                            {"pk": "b", "name": None, "email": "ann@x.org", "city": None}],
+                     [_cluster([0, 1])]),
+        ],
+    },
+    {
+        "scenario": "golden_field_strategy",
+        "semantic": "A.8",
+        "rule": "A configured field strategy picks that field's golden value.",
+        "ts": {"not_ported": "field_strategies"},
+        "ops": [
+            _resolve("r1", [{"pk": "a", "name": "Ann Smith"}, {"pk": "b", "name": "Ann Smithe-Jones"}],
+                     [_cluster([0, 1])], field_strategies={"name": {"strategy": "longest_value"}}),
+        ],
+    },
+    # ── A.9 manual merge / split ──────────────────────────────────────────────
+    {
+        "scenario": "manual_merge",
+        "semantic": "A.9",
+        "rule": ("A steward merge moves the absorbed entity's records to the kept entity, retires "
+                 "it with merged_into, and logs the merge on both."),
+        "ops": [
+            _resolve("r1", _rows("a", "d"), [_cluster([0]), _cluster([1])]),
+            {"op": "manual_merge", "keep": "E1", "absorb": "E2", "reason": "same person",
+             "actor": "steward:ann"},
+        ],
+    },
+    {
+        "scenario": "manual_split",
+        "semantic": "A.9",
+        "rule": ("A steward split moves the named records to a new entity and logs the split on "
+                 "both."),
+        "ops": [
+            _resolve("r1", _rows("a", "b", "c"), [_cluster([0, 1, 2])]),
+            {"op": "manual_split", "entity": "E1", "records": ["s:c"], "reason": "different person",
+             "actor": "steward:ann"},
+        ],
+    },
+    # ── A.10 claims ───────────────────────────────────────────────────────────
+    {
+        "scenario": "claim_moves_record_and_is_idempotent",
+        "semantic": "A.10",
+        "rule": ("Claiming a record for an entity moves it there and logs the claim on both "
+                 "entities; claiming it again changes nothing."),
+        "ops": [
+            _resolve("r1", _rows("a", "d"), [_cluster([0]), _cluster([1])]),
+            {"op": "claim", "entity": "E1", "record": "s:d", "actor": "steward:ann"},
+            {"op": "claim", "entity": "E1", "record": "s:d", "actor": "steward:ann"},
+        ],
+    },
+    {
+        "scenario": "claim_lifecycle",
+        "semantic": "A.10",
+        "rule": ("A claim's authority can be promoted, amended and revoked; each step is a new "
+                 "event chained to the claim it changes, and nothing is deleted."),
+        "ts": {"not_ported": "promote_claim / amend_claim / revoke_claim"},
+        "ops": [
+            _resolve("r1", _rows("a"), [_cluster([0])]),
+            {"op": "promote_claim", "entity": "E1", "to_claim_type": "verified",
+             "previous_event": 0, "evidence_ref": "user_confirmation", "actor": "steward:ann"},
+            {"op": "amend_claim", "entity": "E1", "previous_event": 1,
+             "payload": {"note": "corrected"}, "actor": "steward:ann"},
+            {"op": "revoke_claim", "entity": "E1", "previous_event": 2, "reason": "wrong",
+             "actor": "steward:ann"},
+        ],
+    },
+    # ── A.11 mediation ────────────────────────────────────────────────────────
+    {
+        "scenario": "mediate_distinct_splits",
+        "semantic": "A.11",
+        "rule": ("Mediating a flagged pair as distinct splits the second record into its own "
+                 "entity and records the verdict as an edge."),
+        "ops": [
+            _resolve("r1", _rows("a", "b", "c"),
+                     [_cluster([0, 1, 2], 0.5, bottleneck=[1, 2],
+                               scores={(0, 1): 0.9, (0, 2): 0.6, (1, 2): 0.5})]),
+            {"op": "mediate", "record_a": "s:b", "record_b": "s:c", "resolution": "distinct",
+             "steward": "ann", "reason": "different people"},
+        ],
+    },
+    {
+        "scenario": "mediate_same_then_defer_appends",
+        "semantic": "A.11",
+        "rule": ("Mediating keeps the entity on same and only logs on defer; mediating the same "
+                 "pair again appends a new verdict instead of replacing the old one."),
+        "ops": [
+            _resolve("r1", _rows("a", "b", "c"),
+                     [_cluster([0, 1, 2], 0.5, bottleneck=[1, 2],
+                               scores={(0, 1): 0.9, (0, 2): 0.6, (1, 2): 0.5})]),
+            {"op": "mediate", "record_a": "s:b", "record_b": "s:c", "resolution": "same",
+             "steward": "ann"},
+            {"op": "mediate", "record_a": "s:b", "record_b": "s:c", "resolution": "defer",
+             "steward": "ann"},
+        ],
+    },
+    # ── A.12 audit ────────────────────────────────────────────────────────────
+    {
+        "scenario": "audit_seal_then_verify",
+        "semantic": "A.12",
+        "rule": ("A seal covers every event so far and the chain verifies; a later seal chains "
+                 "onto it and covers the new events."),
+        "ops": [
+            _resolve("r1", _rows("a", "b"), [_cluster([0, 1])]),
+            {"op": "seal", "actor": "auditor"},
+            _resolve("r2", _rows("a", "b", "c"), [_cluster([0, 1, 2])]),
+            {"op": "seal", "actor": "auditor"},
+            {"op": "verify"},
+        ],
+    },
+    # ── A.14 stabilization ────────────────────────────────────────────────────
+    {
+        "scenario": "stabilize_consolidates_persistent_overlap",
+        "semantic": "A.14",
+        "rule": ("Two entities linked by cross-entity evidence in at least min_runs distinct runs "
+                 "consolidate into the one with the most records; a dry run changes nothing."),
+        "ts": {"not_ported": "stabilize_identities"},
+        "ops": [
+            _resolve("r1", _rows("a", "b", "d"), [_cluster([0, 1]), _cluster([2])]),
+            *[{"op": "add_edge", "entity": "E1", "record_a": "s:a", "record_b": "s:d",
+               "kind": "possible_same_as", "run": run, "score": 0.7}
+              for run in ("x1", "x2", "x3")],
+            {"op": "stabilize", "min_runs": 3, "apply": False},
+            {"op": "stabilize", "min_runs": 3, "apply": True},
         ],
     },
 ]

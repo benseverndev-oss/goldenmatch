@@ -1,0 +1,191 @@
+{
+  "scenario": "deterministic_merge_shared_key",
+  "semantic": "A.7",
+  "rule": "With deterministic_merge_keys, entities sharing a non-null value of the key collapse into one after resolution. The survivor is the oldest entity, ties going to the entity holding the smallest record id. Entities whose key differs are left alone.",
+  "ts": {
+    "not_ported": "deterministic_merge_keys"
+  },
+  "ops": [
+    {
+      "op": "resolve",
+      "run": "r1",
+      "rows": [
+        {
+          "pk": "a",
+          "name": "Ann Smith",
+          "npi": "111"
+        }
+      ],
+      "clusters": [
+        {
+          "members": [
+            0
+          ],
+          "confidence": 0.95,
+          "pair_scores": []
+        }
+      ],
+      "options": {
+        "source_pk_col": "pk"
+      }
+    },
+    {
+      "op": "resolve",
+      "run": "r2",
+      "rows": [
+        {
+          "pk": "d",
+          "name": "Bob Jones",
+          "npi": "111"
+        },
+        {
+          "pk": "f",
+          "name": "Cara Diaz",
+          "npi": "222"
+        }
+      ],
+      "clusters": [
+        {
+          "members": [
+            0
+          ],
+          "confidence": 0.95,
+          "pair_scores": []
+        },
+        {
+          "members": [
+            1
+          ],
+          "confidence": 0.95,
+          "pair_scores": []
+        }
+      ],
+      "options": {
+        "source_pk_col": "pk",
+        "deterministic_merge_keys": [
+          "npi"
+        ]
+      }
+    }
+  ],
+  "expect": {
+    "summaries": [
+      {
+        "absorbed_records": 0,
+        "conflicts_flagged": 0,
+        "created": 1,
+        "deterministic_merged": 0,
+        "edges_added": 0,
+        "events_emitted": 1,
+        "merged": 0,
+        "records_upserted": 1,
+        "relationships_added": 0,
+        "relationships_deleted": 0,
+        "split": 0
+      },
+      {
+        "absorbed_records": 0,
+        "conflicts_flagged": 0,
+        "created": 2,
+        "deterministic_merged": 1,
+        "edges_added": 0,
+        "events_emitted": 2,
+        "merged": 0,
+        "records_upserted": 2,
+        "relationships_added": 0,
+        "relationships_deleted": 0,
+        "split": 0
+      }
+    ],
+    "state": {
+      "entities": {
+        "E1": {
+          "status": "active",
+          "merged_into": null,
+          "records": [
+            "s:a",
+            "s:d"
+          ],
+          "golden_record": {
+            "name": "Ann Smith",
+            "npi": "111",
+            "pk": "a"
+          }
+        },
+        "E2": {
+          "status": "merged_into",
+          "merged_into": "E1",
+          "records": [],
+          "golden_record": {
+            "name": "Bob Jones",
+            "npi": "111",
+            "pk": "d"
+          }
+        },
+        "E3": {
+          "status": "active",
+          "merged_into": null,
+          "records": [
+            "s:f"
+          ],
+          "golden_record": {
+            "name": "Cara Diaz",
+            "npi": "222",
+            "pk": "f"
+          }
+        }
+      },
+      "events": [
+        [
+          "E1",
+          "created",
+          "r1",
+          "pipeline",
+          {
+            "cluster_id": 0,
+            "member_count": 1,
+            "record_ids": [
+              "s:a"
+            ]
+          },
+          {
+            "trust": 0.95
+          }
+        ],
+        [
+          "E2",
+          "created",
+          "r2",
+          "pipeline",
+          {
+            "cluster_id": 0,
+            "member_count": 1,
+            "record_ids": [
+              "s:d"
+            ]
+          },
+          {
+            "trust": 0.95
+          }
+        ],
+        [
+          "E3",
+          "created",
+          "r2",
+          "pipeline",
+          {
+            "cluster_id": 1,
+            "member_count": 1,
+            "record_ids": [
+              "s:f"
+            ]
+          },
+          {
+            "trust": 0.95
+          }
+        ]
+      ],
+      "edges": []
+    }
+  }
+}

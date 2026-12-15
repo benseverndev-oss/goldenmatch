@@ -1,0 +1,110 @@
+{
+  "scenario": "golden_most_complete_default",
+  "semantic": "A.8",
+  "rule": "Without field_strategies, each golden-record field takes the most complete value among the entity's records; a field null in every record is omitted.",
+  "ops": [
+    {
+      "op": "resolve",
+      "run": "r1",
+      "rows": [
+        {
+          "pk": "a",
+          "name": "Ann Smith",
+          "email": null,
+          "city": null
+        },
+        {
+          "pk": "b",
+          "name": null,
+          "email": "ann@x.org",
+          "city": null
+        }
+      ],
+      "clusters": [
+        {
+          "members": [
+            0,
+            1
+          ],
+          "confidence": 0.95,
+          "pair_scores": [
+            [
+              0,
+              1,
+              0.95
+            ]
+          ]
+        }
+      ],
+      "options": {
+        "source_pk_col": "pk"
+      }
+    }
+  ],
+  "expect": {
+    "summaries": [
+      {
+        "absorbed_records": 0,
+        "conflicts_flagged": 0,
+        "created": 1,
+        "deterministic_merged": 0,
+        "edges_added": 1,
+        "events_emitted": 1,
+        "merged": 0,
+        "records_upserted": 2,
+        "relationships_added": 0,
+        "relationships_deleted": 0,
+        "split": 0
+      }
+    ],
+    "state": {
+      "entities": {
+        "E1": {
+          "status": "active",
+          "merged_into": null,
+          "records": [
+            "s:a",
+            "s:b"
+          ],
+          "golden_record": {
+            "email": "ann@x.org",
+            "name": "Ann Smith",
+            "pk": "a"
+          }
+        }
+      },
+      "events": [
+        [
+          "E1",
+          "created",
+          "r1",
+          "pipeline",
+          {
+            "cluster_id": 0,
+            "member_count": 2,
+            "record_ids": [
+              "s:a",
+              "s:b"
+            ]
+          },
+          {
+            "trust": 0.95
+          }
+        ]
+      ],
+      "edges": [
+        [
+          "E1",
+          "s:a",
+          "s:b",
+          "same_as",
+          "r1",
+          0.95,
+          null,
+          "pipeline",
+          0.95
+        ]
+      ]
+    }
+  }
+}
