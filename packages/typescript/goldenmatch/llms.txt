@@ -37,7 +37,7 @@ Failures of `dedupe`/`match` on both CLIs print `Error GM-E### (slug): <message>
 - `GM-E006` column-not-found (exit 1): the config uses columns the input does not have; the fix lists the columns it does have
 - `GM-E007` autoconfig-failed (exit 1): auto-config could not choose a config for the data
 - `GM-E900` internal-error (exit 3): an internal error (a bug; the only case that asks for a bug report)
-The TypeScript CLI does not yet raise `GM-E006`: it does not check config columns against the input.
+An explicit config (a config file, or `exact`/`fuzzy` fields) is checked against the input before the run, as in Python; `dedupe()` and `match()` throw `MissingColumnsError`, which the CLI reports as `GM-E006`.
 
 ## Notes
 Edge-safe: runs in browsers, Cloudflare Workers, Vercel Edge and Deno. Optional WASM (`await enableWasm()`) swaps in the Rust score-core kernel; pure TS is the default and the classified fallback.
