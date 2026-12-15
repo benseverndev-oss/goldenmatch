@@ -239,6 +239,32 @@ and agrees with itself on all 300.
 
 ### 5.2 The crate
 
+**Done (B1):** `packages/rust/extensions/identity-core` decides a chunk of clusters
+(create / absorb / merge, the winner, ranked losers, and which members changed)
+from integer-encoded input: per member, the owning entity's index or a marker for
+"unowned" and "no record id", and per entity an age rank. Record and entity ids
+never cross the boundary. `native/src/identity.rs` exposes it as
+`identity_decide_clusters`; `transitions.decide_actions` calls it once per 8,192
+clusters and keeps `decide_action` as the fallback. The calling convention is
+integer lists rather than Arrow: at chunk size the conversion is small, and the
+measurement below shows no cost. A merge tie between entities with no stored node
+now resolves to the first one met in the cluster, on both paths; the old fallback
+read the store mid-loop and took the current time for such entities, which made
+the outcome depend on call order.
+
+Measured locally on SQLite at 100k rows (3 runs each, `bench_identity_control_plane.py`):
+cold wall 3.14 to 3.24 s native against 3.42 to 3.43 s with `GOLDENMATCH_NATIVE=0`,
+and with half the clusters re-resolved (absorb and merge) 1.59 to 1.60 s against
+1.72 to 1.74 s. `GOLDENMATCH_NATIVE=0` also turns off the other kernels, so this
+shows no regression rather than a clean identity-only speedup. B2 still measures
+1M and 5M.
+
+Not in B1: the evidence selection and conflict carry-forward (still Python, a
+per-pair filter that would cost more to cross the boundary than to run), the
+manual operations (merge, split, claim, mediation), and `identity-wasm` (B3).
+
+The original plan:
+
 - `identity-core` (pyo3-free, like `fingerprint-core`/`cluster-core`): `decide`
   for resolve batches, plus small functions for manual merge, split, claim
   (+ promote / amend / revoke) and mediation outcomes.

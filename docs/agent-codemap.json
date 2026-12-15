@@ -6772,7 +6772,6 @@
             "_iter_with_payload_prefetch",
             "_match_record_rows",
             "_maybe_warn_singleton_sqlite_ceiling",
-            "_node_age",
             "_payload_prefetch_enabled",
             "_payload_prefetch_rows",
             "_prep_chunk_rows",
@@ -6917,11 +6916,21 @@
         {
           "module": "goldenmatch.identity.transitions",
           "file": "packages/python/goldenmatch/goldenmatch/identity/transitions.py",
-          "purpose": "Identity-transition decisions for one resolve cluster, with no I/O.",
+          "purpose": "Identity-transition decisions for resolve clusters, with no I/O.",
           "defines": [
+            "ClusterAction",
             "ClusterDecision",
+            "_decide_native",
             "carried_conflicts",
-            "decide_cluster"
+            "decide_action",
+            "decide_actions",
+            "decide_cluster",
+            "entity_age_key",
+            "iter_decided",
+            "with_evidence"
+          ],
+          "imports": [
+            "goldenmatch.core._native_loader"
           ]
         },
         {

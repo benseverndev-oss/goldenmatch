@@ -773,6 +773,11 @@ native:
   # them must re-run the native suggest e2e (parity + cost short-circuit).
   - 'packages/python/goldenmatch/goldenmatch/core/suggest/**'
   - 'packages/python/goldenmatch/tests/test_healer_default_e2e_native.py'
+  # identity-core: the native ext exposes the identity-transition decision
+  # (identity_decide_clusters); transitions.py calls it and holds the fallback.
+  - 'packages/rust/extensions/identity-core/**'
+  - 'packages/python/goldenmatch/goldenmatch/identity/transitions.py'
+  - 'packages/python/goldenmatch/tests/identity/test_transitions.py'
 goldenprofile_native:
   # Builds the goldenprofile_native maturin wheel and runs the
   # Python<->WASM cross-parity test (which SKIPS without the wheel) —

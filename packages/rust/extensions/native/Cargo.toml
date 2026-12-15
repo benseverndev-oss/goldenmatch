@@ -57,6 +57,9 @@ goldenmatch-graph-core = { path = "../graph-core" }
 # severe_bridge_count / cluster_confidence / find). The cluster.rs shims delegate
 # here so a future cluster-wasm surface shares one behavior-exact path.
 goldenmatch-cluster-core = { path = "../cluster-core" }
+# Pyo3-free identity-transition decisions (create / absorb / merge), the one
+# owner of the rule; identity.rs is a thin shim. A later identity-wasm shares it.
+goldenmatch-identity-core = { path = "../identity-core" }
 # Pyo3-free MinHash/LSH sketch kernels (#1081). The sketch.rs shims delegate
 # here; byte-identical with core/sketch.py and the TS port (shared golden vectors).
 goldenmatch-sketch-core = { path = "../sketch-core" }

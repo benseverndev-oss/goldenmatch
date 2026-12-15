@@ -12,9 +12,13 @@ decisions into one Rust core that has to pass the same scenarios.
 Where this page and a scenario disagree, the scenario is what CI checks. Fix the one
 that's wrong.
 
-In Python, the resolution decisions are the pure functions `decide_cluster` and
-`carried_conflicts` in `goldenmatch/identity/transitions.py`; `apply_batch` does the
-reads and writes around them.
+The create / absorb / merge decision (A.1 to A.3) is owned by the Rust crate
+`packages/rust/extensions/identity-core`. Python calls it through the native
+module, one call per chunk of clusters, and falls back to `decide_action` in
+`goldenmatch/identity/transitions.py` when the wheel lacks it; the two must decide
+the same way (`tests/identity/test_transitions.py` checks them against each other).
+The evidence that follows a decision (A.4, A.5) and `carried_conflicts` are still
+Python only. `apply_batch` does every read and write around them.
 
 ## Resolution (`resolve_clusters`)
 
@@ -31,8 +35,10 @@ new records to that entity, one `absorbed_record` event per new record.
 *Scenario:* `absorb_new_record`.
 
 **Merge (A.3).** A cluster whose records span several entities merges them. The
-winner is the entity holding the most of the cluster's records; on a tie, the
-oldest. Losers are retired with status `merged_into` and `merged_into` set to the
+winner is the entity holding the most of the cluster's records (a record listed
+twice counts once); on a tie, the oldest; on a tie in age too, the entity met first
+in the cluster. An entity the store has no node for counts as younger than every
+real one. Losers are retired with status `merged_into` and `merged_into` set to the
 winner, and their records move to it. The winner logs `merged_with` with the
 losers' ids; each loser logs `merged_with` with the winner's.
 *Scenarios:* `merge_most_members_wins`, `merge_tie_oldest_wins`.

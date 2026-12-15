@@ -2514,6 +2514,11 @@ jobs:
       # different golden record with no error attached.
       - run: cargo test --manifest-path survivorship-core/Cargo.toml
       - run: cargo clippy --manifest-path survivorship-core/Cargo.toml --all-targets -- -D warnings
+      # identity-core (2026-12-15): the identity-transition decision (create /
+      # absorb / merge) the native ext and a later identity-wasm share. Its own
+      # [workspace], so its own lines.
+      - run: cargo test --manifest-path identity-core/Cargo.toml
+      - run: cargo clippy --manifest-path identity-core/Cargo.toml --all-targets -- -D warnings
       - run: cargo test --locked --manifest-path transforms-core/Cargo.toml
       - run: cargo clippy --locked --manifest-path transforms-core/Cargo.toml --all-targets -- -D warnings
       - run: cargo test --locked --manifest-path score-jni/Cargo.toml
@@ -2747,6 +2752,7 @@ jobs:
             packages/python/goldenmatch/tests/test_autoconfig_native_parity.py \
             packages/python/goldenmatch/tests/test_native_perceptual_parity.py \
             packages/python/goldenmatch/tests/test_healer_default_e2e_native.py \
+            packages/python/goldenmatch/tests/identity/test_transitions.py \
             -v
       - name: Pure-Python == Rust-kernel equivalence (adversarial corpus)
         # Promotes scripts/check_kernel_equivalence.py from the manual

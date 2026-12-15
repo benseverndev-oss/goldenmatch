@@ -17,6 +17,7 @@ mod featurize;
 mod fused;
 mod golden;
 mod hash;
+mod identity;
 mod key_integrity;
 mod pairs;
 mod perceptual;
@@ -117,6 +118,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     // `set_name_reference_data`); old wheels lack the flag and keep the classic
     // score_buckets + WCC path for those matchkeys.
     m.add("FUSED_FS_SUPPORTS_NAME_SCORERS", true)?;
+    m.add_function(wrap_pyfunction!(identity::identity_decide_clusters, m)?)?;
     m.add_function(wrap_pyfunction!(cluster::connected_components, m)?)?;
     m.add_function(wrap_pyfunction!(cluster::mst_split_components, m)?)?;
     m.add_function(wrap_pyfunction!(cluster::mst_split_components_level, m)?)?;

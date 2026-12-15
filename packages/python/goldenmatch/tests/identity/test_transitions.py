@@ -6,10 +6,16 @@ identity conformance suite (``test_conformance.py``).
 """
 from __future__ import annotations
 
+import random
 from types import SimpleNamespace
 from typing import Any
 
-from goldenmatch.identity.transitions import carried_conflicts, decide_cluster
+import pytest
+from goldenmatch.identity.transitions import (
+    carried_conflicts,
+    decide_actions,
+    decide_cluster,
+)
 
 RIDS = {0: "s:a", 1: "s:b", 2: "s:c", 3: "s:d"}
 
@@ -85,3 +91,54 @@ def test_carried_conflicts_follow_loser_rank_and_skip_other_edges() -> None:
     # unique key keeps the first copy. It used to be set order, so it varied by run.
     assert out == [("L1", edge), ("L2", edge)]
     assert carried_conflicts("W", {"W": [edge]}) == []
+
+
+# --- the native identity core decides like the Python fallback ---------------
+
+def _native_or_skip() -> None:
+    from goldenmatch.core._native_loader import native_module
+
+    mod = native_module()
+    if mod is None or not hasattr(mod, "identity_decide_clusters"):
+        pytest.skip("native identity core not built")
+
+
+def _random_chunk(seed: int):
+    rng = random.Random(seed)
+    rows = list(range(rng.randint(1, 40)))
+    # some rows have no record id; some share one (same source pk)
+    rid = {r: f"s:{rng.randint(0, 25)}" for r in rows if rng.random() > 0.1}
+    entities = [f"E{i}" for i in range(rng.randint(0, 6))]
+    owner = {r: rng.choice(entities) for r in set(rid.values())
+             if entities and rng.random() < 0.6}
+    # a missing node, equal ages and distinct ages all occur
+    created = {e: rng.choice([None, 1, 1, 2, 3]) for e in entities}
+    rng.shuffle(rows)
+    chunk, i = [], 0
+    while i < len(rows):
+        k = rng.randint(0, 5)
+        chunk.append(rows[i:i + k])
+        i += max(k, 1)
+    return chunk, rid, owner, created
+
+
+@pytest.mark.parametrize("seed", range(300))
+def test_native_core_decides_like_python(seed: int) -> None:
+    _native_or_skip()
+    chunk, rid, owner, created = _random_chunk(seed)
+    for singles in (True, False):
+        native, python = (
+            decide_actions(chunk, record_id_of=rid, owner_of=owner,
+                           entity_created_at=created.get, emit_singletons=singles,
+                           native=use_native)
+            for use_native in (True, False)
+        )
+        assert native == python
+
+
+def test_native_core_rejects_bad_input() -> None:
+    _native_or_skip()
+    from goldenmatch.core._native_loader import native_module
+
+    with pytest.raises(ValueError, match="member_offsets"):
+        native_module().identity_decide_clusters([0, 2], [-1], [-1], [], True)
