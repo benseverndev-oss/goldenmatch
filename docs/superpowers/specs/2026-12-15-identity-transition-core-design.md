@@ -227,6 +227,16 @@ test files, and the existing equivalence tests (`test_prep_streaming_equivalence
 lives, and it pays off even if Phase B stops here, because the decisions become
 testable without a store.
 
+**Done (B0):** `goldenmatch/identity/transitions.py` holds `decide_cluster` (one
+cluster's create / absorb / merge decision, changed records, evidence edges and
+weak-cluster conflict) and `carried_conflicts`. `apply_batch` calls them and keeps
+every write, timestamp and bulk row where it was. Checked against `main` on 300
+random multi-run histories, bulk path on and off: identical except where `main`
+was random. `main` disagreed with itself on 4 of the 300, because it carried a
+merge's conflicts forward in set order, and when two losers held the same pair
+the kept copy's `from_entity` varied by run. The refactor uses loser rank order
+and agrees with itself on all 300.
+
 ### 5.2 The crate
 
 - `identity-core` (pyo3-free, like `fingerprint-core`/`cluster-core`): `decide`
