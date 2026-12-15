@@ -4,6 +4,13 @@ All notable changes to goldenmatch-js are documented in this file.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follows [Semantic Versioning](https://semver.org/) (strict after v1.0.0).
 
+## [1.31.1](https://github.com/benseverndev-oss/goldenmatch/compare/goldenmatch-js-v1.31.0...goldenmatch-js-v1.31.1) (2026-12-15)
+
+
+### Bug fixes
+
+* **goldenmatch-js:** report config columns missing from the input as GM-E006, as Python does ([#3400](https://github.com/benseverndev-oss/goldenmatch/issues/3400)) ([229dd84](https://github.com/benseverndev-oss/goldenmatch/commit/229dd84bbf7ac6373a807275dfc211a0f1ad787a))
+
 ## [1.31.0](https://github.com/benseverndev-oss/goldenmatch/compare/goldenmatch-js-v1.30.0...goldenmatch-js-v1.31.0) (2026-12-15)
 
 
