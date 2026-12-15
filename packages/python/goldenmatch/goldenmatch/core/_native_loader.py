@@ -211,6 +211,10 @@ _COMPONENT_SYMBOLS: dict[str, tuple[str, ...]] = {
     # per-case tolerances are pinned in
     # packages/rust/extensions/score-core/tests/fixtures/em_counts_parity.json.
     "fs_em": ("train_em_from_counts_native", "estimate_u_from_counts_native"),
+    # identity: the identity-transition decision (create / absorb / merge) for a
+    # chunk of resolve clusters, owned by identity-core. Exact: integer input and
+    # output, no floats. goldenmatch.identity.transitions holds the fallback.
+    "identity": ("identity_decide_clusters",),
 }
 
 # Components with a native symbol that is KNOWN to diverge from the Python

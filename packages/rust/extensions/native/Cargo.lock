@@ -442,9 +442,9 @@ checksum = "9e5e8f6c15a24b9a3ee5efec809ccd006d3b30e8b3bb63c39af737c7f87daa1d"
 
 [[package]]
 name = "fancy-regex"
-version = "0.20.2"
+version = "0.21.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0a2e16b9a584b602f1e0e5e22c30ca0906786088c27500653e432d086def8b53"
+checksum = "f4c0c707940e9d2a4b631e00c38ca68e562893adadfb411ec81e4dad22e052f2"
 dependencies = [
  "bit-set",
  "regex-automata",
@@ -553,6 +553,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "goldenmatch-identity-core"
+version = "0.1.0"
+
+[[package]]
 name = "goldenmatch-key-integrity-core"
 version = "0.1.0"
 dependencies = [
@@ -571,6 +575,7 @@ dependencies = [
  "goldenmatch-fingerprint-core",
  "goldenmatch-fs-core",
  "goldenmatch-graph-core",
+ "goldenmatch-identity-core",
  "goldenmatch-key-integrity-core",
  "goldenmatch-perceptual-core",
  "goldenmatch-score-core",

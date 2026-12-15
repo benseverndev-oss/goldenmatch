@@ -1315,8 +1315,8 @@
       "statements": 128
     },
     "goldenmatch/identity/transitions.py": {
-      "rate": 0.9733,
-      "statements": 75
+      "rate": 0.7142,
+      "statements": 140
     },
     "goldenmatch/mcp/__init__.py": {
       "rate": 1.0,

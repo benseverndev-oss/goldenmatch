@@ -70,7 +70,7 @@ KNOWN_ACTIONABLE: set[tuple[str, str, int]] = {
     # knobs landed, #3220; 275 -> 294 when the per-chunk row filter knob
     # landed). If the failure names this symbol and only the number differs,
     # update the number; it is not a new gap.
-    ("identity/resolve.py", "_batch_fingerprint_enabled", 294),
+    ("identity/resolve.py", "_batch_fingerprint_enabled", 299),
     ("identity/snowflake_backend.py", "_rel_expr", 501),
     ("spark/identity.py", "record_id_for_row", 45),
 }

@@ -542,9 +542,15 @@ weaknesses:
       languages on every change (Python on SQLite + Postgres, TS on in-memory + SQLite).
       Python features TS does not have are declared per scenario as not ported, not
       silently absent. Single-sourcing into a Rust identity-transition core is Phase B of
-      docs/superpowers/specs/2026-12-15-identity-transition-core-design.md, gated on
-      owner decisions D1/D2 there.
+      docs/superpowers/specs/2026-12-15-identity-transition-core-design.md (D1/D2 decided
+      2026-12-15: build it, and route TS to identity-wasm). B1 (2026-12-15): the create /
+      absorb / merge decision now has its Rust owner, identity-core; Python calls it through
+      the native module by default and keeps decide_action as the checked fallback. Still
+      open: evidence selection, conflict carry-forward and the manual operations are
+      Python + TS, and TS keeps its port until identity-wasm (B3).
     evidence:
+      - packages/rust/extensions/identity-core/src/lib.rs
+      - packages/python/goldenmatch/tests/identity/test_transitions.py
       - packages/typescript/goldenmatch/tests/parity/fixtures/identity/conformance/index.json
       - packages/typescript/goldenmatch/tests/parity/identity-conformance.test.ts
       - packages/python/goldenmatch/tests/identity/test_conformance.py

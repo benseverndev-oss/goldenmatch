@@ -10184,6 +10184,10 @@
       "path": "packages/rust/extensions/hnsw-py"
     },
     {
+      "name": "goldenmatch-identity-core",
+      "path": "packages/rust/extensions/identity-core"
+    },
+    {
       "name": "goldenmatch-key-integrity-core",
       "path": "packages/rust/extensions/key-integrity-core"
     },

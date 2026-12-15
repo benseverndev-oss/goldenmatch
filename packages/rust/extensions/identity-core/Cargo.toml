@@ -1,0 +1,21 @@
+# Standalone workspace so this pyo3-free core can be a path dependency of the
+# `native` crate (its own workspace, extension-module) and of a later
+# `identity-wasm` surface without either claiming it. Same isolation as
+# `cluster-core` / `fingerprint-core`. No rust-toolchain.toml on purpose: the
+# crate inherits each parent's toolchain when built as a path dep.
+[workspace]
+
+[package]
+name = "goldenmatch-identity-core"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+authors = ["Ben Severn <benzsevern@gmail.com>"]
+description = "Identity-transition decisions (create / absorb / merge) shared by the native ext and the wasm surface; no I/O, no pyo3"
+
+[lib]
+name = "goldenmatch_identity_core"
+
+[dependencies]
+# std only. The control plane (store, ids, clock, writes) stays in each host;
+# this crate only decides (frame 0047 section 8.1).

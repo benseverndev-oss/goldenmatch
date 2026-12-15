@@ -20,7 +20,7 @@ import os
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 from goldenmatch._polars_lazy import pl
 
@@ -46,7 +46,7 @@ from goldenmatch.identity.model import (
     canon_record_pair,
 )
 from goldenmatch.identity.store import IdentityStore, new_entity_id
-from goldenmatch.identity.transitions import carried_conflicts, decide_cluster
+from goldenmatch.identity.transitions import carried_conflicts, iter_decided, with_evidence
 
 log = logging.getLogger("goldenmatch.identity.resolve")
 
@@ -59,6 +59,11 @@ log = logging.getLogger("goldenmatch.identity.resolve")
 # (`emit_singletons=false` / Postgres) instead of silently degrading.
 _SINGLETON_SQLITE_ROW_CEILING = 100_000
 _singleton_ceiling_warned = False
+
+
+# Clusters decided per transitions.decide_actions call: one native call per
+# chunk rather than per cluster, with memory bounded by the chunk.
+_DECIDE_CHUNK_CLUSTERS = 8192
 
 
 def _bulk_fast_path_enabled() -> bool:
@@ -477,28 +482,31 @@ class _PrefetchedPayloadView(Mapping):
         return len(self._ord)
 
 
+_ItemT = TypeVar("_ItemT", bound=tuple)
+
+
 def _iter_with_payload_prefetch(
-    cluster_items: Iterable[tuple[Any, dict]],
+    cluster_items: Iterable[_ItemT],
     view: _PrefetchedPayloadView,
     batch_rows: int,
-) -> Iterator[tuple[Any, dict]]:
-    """Yield ``(cluster_id, info)`` unchanged, prefetching each batch's payloads.
+) -> Iterator[_ItemT]:
+    """Yield ``(cluster_id, info, ...)`` items unchanged, prefetching each batch's payloads.
 
     Consecutive clusters are grouped until their members total ``batch_rows``
     (one larger cluster is a batch on its own). The write loop sees the
     identical sequence; only where ``rowid_to_payload`` reads from changes.
     """
-    buf: list[tuple[Any, dict]] = []
+    buf: list[_ItemT] = []
     n = 0
     for item in cluster_items:
         buf.append(item)
         n += len(item[1].get("members") or ())
         if n >= batch_rows:
-            view.prefetch(m for _c, inf in buf for m in (inf.get("members") or ()))
+            view.prefetch(m for it in buf for m in (it[1].get("members") or ()))
             yield from buf
             buf, n = [], 0
     if buf:
-        view.prefetch(m for _c, inf in buf for m in (inf.get("members") or ()))
+        view.prefetch(m for it in buf for m in (it[1].get("members") or ()))
         yield from buf
 
 
@@ -1415,17 +1423,37 @@ def apply_batch(store: IdentityStore, batch: ResolutionBatch) -> ResolveSummary:
     # backend" -- the split ADR 0064 could only infer.
     # With prefetch ON, each batch of clusters' payloads is materialized just
     # before the loop reaches it; the sequence of (cluster_id, info) is unchanged.
-    _cluster_iter: Iterable[tuple[Any, dict]] = (
+    # Each chunk of clusters is decided in one call (transitions.decide_actions:
+    # the native identity core, or the pure-Python fallback). Ownership and
+    # entity ages come from the pre-flight dicts, never a per-cluster SELECT, so
+    # every decision depends only on the pre-flight state and a chunk can be
+    # decided before any of its writes. Prefetch wraps the DECIDED stream so it
+    # stays in step with the writes rather than with the read-ahead.
+    def _created_at(eid: str) -> Any:
+        node = preflight_nodes.get(eid)
+        return node.created_at if node is not None else None
+
+    _decided = iter_decided(
+        cluster_items,
+        chunk_clusters=_DECIDE_CHUNK_CLUSTERS,
+        record_id_of=rowid_to_recid,
+        owner_of=preflight_existing,
+        entity_created_at=_created_at,
+        emit_singletons=emit_singletons,
+    )
+    _cluster_iter: Iterable[tuple[Any, dict, Any]] = (
         _iter_with_payload_prefetch(
-            cluster_items, rowid_to_payload, _payload_prefetch_rows()  # type: ignore[arg-type]
+            _decided, rowid_to_payload, _payload_prefetch_rows()  # type: ignore[arg-type]
         )
         if _prefetch
-        else cluster_items
+        else _decided
     )
     with _stage("identity_write_loop"), _initial_ctx, store.bulk_writes():
         with store.write_pipeline():
-            # 3. Iterate clusters.
-            for cluster_id, info in _cluster_iter:
+            # 3. Iterate the decided clusters.
+            for cluster_id, info, action in _cluster_iter:
+                if action is None:
+                    continue
                 members: list[int] = list(info.get("members") or [])
                 cluster_conf = _cluster_confidence(info)
 
@@ -1438,21 +1466,15 @@ def apply_batch(store: IdentityStore, batch: ResolutionBatch) -> ResolveSummary:
                         else (cinfo.get("pair_scores") or {})
                     )
 
-                # 3a. Decide (pure: transitions.decide_cluster), then write.
-                # Ownership comes from the pre-flight dict, not a per-cluster SELECT.
-                decision = decide_cluster(
-                    members=members,
+                # 3a. The evidence the decided cluster writes, then the writes.
+                decision = with_evidence(
+                    action,
                     record_id_of=rowid_to_recid,
-                    owner_of=preflight_existing,
-                    entity_age=lambda eid: _node_age(store, eid, preflight_nodes),
                     pair_scores=_cluster_pair_scores,
                     confidence=cluster_conf,
                     bottleneck=info.get("bottleneck_pair"),
-                    emit_singletons=emit_singletons,
                     weak_confidence_threshold=weak_confidence_threshold,
                 )
-                if decision is None:
-                    continue
                 size = len(members)
                 record_ids = list(decision.record_ids)
 
@@ -1849,17 +1871,6 @@ def apply_batch(store: IdentityStore, batch: ResolutionBatch) -> ResolveSummary:
     # pass; v1 leaves this to the steward.
 
     return summary
-
-
-def _node_age(
-    store: IdentityStore,
-    entity_id: str,
-    nodes: dict[str, Any] | None = None,
-):
-    if nodes is not None and entity_id in nodes:
-        return nodes[entity_id].created_at
-    node = store.get_identity(entity_id)
-    return node.created_at if node else datetime.now()
 
 
 # ── Streaming / micro-batch incremental resolution (#1109) ───────────────────
