@@ -554,9 +554,11 @@ weaknesses:
       (2026-12-15): the manual operations' decisions (merge, split, claim, claim
       lifecycle, mediation, open conflicts) are owned by identity-core's ops module;
       Python routes through identity_manual_op with manual_ops.py as the checked
-      fallback. Still open: TS manual operations are a hand port until B5 routes them
-      through identity-wasm; evidence selection and conflict carry-forward stay host
-      code by design (a per-pair filter cheaper to run than to cross a boundary).
+      fallback. B5 (2026-12-15): TS merge / split / claim / mediation / open
+      conflicts ask the same entry point through identity-wasm and their TS checks are
+      deleted; Node surfaces enable the core themselves. Evidence selection and
+      conflict carry-forward stay host code by design (a per-pair filter cheaper to
+      run than to cross a boundary).
     evidence:
       - packages/rust/extensions/identity-core/src/lib.rs
       - packages/python/goldenmatch/tests/identity/test_transitions.py

@@ -95,8 +95,9 @@ which records a split moves, whether a claim moves anything, which conflicts are
 still open) are owned by `identity-core`'s `ops` module, reached through one JSON
 entry point (`identity_manual_op`). `goldenmatch/identity/manual_ops.py` is the
 Python fallback and `tests/identity/test_manual_ops.py` checks the two against
-each other. The host reads the store, asks the core, and makes the writes; it
-also turns the core's error code into its message.
+each other. TypeScript asks the same entry point through `identity-wasm` and has
+no copy of these checks. The host reads the store, asks the core, and makes the
+writes; it also turns the core's error code into its message.
 
 **Manual merge and split (A.9).** A manual merge moves the absorbed entity's
 records to the kept one, retires the absorbed entity, and logs `manual_merge` on

@@ -8,6 +8,7 @@
 //! object of parallel arrays.
 
 use goldenmatch_identity_core::decide_clusters as core_decide_clusters;
+use goldenmatch_identity_core::ops_json::manual_op as core_manual_op;
 use wasm_bindgen::prelude::*;
 
 /// Decide a chunk of resolve clusters. Returns JSON
@@ -41,4 +42,13 @@ pub fn decide_clusters(
         .to_string(),
         Err(e) => serde_json::json!({ "error": e.to_string() }).to_string(),
     }
+}
+
+/// One manual identity operation (merge, split, claim, mediation, open
+/// conflicts): a JSON request in, a JSON decision or `{"error": code}` out.
+/// The shapes are the core's `ops_json` module; the TS host builds the request
+/// from what it read and makes every write.
+#[wasm_bindgen]
+pub fn manual_op(request: &str) -> String {
+    core_manual_op(request)
 }

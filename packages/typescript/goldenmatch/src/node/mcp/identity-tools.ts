@@ -26,6 +26,7 @@ import {
   type IdentityView,
 } from "../../core/identity/query.js";
 import { mediateConflict } from "../../core/identity/mediation.js";
+import { ensureIdentityCore } from "../identity/ensure-identity-core.js";
 import {
   customer360Page,
   entityProfile,
@@ -524,6 +525,7 @@ export async function handleIdentityTool(
 ): Promise<TextContent[]> {
   let result: Record<string, unknown>;
   try {
+    ensureIdentityCore();
     result = await dispatch(name, args ?? {});
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

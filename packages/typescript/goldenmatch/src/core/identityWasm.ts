@@ -11,12 +11,14 @@
  * synchronously via `initSync`. Cloudflare Workers ban runtime wasm compilation,
  * so a Workers build must ship the kernel as a build-time module instead.
  */
-import { initSync, decide_clusters } from "./_wasm/identityWasmBindings.js";
+import { initSync, decide_clusters, manual_op } from "./_wasm/identityWasmBindings.js";
 import { IDENTITY_WASM_BASE64 } from "./_wasm/identityWasmBytes.js";
 import {
   setIdentityWasmBackend,
   disableIdentityWasm,
   type IdentityDecisions,
+  type ManualOpRequest,
+  type ManualOpResult,
 } from "./identityWasmBackend.js";
 
 let initialized = false;
@@ -50,13 +52,20 @@ export function decideClusters(
   return out;
 }
 
+/** One manual identity operation through identity-core. See `IdentityWasmBackend`. */
+export function manualOp(request: ManualOpRequest): ManualOpResult {
+  ensureInit();
+  return JSON.parse(manual_op(JSON.stringify(request))) as ManualOpResult;
+}
+
 /**
- * Register identity-core as the decision backend for `resolveClusters`.
+ * Register identity-core as the decision backend for `resolveClusters` and the
+ * manual operations (merge, split, claim, mediation).
  * Idempotent. Registers only: the wasm compiles on the first decision, so the
  * batteries entry can register this at import without paying the compile.
  */
 export function enableIdentityWasm(): void {
-  setIdentityWasmBackend({ decideClusters });
+  setIdentityWasmBackend({ decideClusters, manualOp });
 }
 
 export { disableIdentityWasm };

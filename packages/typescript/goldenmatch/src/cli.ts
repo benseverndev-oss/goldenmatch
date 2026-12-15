@@ -1158,6 +1158,7 @@ identityCmd
       const store = await openIdentityStoreForCli(opts.path);
       try {
         const { manualMerge } = await import("./core/identity/query.js");
+        (await import("./node/identity/ensure-identity-core.js")).ensureIdentityCore();
         // manualMerge(store, keep, absorb) -- target stays, source is absorbed.
         const result = await manualMerge(store, targetId, sourceId);
         process.stdout.write(`Merged ${sourceId} -> ${targetId}\n`);

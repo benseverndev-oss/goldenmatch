@@ -45,7 +45,18 @@ export interface IdentityWasmBackend {
     entityAgeRank: Uint32Array,
     emitSingletons: boolean,
   ): IdentityDecisions;
+  /**
+   * One manual operation (merge, split, claim, mediate, conflicts): a request
+   * built from what the caller read, answered with a decision or
+   * `{ error: code }`. Shapes: identity-core's `ops_json` module.
+   */
+  manualOp(request: ManualOpRequest): ManualOpResult;
 }
+
+/** A manual-operation request: `op` plus that operation's inputs. */
+export type ManualOpRequest = { op: string } & Record<string, unknown>;
+/** A manual-operation answer, or `{ error }` when the core refuses. */
+export type ManualOpResult = Record<string, unknown> & { error?: string };
 
 const _slot = kernelSlot<IdentityWasmBackend>("identity");
 
@@ -69,11 +80,27 @@ export function isIdentityWasmEnabled(): boolean {
   return _slot.get() !== null;
 }
 
-/** Thrown by `resolveClusters` when the decision core has not been enabled. */
+/**
+ * Ask identity-core about one manual operation. Throws
+ * `IdentityWasmRequiredError` when the core is not enabled (there is no TS
+ * copy of these rules).
+ */
+export function manualOp(request: ManualOpRequest): ManualOpResult {
+  const backend = _slot.get();
+  if (backend === null) throw new IdentityWasmRequiredError();
+  return backend.manualOp(request);
+}
+
+/** An error code the caller does not map is a host / core contract bug. */
+export function unexpectedManualOpError(result: ManualOpResult): Error {
+  return new Error(`identity-core refused a manual operation: ${JSON.stringify(result)}`);
+}
+
+/** Thrown by identity operations when the decision core has not been enabled. */
 export class IdentityWasmRequiredError extends Error {
   constructor() {
     super(
-      "goldenmatch identity resolution needs the identity decision core. " +
+      "goldenmatch identity operations need the identity decision core. " +
         'Import from "goldenmatch" (it is enabled there), or from goldenmatch/core add: ' +
         'import { enableIdentityWasm } from "goldenmatch/core/identity-wasm"; enableIdentityWasm();',
     );
