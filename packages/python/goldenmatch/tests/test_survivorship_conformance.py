@@ -11,6 +11,10 @@ chooses. Each case runs here as a one-cluster frame through:
 - ``polars_native``: ``build_golden_records_batch`` with only a default strategy,
   the columnar fast path (``most_complete`` / ``first_non_null`` without quality
   weights; other cases are not eligible and are skipped).
+- ``polars_df``: ``build_golden_records_df``, the same fast path in the columnar
+  form the pipeline's golden stage calls. It returns no winning member, so only
+  value and confidence are compared (the frame's one user column makes
+  ``__golden_confidence__`` that field's confidence).
 - ``fused``: ``run_golden_fused_arrow``, the Rust ``golden_fused`` kernel.
 - ``merge_field_python`` / ``merge_field_native``: ``merge_field`` itself, called
   as the emitter calls it, with ``GOLDENMATCH_NATIVE=0`` (the Python strategies,
@@ -45,21 +49,11 @@ pl = pytest.importorskip("polars")
 # entry is a real divergence from merge_field, to be fixed in step 4.
 KNOWN: dict[str, dict[int, str]] = {
     "slow": {},
-    # The fast path's documented confidence approximation (see
-    # _build_golden_records_polars_native): right value and member, but a UNIQUE
-    # longest value scores 0.7, where merge_field gives 1.0. Step 4 decides by
-    # measurement whether this path is retired or fixed.
-    "polars_native": {
-        1: "most_complete: unique longest scored 0.7, not 1.0",
-        16: "most_complete: unique longest scored 0.7, not 1.0",
-        18: "most_complete: unique longest scored 0.7, not 1.0",
-        22: "most_complete: unique longest scored 0.7, not 1.0",
-        26: "most_complete: unique longest scored 0.7, not 1.0",
-        35: "most_complete: unique longest scored 0.7, not 1.0",
-        40: "most_complete: unique longest scored 0.7, not 1.0",
-        49: "most_complete: unique longest scored 0.7, not 1.0",
-        55: "most_complete: unique longest scored 0.7, not 1.0",
-    },
+    # The polars fast path (_build_golden_records_polars_native) used to score a
+    # unique longest value 0.7 where merge_field gives 1.0 (9 cases); step 4 D3
+    # fixed it, so it now matches every case.
+    "polars_native": {},
+    "polars_df": {},
     "fused": {},
     "merge_field_python": {},
     "merge_field_native": {},
@@ -129,6 +123,20 @@ def _run(path: str, case: dict[str, Any]) -> dict[str, Any] | None:
         if not _polars_native_eligible(rules, quality):
             return None
         return _field(build_golden_records_batch(_frame(case), rules, provenance=True))
+    if path == "polars_df":
+        from goldenmatch.core.golden import build_golden_records_df
+
+        rules = _rules(case, field_rule=False)
+        if not _polars_native_eligible(rules, quality):
+            return None
+        out = build_golden_records_df(_frame(case).drop("d", strict=False), rules)
+        row = out.row(0, named=True)
+        return {
+            "value": row["v"],
+            "confidence": row["__golden_confidence__"],
+            # Not reported by this builder: compare value and confidence only.
+            "source_index": case["expected"]["source_index"],
+        }
     if path == "fused":
         from goldenmatch.core.golden_fused import run_golden_fused_arrow
 
@@ -166,7 +174,7 @@ def test_corpus_is_fresh() -> None:
     assert r.returncode == 0, r.stderr
 
 
-PATHS = ["slow", "polars_native", "fused", "merge_field_python", "merge_field_native"]
+PATHS = ["slow", "polars_native", "polars_df", "fused", "merge_field_python", "merge_field_native"]
 
 
 @pytest.mark.parametrize("path", PATHS)

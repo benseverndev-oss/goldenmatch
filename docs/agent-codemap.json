@@ -3505,6 +3505,7 @@
             "_stable_value_expr",
             "_survivorship_active",
             "_unanimous_or_null",
+            "_unique_longest_expr",
             "assert_in_memory_survivorship",
             "build_golden_record",
             "build_golden_record_with_provenance",

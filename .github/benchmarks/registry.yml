@@ -108,3 +108,17 @@ quality-invariant-scale:
   env:
     GOLDENMATCH_AUTOCONFIG_MEMORY: "0"
     GOLDENMATCH_NATIVE: "1"
+
+golden-default-route:
+  desc: "Golden stage on the zero-config rules: polars fast path vs golden_fused vs polars-free batch (plan step 4, D3)"
+  script: packages/python/goldenmatch/scripts/bench_golden_default_route.py
+  native: true
+  runner: large-new-64GB
+  env:
+    GOLDENMATCH_AUTOCONFIG_MEMORY: "0"
+    GOLDENMATCH_NATIVE: "1"
+    ARROW_DEFAULT_MEMORY_POOL: "system"
+    _RJEM_MALLOC_CONF: "dirty_decay_ms:1000,muzzy_decay_ms:0"
+  args: "--rows 1000000,5000000 --runs 3 --arms polars,fused,nopolars --output golden_default_route.json"
+  artifact: golden_default_route.json
+  summary: golden_default_route.md
