@@ -535,12 +535,13 @@ class SnowflakeIdentityStore:
     def merge_by_shared_field(
         self, dataset: str | None, field: str | list[str], max_group: int = 100,
     ) -> tuple[int, int]:
-        """Port of ``IdentityStore.merge_by_shared_field`` (store.py:1539-1646).
+        """Port of ``IdentityStore.merge_by_shared_field``.
 
-        The union-find and the survivor rule are the source's, lifted into
-        ``_union_find_remap``; only the value extraction (``json_extract`` ->
-        ``payload:<f>::string``), the composite separator (``char(31)`` ->
-        ``CHR(31)``) and the two UPDATE statements are dialect-translated.
+        Which entities join and which survives is identity-core's decision
+        (``manual_ops.merge_plan``), the same one SQLite and Postgres ask; only the
+        value extraction (``json_extract`` -> ``payload:<f>::string``), the
+        composite separator (``char(31)`` -> ``CHR(31)``), the rank query and the
+        two UPDATE statements are dialect-translated here.
         """
         fields = [field] if isinstance(field, str) else list(field)
         if not fields:
@@ -576,7 +577,10 @@ class SnowflakeIdentityStore:
         by_val: dict[str, list[str]] = {}
         for r in rows:
             by_val.setdefault(r["v"], []).append(r["e"])
-        remap, groups = _union_find_remap(by_val)
+        from goldenmatch.identity.manual_ops import merge_plan
+
+        remap, groups = merge_plan(
+            by_val, self._merge_survivor_rank({r["e"] for r in rows}))
         if not remap:
             return (0, 0)
         ts = datetime.now().isoformat()
@@ -597,6 +601,31 @@ class SnowflakeIdentityStore:
 
         self._in_transaction(_body)
         return (len(remap), groups)
+
+    def _merge_survivor_rank(self, entity_ids: set[str]) -> dict[str, tuple[str, str]]:
+        """Each entity's ``(created_at, smallest record id)``, the survivor rank
+        identity-core orders by (mirrors ``IdentityStore._merge_survivor_rank``)."""
+        ids = sorted(entity_ids)
+        marks = ",".join("%s" for _ in ids)
+        created = {
+            r["e"]: str(r["c"] or "")
+            for r in fetchall_rows(
+                self._conn,
+                f"SELECT entity_id AS e, created_at AS c FROM identity_nodes "
+                f"WHERE entity_id IN ({marks})",
+                tuple(ids),
+            )
+        }
+        first_record = {
+            r["e"]: r["m"] or ""
+            for r in fetchall_rows(
+                self._conn,
+                f"SELECT entity_id AS e, MIN(record_id) AS m FROM source_records "
+                f"WHERE entity_id IN ({marks}) GROUP BY entity_id",
+                tuple(ids),
+            )
+        }
+        return {e: (created.get(e, ""), first_record.get(e, "")) for e in ids}
 
     def _in_transaction(self, body: Any) -> None:
         """Run ``body(cursor)`` inside one explicit transaction.
@@ -1353,38 +1382,3 @@ def _dedupe_relationships(norm: list[tuple]) -> list[tuple]:
         seen.add(key)
         out.append(row)
     return out
-
-
-def _union_find_remap(
-    by_val: dict[str, list[str]],
-) -> tuple[list[tuple[str, str]], int]:
-    """Component-collapse the entity ids sharing a value.
-
-    Lifted from ``IdentityStore.merge_by_shared_field`` (store.py:1601-1620):
-    an entity may share two ids and chain, and the survivor is the
-    lexicographically smallest entity id in the component. Returns
-    ``([(absorbed, survivor), ...], group_count)``.
-    """
-    parent: dict[str, str] = {}
-
-    def _find(x: str) -> str:
-        parent.setdefault(x, x)
-        while parent[x] != x:
-            parent[x] = parent[parent[x]]
-            x = parent[x]
-        return x
-
-    def _union(a: str, b: str) -> None:
-        ra, rb = _find(a), _find(b)
-        if ra != rb:
-            lo, hi = (ra, rb) if ra < rb else (rb, ra)
-            parent[hi] = lo
-
-    for ents in by_val.values():
-        for e in ents[1:]:
-            _union(ents[0], e)
-    allents = {e for ents in by_val.values() for e in ents}
-    remap = [(e, _find(e)) for e in allents if _find(e) != e]
-    if not remap:
-        return ([], 0)
-    return (remap, len({_find(e) for e in allents}))

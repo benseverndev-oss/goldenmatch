@@ -141,7 +141,78 @@ def python_op(r: dict[str, Any]) -> dict[str, Any]:
                 continue
             items.append({"index": index, "deferred": deferred})
         return {"items": items, "summary": summary}
+    if op == "merge_components":
+        return _merge_components(r)
     return {"error": "bad_request", "detail": "unknown op"}
 
 
-__all__ = ["ACTIVE", "manual_op", "python_op"]
+def _merge_components(r: dict[str, Any]) -> dict[str, Any]:
+    """Mirror of identity-core ``merge_components``: union the entities that share
+    a value, and keep the oldest (then smallest record id, then smallest id) as each
+    component's survivor."""
+    rows = r.get("entities")
+    groups = r.get("groups")
+    if not isinstance(rows, list) or not all(
+        isinstance(row, list) and len(row) == 3 and all(isinstance(x, str) for x in row)
+        for row in rows
+    ):
+        return {"error": "bad_request",
+                "detail": "needs entities as [id, created_at, first_record] rows"}
+    index: dict[str, int] = {}
+    for i, row in enumerate(rows):
+        if row[0] in index:
+            return {"error": "bad_request", "detail": "duplicate entity id"}
+        index[row[0]] = i
+    if not isinstance(groups, list) or not all(isinstance(g, list) for g in groups):
+        return {"error": "bad_request", "detail": "needs groups as lists of entity ids"}
+    key = [(row[1], row[2], row[0]) for row in rows]
+    parent = list(range(len(rows)))
+
+    def find(x: int) -> int:
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    for g in groups:
+        members = []
+        for eid in g:
+            if not isinstance(eid, str) or eid not in index:
+                return {"error": "bad_request",
+                        "detail": "group names an entity not in entities"}
+            members.append(index[eid])
+        for a, b in zip(members, members[1:]):
+            ra, rb = find(a), find(b)
+            if ra != rb:
+                keep, drop = (ra, rb) if key[ra] <= key[rb] else (rb, ra)
+                parent[drop] = keep
+    remap = []
+    roots: set[int] = set()
+    for i in range(len(rows)):
+        root = find(i)
+        if root != i:
+            remap.append([rows[i][0], rows[root][0]])
+            roots.add(root)
+    return {"remap": remap, "groups": len(roots)}
+
+
+def merge_plan(
+    by_val: dict[str, list[str]], ranks: dict[str, tuple[str, str]],
+) -> tuple[list[tuple[str, str]], int]:
+    """Plan a deterministic merge: ``by_val`` maps each shared value to the entities
+    holding it, ``ranks`` maps each entity to ``(created_at, smallest record id)``.
+    Returns ``([(absorbed, survivor), ...], components_merged)``. identity-core
+    decides (``merge_components``); every backend calls this, so they agree."""
+    ents = sorted({e for es in by_val.values() for e in es})
+    request = {
+        "op": "merge_components",
+        "entities": [[e, *ranks.get(e, ("", ""))] for e in ents],
+        "groups": list(by_val.values()),
+    }
+    out = manual_op(request)
+    if "error" in out:
+        raise RuntimeError(f"identity-core refused a deterministic merge: {out}")
+    return ([(a, b) for a, b in out["remap"]], out["groups"])
+
+
+__all__ = ["ACTIVE", "manual_op", "merge_plan", "python_op"]

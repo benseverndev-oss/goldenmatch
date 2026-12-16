@@ -68,9 +68,12 @@ pair, the higher-ranked loser is the `from_entity` that's kept.
 
 **Deterministic merge keys (A.7).** After resolution, entities that share a
 non-null value of a configured key (for example an NPI) collapse into one. The
-survivor is the oldest entity; ties go to the entity holding the smallest record id.
-A value held by more than `max_group` entities is treated as a placeholder and
-skipped.
+survivor is the oldest entity; ties go to the entity holding the smallest record id,
+then to the smallest entity id. A value held by more than `max_group` entities is
+treated as a placeholder and skipped. `identity-core`'s `merge_components` makes this
+decision for every backend (SQLite, Postgres and Snowflake, through
+`manual_ops.merge_plan`); each backend reads the shared values and ranks and makes
+the writes.
 *Scenario:* `deterministic_merge_shared_key`.
 
 **Golden record (A.8).** Each field of an entity's golden record takes the most
@@ -154,7 +157,3 @@ up as a fixture change in review. Phase B decides each one.
   rank entities by `created_at`. Entities created close together can tie on a coarse
   clock (JavaScript dates are millisecond-precision), and the result then depends on
   the next tie-break. The Rust core should rank by a creation sequence, not a clock.
-- **Snowflake ranks the deterministic-merge survivor by entity id.** The SQLite and
-  Postgres backends use the rule above. The Snowflake backend keeps its own copy of
-  the merge and still picks the smallest entity id, which is random for entities
-  created in the same millisecond.

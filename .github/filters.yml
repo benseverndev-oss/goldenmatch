@@ -793,6 +793,7 @@ native:
   - 'packages/python/goldenmatch/goldenmatch/identity/manual_ops.py'
   - 'packages/python/goldenmatch/tests/identity/test_transitions.py'
   - 'packages/python/goldenmatch/tests/identity/test_manual_ops.py'
+  - 'packages/python/goldenmatch/tests/identity/test_deterministic_merge_plan.py'
 goldenprofile_native:
   # Builds the goldenprofile_native maturin wheel and runs the
   # Python<->WASM cross-parity test (which SKIPS without the wheel) —

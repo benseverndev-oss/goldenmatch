@@ -2774,6 +2774,7 @@ jobs:
             packages/python/goldenmatch/tests/test_healer_default_e2e_native.py \
             packages/python/goldenmatch/tests/identity/test_transitions.py \
             packages/python/goldenmatch/tests/identity/test_manual_ops.py \
+            packages/python/goldenmatch/tests/identity/test_deterministic_merge_plan.py \
             -v
       - name: Pure-Python == Rust-kernel equivalence (adversarial corpus)
         # Promotes scripts/check_kernel_equivalence.py from the manual

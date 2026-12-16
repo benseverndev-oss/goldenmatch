@@ -8,8 +8,8 @@
 //! is `{"error": "bad_request", "detail": "..."}`.
 
 use crate::ops::{
-    check_claim_lifecycle, check_merge, claim_plan, mediation_action, open_conflicts, pair_verdict,
-    split_moves, OpError,
+    check_claim_lifecycle, check_merge, claim_plan, mediation_action, merge_components,
+    open_conflicts, pair_verdict, split_moves, MergeEntity, OpError,
 };
 use serde_json::{json, Value};
 
@@ -173,6 +173,47 @@ fn run(v: &Value) -> Value {
                 },
             })
         }
+        "merge_components" => {
+            let Some(rows) = tuples(v, "entities", 3) else {
+                return bad("needs entities as [id, created_at, first_record] rows");
+            };
+            let ents: Vec<MergeEntity> = rows
+                .iter()
+                .map(|r| MergeEntity {
+                    id: &r[0],
+                    created_at: &r[1],
+                    first_record: &r[2],
+                })
+                .collect();
+            let mut index = std::collections::HashMap::with_capacity(ents.len());
+            for (i, e) in ents.iter().enumerate() {
+                if index.insert(e.id, i).is_some() {
+                    return bad("duplicate entity id");
+                }
+            }
+            let Some(groups) = v.get("groups").and_then(Value::as_array) else {
+                return bad("needs groups as lists of entity ids");
+            };
+            let mut idx_groups = Vec::with_capacity(groups.len());
+            for g in groups {
+                let Some(ids) = g.as_array() else {
+                    return bad("needs groups as lists of entity ids");
+                };
+                let mut members = Vec::with_capacity(ids.len());
+                for id in ids {
+                    match id.as_str().and_then(|s| index.get(s)) {
+                        Some(&i) => members.push(i),
+                        None => return bad("group names an entity not in entities"),
+                    }
+                }
+                idx_groups.push(members);
+            }
+            let (remap, n) = merge_components(&ents, &idx_groups);
+            json!({
+                "remap": remap.iter().map(|&(l, s)| json!([ents[l].id, ents[s].id])).collect::<Vec<_>>(),
+                "groups": n,
+            })
+        }
         _ => bad("unknown op"),
     }
 }
@@ -184,6 +225,28 @@ mod tests {
 
     fn call(req: Value) -> Value {
         serde_json::from_str(&manual_op(&req.to_string())).unwrap()
+    }
+
+    #[test]
+    fn merge_components_over_json() {
+        let out = call(json!({
+            "op": "merge_components",
+            "entities": [["a", "2026-01-02", "r5"], ["b", "2026-01-01", "r9"], ["c", "2026-01-02", "r1"]],
+            "groups": [["a", "c"], ["c", "b"]],
+        }));
+        assert_eq!(out, json!({"remap": [["a", "b"], ["c", "b"]], "groups": 1}));
+        assert_eq!(
+            call(
+                json!({"op": "merge_components", "entities": [["a", "", ""]], "groups": [["a", "z"]]})
+            )["error"],
+            json!("bad_request")
+        );
+        assert_eq!(
+            call(
+                json!({"op": "merge_components", "entities": [["a", "", ""], ["a", "", ""]], "groups": []})
+            )["error"],
+            json!("bad_request")
+        );
     }
 
     #[test]

@@ -579,9 +579,12 @@ weaknesses:
   # (F1-F6 there are the entries below; each closes when its step lands).
 
   - id: identity-merge-survivor-differs-by-backend
+    status: resolved   # plan step 2: identity-core merge_components decides for SQLite,
+                       # Postgres and Snowflake (manual_ops.merge_plan); the Snowflake
+                       # union-find and its old-rule test are gone
     tenet: T1
-    severity: high     # the same input keeps a different entity depending on the backend
-    declared: false    # no conformance level covers the Snowflake rule; a test pins it
+    severity: high
+    declared: true
     title: "Deterministic-merge survivor rule differs by backend (SQLite/Postgres oldest-wins, Snowflake smallest-id)"
     detail: >-
       merge_by_shared_field has two Python implementations. identity/store.py (SQLite,
@@ -592,9 +595,11 @@ weaknesses:
       old rule. No Rust owner. Closes with plan step 2: identity-core merge_components, used
       by every backend.
     evidence:
+      - packages/rust/extensions/identity-core/src/ops.rs
+      - packages/python/goldenmatch/goldenmatch/identity/manual_ops.py
       - packages/python/goldenmatch/goldenmatch/identity/store.py
       - packages/python/goldenmatch/goldenmatch/identity/snowflake_backend.py
-      - packages/python/goldenmatch/tests/identity/test_snowflake_union_find_remap.py
+      - packages/python/goldenmatch/tests/identity/test_deterministic_merge_plan.py
 
   - id: fs-em-training-default-bypasses-kernel
     tenet: T1
