@@ -1,34 +1,30 @@
-//! Golden-record survivorship, pyo3-free, byte-identical to
-//! `goldenmatch.core.golden.merge_field` **as the Spark tier calls it**.
+//! Golden-record survivorship, pyo3-free: the single owner of strategy
+//! semantics, byte-identical to `goldenmatch.core.golden.merge_field`.
 //!
-//! # Why this exists
+//! # Who calls what
 //!
-//! It did not. Verified against `origin/main`: `merge_field` appeared in exactly
-//! one Rust file, `native/src/golden.rs`, which is pyo3 + pyarrow throughout AND
-//! is a different thing -- the fused columnar kernel returning INDICES for the
-//! one-box path, not the per-cluster value merge. So survivorship was Python-only
-//! and `spark/golden.py` had to be an `arrow_udf`.
+//! - [`decide`] is the per-field decision over interned value codes: which
+//!   member wins and at what confidence, for all eight strategies with every
+//!   input they read (sources, dates, quality weights, pair scores). The fused
+//!   Arrow kernel (`native/src/golden.rs::golden_fused`) calls it for every
+//!   (cluster, column).
+//! - [`merge_field_full`] is the same decision over strings, returning value,
+//!   confidence and winning member, as `merge_field` does.
+//! - [`merge_field`] is the Spark tier's call: values and a strategy only.
 //!
-//! # Scope, and why it is narrow on purpose
+//! The conformance corpus (`tests/fixtures/survivorship_corpus.json`, emitted
+//! from Python `merge_field`) holds all three, and every other surface, to one
+//! answer.
 //!
-//! `spark/golden.py` calls `merge_field(values, rule)` -- values and a strategy,
-//! nothing else. No sources, no dates, no quality weights, no pair scores, and
-//! it discards the confidence and source index, keeping only the value. This
-//! crate implements exactly that call.
-//!
-//! The strategies needing the arguments Spark does not pass are [`Refused`], not
-//! approximated:
-//!
-//! - `source_priority` -- Python RAISES without a sources list. Guessing an
-//!   order would silently prefer the wrong system of record.
-//! - `most_recent` -- Python RAISES without dates. Without them there is no
-//!   "recent"; picking the first row would be an arbitrary answer wearing a
-//!   deterministic hat.
-//! - `custom:*` -- arbitrary Python from a plugin registry.
+//! # What is refused, and why
 //!
 //! A survivor chosen by a different rule is a **wrong golden record that looks
-//! right**: no exception, no null, just a plausible value in the output that
-//! nothing downstream can flag.
+//! right**: no exception, no null, just a plausible value nothing downstream can
+//! flag. So where Python raises, this refuses rather than approximates:
+//!
+//! - `custom:*` -- arbitrary Python from a plugin registry.
+//! - `source_priority` without sources, and `most_recent` without dates. Spark's
+//!   [`merge_field`] never has them, so it refuses both strategies outright.
 //!
 //! # Ordering is semantic here, not incidental
 //!
@@ -62,20 +58,28 @@ pub fn supports(strategy: &str) -> bool {
     SUPPORTED.contains(&strategy)
 }
 
-/// Insertion-ordered tally: `(value, count)` in first-seen order.
-///
-/// Deliberately a `Vec`, not a `HashMap`. Python's `Counter.most_common(1)`
-/// resolves a count tie to the first-inserted key, so iteration order IS the
-/// tie-break rule; a hash map would make the winner depend on hash seeding.
-fn tally<'a>(values: &[(usize, &'a str)]) -> Vec<(&'a str, usize, usize)> {
-    let mut out: Vec<(&str, usize, usize)> = Vec::new();
-    for (i, v) in values {
-        match out.iter_mut().find(|(k, _, _)| k == v) {
-            Some((_, c, _)) => *c += 1,
-            None => out.push((v, 1, *i)),
-        }
-    }
-    out
+pub mod decide;
+
+pub use decide::Strategy;
+
+/// Interned value codes for `values`: equal strings share a code, `None` is `-1`.
+/// `merge_field` compares raw values (`set(v)`, `Counter`), and every value here
+/// is a string, so string equality is the comparison.
+fn codes_of(values: &[Option<&str>]) -> Vec<i64> {
+    let mut seen: Vec<&str> = Vec::new();
+    values
+        .iter()
+        .map(|v| match v {
+            None => -1,
+            Some(s) => match seen.iter().position(|t| t == s) {
+                Some(i) => i as i64,
+                None => {
+                    seen.push(s);
+                    (seen.len() - 1) as i64
+                }
+            },
+        })
+        .collect()
 }
 
 /// Choose the surviving value for one cluster's collected field values.
@@ -84,17 +88,12 @@ fn tally<'a>(values: &[(usize, &'a str)]) -> Vec<(&'a str, usize, usize)> {
 /// Returns the survivor, or `None` when there is none (no non-null members, or
 /// `unanimous_or_null` on a disagreement).
 ///
-/// Mirrors `merge_field`'s two early-outs before any strategy runs: all-null
-/// yields `None`, and a single distinct non-null value yields that value
-/// regardless of strategy.
+/// This is the Spark call site's whole surface: values and a strategy, nothing
+/// else, so the strategies that need sources or dates are refused (see the
+/// crate docs). [`merge_field_full`] takes every input.
 pub fn merge_field(values: &[Option<&str>], strategy: &str) -> Result<Option<String>, Refused> {
     if strategy.starts_with("custom:") {
-        return Err(Refused(format!(
-            "strategy {strategy:?} dispatches to a Python plugin, which cannot \
-             run outside Python. Refused rather than approximated: a survivor \
-             chosen by a different rule is a wrong golden record that looks \
-             right."
-        )));
+        return Err(refuse_custom(strategy));
     }
     if !supports(strategy) {
         return Err(Refused(match strategy {
@@ -112,59 +111,124 @@ pub fn merge_field(values: &[Option<&str>], strategy: &str) -> Result<Option<Str
             other => format!("unknown strategy {other:?}"),
         }));
     }
+    let merged = merge_field_full(values, strategy, &FieldInputs::default())?;
+    Ok(merged.value)
+}
 
-    let non_null: Vec<(usize, &str)> = values
-        .iter()
-        .enumerate()
-        .filter_map(|(i, v)| v.map(|s| (i, s)))
-        .collect();
-    if non_null.is_empty() {
-        return Ok(None);
-    }
-    // All non-null values identical -> that value, whatever the strategy.
-    let first = non_null[0].1;
-    if non_null.iter().all(|(_, v)| *v == first) {
-        return Ok(Some(first.to_string()));
-    }
+fn refuse_custom(strategy: &str) -> Refused {
+    Refused(format!(
+        "strategy {strategy:?} dispatches to a Python plugin, which cannot \
+         run outside Python. Refused rather than approximated: a survivor \
+         chosen by a different rule is a wrong golden record that looks \
+         right."
+    ))
+}
 
-    let winner = match strategy {
-        // `str(v)` length in Python; every Spark value is already a string.
-        // Length is in CHARACTERS, not bytes -- Python's len() counts code
-        // points, so a byte length would prefer an accented value over a longer
-        // ASCII one.
-        "most_complete" | "longest_value" => {
-            let max_len = non_null
-                .iter()
-                .map(|(_, v)| v.chars().count())
-                .max()
-                .unwrap_or(0);
-            // FIRST maximum: Python takes longest[0] when the tie is unbroken.
-            non_null
-                .iter()
-                .find(|(_, v)| v.chars().count() == max_len)
-                .map(|(_, v)| *v)
-        }
-        "majority_vote" | "confidence_majority" => {
-            let counts = tally(&non_null);
-            // `max_by_key` returns the LAST maximum in Rust and the FIRST in
-            // Python's `most_common`. Fold keeping strict `>` to match Python.
-            counts
-                .iter()
-                .fold(None::<(&str, usize)>, |best, (v, c, _)| match best {
-                    Some((_, bc)) if *c <= bc => best,
-                    _ => Some((v, *c)),
-                })
-                .map(|(v, _)| v)
-        }
-        "first_non_null" => Some(non_null[0].1),
-        // Disagreement is deliberately a NULL, not a guess: the strategy exists
-        // for compliance fields where a heuristic value is worse than none.
-        // Unanimity was already handled by the early-out above, so reaching
-        // here means members disagree.
-        "unanimous_or_null" => None,
-        _ => unreachable!("supports() gates this match"),
+/// Everything besides the values that a strategy can read, one entry per member
+/// where it is per-member. Each is optional, as in `merge_field`.
+#[derive(Default)]
+pub struct FieldInputs<'a> {
+    /// Source system per member (`source_priority`).
+    pub sources: Option<&'a [Option<&'a str>]>,
+    /// `source_priority`'s ordered list of sources.
+    pub source_priority: &'a [&'a str],
+    /// Date per member (`most_recent`). Compared as strings, which orders ISO
+    /// dates the way Python compares them.
+    pub dates: Option<&'a [Option<&'a str>]>,
+    /// Quality weight per member.
+    pub quality_weights: Option<&'a [f64]>,
+    /// Scored member pairs `(a, b, score)`, in `pair_scores` iteration order
+    /// (`confidence_majority`).
+    pub pair_scores: Option<&'a [(usize, usize, f64)]>,
+}
+
+/// One field's survivor, as `merge_field` returns it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Merged {
+    pub value: Option<String>,
+    pub confidence: f64,
+    /// The winning member's index into `values`.
+    pub source_index: Option<usize>,
+}
+
+/// `merge_field(values, rule, sources, dates, quality_weights, pair_scores)`:
+/// value, confidence and winning member, for every built-in strategy. Refuses
+/// `custom:*`, an unknown strategy, and the inputs Python raises without
+/// (`source_priority` with no sources, `most_recent` with no dates).
+pub fn merge_field_full(
+    values: &[Option<&str>],
+    strategy: &str,
+    inputs: &FieldInputs<'_>,
+) -> Result<Merged, Refused> {
+    if strategy.starts_with("custom:") {
+        return Err(refuse_custom(strategy));
+    }
+    let Some(strat) = Strategy::from_name(strategy) else {
+        return Err(Refused(format!("unknown strategy {strategy:?}")));
     };
-    Ok(winner.map(str::to_string))
+    let codes = codes_of(values);
+
+    // Sources and priority as codes over one shared vocabulary.
+    let (mut source_codes, mut priority) = (Vec::new(), Vec::new());
+    if strat == Strategy::SourcePriority {
+        let Some(srcs) = inputs.sources else {
+            return Err(Refused(
+                "source_priority strategy requires sources list".to_string(),
+            ));
+        };
+        let mut vocab: Vec<&str> = Vec::new();
+        for s in srcs.iter().flatten() {
+            if !vocab.contains(s) {
+                vocab.push(s);
+            }
+        }
+        let code = |s: &str| vocab.iter().position(|t| *t == s).map_or(-1, |i| i as i64);
+        source_codes = srcs.iter().map(|s| s.map_or(-1, code)).collect();
+        priority = inputs.source_priority.iter().map(|s| code(s)).collect();
+    }
+
+    // Dates as ranks: equal dates share a rank and order is kept.
+    let (mut date_rank, mut date_null) = (Vec::new(), Vec::new());
+    if strat == Strategy::MostRecent {
+        let Some(dates) = inputs.dates else {
+            return Err(Refused(
+                "most_recent strategy requires dates list".to_string(),
+            ));
+        };
+        let mut sorted: Vec<&str> = dates.iter().flatten().copied().collect();
+        sorted.sort_unstable();
+        sorted.dedup();
+        for d in dates.iter().take(values.len()) {
+            match d {
+                Some(d) => {
+                    date_rank.push(sorted.binary_search(d).unwrap_or(0) as i64);
+                    date_null.push(0);
+                }
+                None => {
+                    date_rank.push(0);
+                    date_null.push(1);
+                }
+            }
+        }
+    }
+
+    let field = decide::ClusterField {
+        codes: &codes,
+        char_len: |l: usize| values[l].map_or(0, |s| s.chars().count()),
+        weights: inputs.quality_weights,
+        sources: &source_codes,
+        priority: &priority,
+        dates: &date_rank,
+        date_null: &date_null,
+        edges: inputs.pair_scores.unwrap_or(&[]),
+    };
+    let (idx, confidence) = decide::decide(strat, &field);
+    let source_index = usize::try_from(idx).ok();
+    Ok(Merged {
+        value: source_index.and_then(|i| values[i]).map(str::to_string),
+        confidence,
+        source_index,
+    })
 }
 
 #[cfg(test)]

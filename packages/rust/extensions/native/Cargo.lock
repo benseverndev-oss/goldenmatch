@@ -584,6 +584,7 @@ dependencies = [
  "goldenmatch-score-core",
  "goldenmatch-sketch-core",
  "goldenmatch-suggest-core",
+ "goldenmatch-survivorship-core",
  "hmac",
  "numpy",
  "pyo3",
@@ -623,6 +624,10 @@ dependencies = [
  "serde",
  "serde_json",
 ]
+
+[[package]]
+name = "goldenmatch-survivorship-core"
+version = "0.1.0"
 
 [[package]]
 name = "half"

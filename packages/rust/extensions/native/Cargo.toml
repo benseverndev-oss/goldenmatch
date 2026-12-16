@@ -53,6 +53,9 @@ goldenmatch-fs-core = { path = "../fs-core" }
 # The #[pyfunction] graph shims below delegate here so DuckDB/DataFusion and
 # this extension module share one behavior-exact path.
 goldenmatch-graph-core = { path = "../graph-core" }
+# Golden-record survivorship: the single owner of strategy semantics, which
+# the fused golden kernel (src/golden.rs) calls per (cluster, column).
+goldenmatch-survivorship-core = { path = "../survivorship-core" }
 # Pyo3-free MST-split + confidence clustering kernels (mst_split_components /
 # severe_bridge_count / cluster_confidence / find). The cluster.rs shims delegate
 # here so a future cluster-wasm surface shares one behavior-exact path.
