@@ -261,6 +261,8 @@ infermap_wasm:
   - 'packages/typescript/infermap/src/core/scorers/initialism.ts'
   - 'packages/typescript/infermap/src/core/scorers/profile.ts'
   - 'packages/typescript/infermap/src/core/scorers/pattern-type.ts'
+  - 'packages/typescript/infermap/src/core/assignment/**'
+  - 'packages/python/infermap/tests/fixtures/assignment_parity.json'
   - 'packages/typescript/infermap/tests/parity/infermap-wasm.parity.test.ts'
   - 'packages/typescript/infermap/scripts/copy_wasm_artifact.mjs'
   - 'packages/typescript/infermap/tsup.config.ts'

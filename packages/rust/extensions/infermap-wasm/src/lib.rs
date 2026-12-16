@@ -119,6 +119,28 @@ pub fn detect_identity_layers_json_impl(input_json: &str) -> String {
     serde_json::to_string(&out).expect("serialize layers output")
 }
 
+/// Host-testable core of the assignment boundary. The cost matrix crosses as a
+/// row-major flat `f64` slice plus its dims (a `Float64Array` on the TS side, no
+/// JSON: a 500x500 matrix is 250k numbers). Returns the `(row, col)` pairs of
+/// `infermap_core::linear_sum_assignment` flattened as `[r0, c0, r1, c1, ...]`,
+/// sorted by `(row, col)`. Non-finite cells (NaN for a ragged TS row) are
+/// forbidden by the kernel, exactly as in the pure fallbacks.
+pub fn linear_sum_assignment_flat_impl(cost: &[f64], rows: usize, cols: usize) -> Vec<u32> {
+    if rows == 0 || cols == 0 {
+        return Vec::new();
+    }
+    assert_eq!(
+        cost.len(),
+        rows * cols,
+        "cost length must equal rows * cols"
+    );
+    let matrix: Vec<Vec<f64>> = cost.chunks_exact(cols).map(|r| r.to_vec()).collect();
+    infermap_core::linear_sum_assignment(&matrix)
+        .into_iter()
+        .flat_map(|(r, c)| [r as u32, c as u32])
+        .collect()
+}
+
 // wasm-only surface: the free `detect_domain_json` export the TS glue calls.
 // Mirrors analysis-wasm's `#[cfg(target_arch="wasm32")] mod` re-export.
 #[cfg(target_arch = "wasm32")]
@@ -171,6 +193,12 @@ mod wasm {
         )
     }
 
+    // Flat row-major cost + dims in, flat [r0, c0, r1, c1, ...] out.
+    #[wasm_bindgen]
+    pub fn linear_sum_assignment_flat(cost: &[f64], rows: u32, cols: u32) -> Vec<u32> {
+        super::linear_sum_assignment_flat_impl(cost, rows as usize, cols as usize)
+    }
+
     #[wasm_bindgen]
     pub fn pattern_match_types(samples: Vec<String>) -> Vec<u32> {
         infermap_core::pattern_match_types(&samples)
@@ -189,6 +217,20 @@ mod tests {
         // health scores 1/2=0.5 (provider_npi matches), fin 0 -> confident health.
         assert!(out.contains(r#""domain":"health""#));
         assert!(out.contains(r#""reason":"confident""#));
+    }
+
+    #[test]
+    fn flat_assignment_matches_the_kernel() {
+        // 3x2 with a tie; flat == the nested kernel, flattened.
+        let nested = vec![vec![0.3, 0.6], vec![0.6, 0.3], vec![0.5, 0.5]];
+        let flat: Vec<f64> = nested.iter().flatten().copied().collect();
+        let want: Vec<u32> = infermap_core::linear_sum_assignment(&nested)
+            .into_iter()
+            .flat_map(|(r, c)| [r as u32, c as u32])
+            .collect();
+        assert_eq!(linear_sum_assignment_flat_impl(&flat, 3, 2), want);
+        assert_eq!(want, vec![0, 0, 1, 1]);
+        assert!(linear_sum_assignment_flat_impl(&[], 0, 0).is_empty());
     }
 
     #[test]

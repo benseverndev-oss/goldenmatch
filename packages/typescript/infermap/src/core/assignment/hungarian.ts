@@ -9,9 +9,18 @@
 // Complexity: O(n^3) where n = max(rows, cols).
 //
 // Deterministic tie-breaking: the algorithm iterates rows/cols in index order,
-// so when multiple optimal assignments exist the lexicographically smallest
-// (by (row, col)) is preferred. The Python side rounds scores before assignment
-// to increase the chance of matching scipy's choice on fixtures.
+// so among equally-optimal assignments the shortest-path augmentation always
+// makes the same choice (the JV index-order-scan result, not a true
+// lexicographic minimum).
+//
+// Owner: infermap-core::linear_sum_assignment (Rust). When the opt-in WASM
+// backend is enabled (enableInfermapWasm), linearSumAssignment routes there;
+// the pure-TS port (hungarian-pure.ts) is the classified fallback, conformance-tested against
+// the shared oracle assignment_parity.json (the same file the Python pure port
+// and the Rust kernel are pinned to) and against the kernel on tie-heavy random
+// matrices (tests/parity/infermap-wasm.parity.test.ts).
+import { getInfermapBackend } from "../wasm/backend.js";
+import { linearSumAssignmentPure } from "./hungarian-pure.js";
 
 export interface AssignmentPair {
   row: number;
@@ -19,105 +28,44 @@ export interface AssignmentPair {
   cost: number;
 }
 
+// Grow-only scratch buffer for packing the cost matrix: one Float64Array reused
+// across calls instead of a fresh 8*rows*cols allocation each time. wasm-bindgen
+// copies the view into wasm memory, so reuse is safe.
+let _packBuf = new Float64Array(0);
+
 /**
  * Solve the rectangular linear sum assignment problem.
  * Returns one pair per min(rows, cols), minimizing total cost.
+ *
+ * Routes to the Rust kernel when the WASM backend is enabled, else runs the
+ * pure-TS fallback. Both return the same pairs (see the module header).
  */
 export function linearSumAssignment(costMatrix: number[][]): AssignmentPair[] {
+  const backend = getInfermapBackend();
+  if (!backend) return linearSumAssignmentPure(costMatrix);
+
   const rows = costMatrix.length;
   if (rows === 0) return [];
   const cols = costMatrix[0]!.length;
   if (cols === 0) return [];
 
-  const n = Math.max(rows, cols);
-  // Big-M must dominate any real assignment (so padded slots are only taken
-  // when forced by the rectangular shape) but stay small enough to preserve
-  // double precision during potential updates. 1e18 is too large: 1e18 + 10
-  // rounds back to 1e18 and breaks the algorithm. Compute from input scale.
-  let maxAbs = 0;
+  const size = rows * cols;
+  if (_packBuf.length < size) _packBuf = new Float64Array(size);
+  const flat = _packBuf.subarray(0, size);
   for (let i = 0; i < rows; i++) {
     const row = costMatrix[i]!;
-    for (let j = 0; j < cols; j++) {
-      const v = row[j]!;
-      if (Number.isFinite(v)) {
-        const a = Math.abs(v);
-        if (a > maxAbs) maxAbs = a;
-      }
-    }
+    const base = i * cols;
+    // A ragged short row reads `undefined`; NaN keeps it forbidden in the
+    // kernel exactly as the pure port's Number.isFinite check does.
+    for (let j = 0; j < cols; j++) flat[base + j] = row[j] ?? Number.NaN;
   }
-  const INF = (maxAbs + 1) * (n + 1) * 4 + 1;
-
-  const c: number[][] = Array.from({ length: n }, (_, i) =>
-    Array.from({ length: n }, (_, j) => {
-      if (i < rows && j < cols) {
-        const row = costMatrix[i]!;
-        const v = row[j]!;
-        return Number.isFinite(v) ? v : INF;
-      }
-      return INF;
-    })
-  );
-
-  // Standard O(n^3) Hungarian with potentials (Kuhn-Munkres, "Jonker-Volgenant-lite").
-  // Reference: competitive-programming handbooks; this is the shortest-path variant.
-  const u = new Array<number>(n + 1).fill(0);
-  const v = new Array<number>(n + 1).fill(0);
-  const p = new Array<number>(n + 1).fill(0); // p[j] = row assigned to col j (1-indexed)
-  const way = new Array<number>(n + 1).fill(0);
-
-  for (let i = 1; i <= n; i++) {
-    p[0] = i;
-    let j0 = 0;
-    const minv = new Array<number>(n + 1).fill(Infinity);
-    const used = new Array<boolean>(n + 1).fill(false);
-    do {
-      used[j0] = true;
-      const i0 = p[j0]!;
-      let delta = Infinity;
-      let j1 = 0;
-      for (let j = 1; j <= n; j++) {
-        if (!used[j]) {
-          const cur = c[i0 - 1]![j - 1]! - u[i0]! - v[j]!;
-          if (cur < minv[j]!) {
-            minv[j] = cur;
-            way[j] = j0;
-          }
-          if (minv[j]! < delta) {
-            delta = minv[j]!;
-            j1 = j;
-          }
-        }
-      }
-      for (let j = 0; j <= n; j++) {
-        if (used[j]) {
-          u[p[j]!] = u[p[j]!]! + delta;
-          v[j] = v[j]! - delta;
-        } else {
-          minv[j] = minv[j]! - delta;
-        }
-      }
-      j0 = j1;
-    } while (p[j0] !== 0);
-    do {
-      const j1 = way[j0]!;
-      p[j0] = p[j1]!;
-      j0 = j1;
-    } while (j0 !== 0);
+  const out = backend.linearSumAssignment(flat, rows, cols);
+  const pairs: AssignmentPair[] = new Array(out.length >> 1);
+  for (let k = 0; k < pairs.length; k++) {
+    const row = out[2 * k]!;
+    const col = out[2 * k + 1]!;
+    pairs[k] = { row, col, cost: costMatrix[row]![col]! };
   }
-
-  // p[j] = row assigned to col j (1-indexed, 0 = dummy)
-  const pairs: AssignmentPair[] = [];
-  for (let j = 1; j <= n; j++) {
-    const i = p[j]! - 1;
-    const jj = j - 1;
-    if (i >= 0 && i < rows && jj < cols) {
-      const cost = costMatrix[i]![jj]!;
-      if (Number.isFinite(cost)) {
-        pairs.push({ row: i, col: jj, cost });
-      }
-    }
-  }
-  pairs.sort((a, b) => a.row - b.row || a.col - b.col);
   return pairs;
 }
 

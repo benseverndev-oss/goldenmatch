@@ -66,9 +66,14 @@ export interface InfermapBackend {
     tgtAvgLen: number,
   ): number;
   patternMatchTypes(samples: string[]): number[];
+  /** infermap-core::linear_sum_assignment over a row-major flat cost matrix
+   *  (`cost.length === rows * cols`). Returns the optimal pairs flattened as
+   *  `[r0, c0, r1, c1, ...]`, sorted by (row, col); non-finite cells are
+   *  forbidden. Flat typed arrays, not JSON: a 500x500 matrix is 250k numbers. */
+  linearSumAssignment(cost: Float64Array, rows: number, cols: number): Uint32Array;
 }
 
-const _registry = createBackendRegistry<InfermapBackend>("infermap.mapping.v1");
+const _registry = createBackendRegistry<InfermapBackend>("infermap.mapping.v2");
 
 export function setInfermapBackend(b: InfermapBackend | null): void {
   _registry.set(b);
