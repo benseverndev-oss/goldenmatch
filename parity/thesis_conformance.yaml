@@ -637,6 +637,11 @@ weaknesses:
     declared: true
     default_routed: false
     title: "Golden-record survivorship semantics live in five places (Python merge_field, polars path, golden_fused, survivorship-core, TS golden.ts)"
+    # Step 4 PR 1: a conformance corpus (480 cases from merge_field) now holds all
+    # five to one answer. golden_fused and the per-cluster path match every case;
+    # survivorship-core matches every case it can take (value-only); the polars
+    # fast path scores a unique longest value 0.7, not 1.0 (9 cases); TS lacks
+    # longest_value, unanimous_or_null and confidence_majority.
     detail: >-
       three-golden-record-implementations (resolved) made Python's core.golden the single
       Python owner, and the identity rollup delegates to it. Across engines the strategy
@@ -651,6 +656,10 @@ weaknesses:
       - packages/rust/extensions/native/src/golden.rs
       - packages/rust/extensions/survivorship-core/src/lib.rs
       - packages/typescript/goldenmatch/src/core/golden.ts
+      - packages/python/goldenmatch/scripts/emit_survivorship_corpus.py
+      - packages/python/goldenmatch/tests/test_survivorship_conformance.py
+      - packages/rust/extensions/survivorship-core/tests/corpus.rs
+      - packages/typescript/goldenmatch/tests/parity/survivorship-corpus.test.ts
 
   - id: goldenpipe-planner-kernel-unwired
     tenet: T1

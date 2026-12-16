@@ -24,3 +24,7 @@ description = "Pyo3-free golden-record survivorship (merge_field) shared across 
 
 [lib]
 name = "goldenmatch_survivorship_core"
+
+[dev-dependencies]
+# Reads the shared conformance corpus (tests/fixtures/survivorship_corpus.json).
+serde_json = "1"

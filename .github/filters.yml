@@ -798,6 +798,11 @@ native:
   # probabilistic.py is its fallback and the equivalence test pins the two.
   - 'packages/python/goldenmatch/goldenmatch/core/probabilistic.py'
   - 'packages/python/goldenmatch/tests/test_fs_em_kernel_equivalence.py'
+  # Survivorship conformance corpus: holds golden_fused (and every other
+  # survivorship path) to merge_field.
+  - 'packages/python/goldenmatch/tests/test_survivorship_conformance.py'
+  - 'packages/python/goldenmatch/scripts/emit_survivorship_corpus.py'
+  - 'packages/rust/extensions/survivorship-core/tests/fixtures/**'
 goldenprofile_native:
   # Builds the goldenprofile_native maturin wheel and runs the
   # Python<->WASM cross-parity test (which SKIPS without the wheel) —

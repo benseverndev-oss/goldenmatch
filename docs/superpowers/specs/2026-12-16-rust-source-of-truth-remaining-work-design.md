@@ -194,6 +194,22 @@ classified fast path, and the plan says why.
 
 **Decision needed.** D3 below.
 
+**Done (PR 1, the corpus).** `scripts/emit_survivorship_corpus.py` draws 480 seeded
+cases (60 per strategy, aimed at the tie-breaks) and writes `merge_field`'s answer to
+`survivorship-core/tests/fixtures/` and a TS copy. What it found:
+
+| Implementation | Result |
+|---|---|
+| Per-cluster path (`merge_field` through the frame) | matches all 480 |
+| `golden_fused` | matches all 480 |
+| `survivorship-core` | matches every case it can take (no quality weights or pair scores); refuses `source_priority` / `most_recent` as designed |
+| Polars fast path | right value and member, but a unique longest value scores 0.7, not 1.0 (9 cases) |
+| TS `mergeField` | matches its five strategies; `longest_value`, `unanimous_or_null`, `confidence_majority` throw |
+
+So `golden_fused` already carries `merge_field`'s semantics exactly. PR 2 can move its
+per-group strategy code into `survivorship-core` and have both call that, with the
+corpus as the gate.
+
 ## 7. Step 5: wire the Rust code nothing calls
 
 **Goal.** Every capability that already has a Rust kernel and a parity test reaches it by
