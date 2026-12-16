@@ -2006,7 +2006,7 @@ jobs:
           rustup target add wasm32-unknown-unknown
           command -v wasm-pack >/dev/null 2>&1 || curl -sSf https://rustwasm.github.io/wasm-pack/installer/init.sh | sh
           node scripts/build_survivorship_wasm.mjs
-          npx vitest run tests/parity/survivorship-corpus.test.ts tests/unit/golden.test.ts
+          npx vitest run tests/parity/survivorship-corpus.test.ts tests/unit/survivorship-wasm.test.ts
       # Same drift guard for the fingerprint wasm surface: rebuild the inlined
       # wasm + bindings + copy the golden fixture from the live kernel, diff ONLY
       # the deterministic golden JSON (not the version-varying wasm bytes), then
