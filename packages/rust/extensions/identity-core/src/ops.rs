@@ -275,6 +275,73 @@ pub fn open_conflicts(
     (items, summary)
 }
 
+/// One entity in a deterministic merge: its id and what ranks it as survivor.
+#[derive(Clone, Copy, Debug)]
+pub struct MergeEntity<'a> {
+    pub id: &'a str,
+    /// When the entity was created, as the store wrote it (ISO 8601 sorts).
+    pub created_at: &'a str,
+    /// The smallest record id the entity holds ("" if none).
+    pub first_record: &'a str,
+}
+
+/// Deterministic merge: the entities that share a value are joined, transitively,
+/// and each joined component keeps one survivor. Returns `(loser, survivor)` index
+/// pairs into `entities`, ordered by loser index, and the number of components
+/// that merged.
+///
+/// The survivor is the oldest entity by `created_at`, ties going to the entity
+/// holding the smallest record id, then to the smallest entity id. The id comes
+/// last because UUIDv7 ids are time-ordered only to the millisecond, so two
+/// entities created in the same millisecond would otherwise get a random survivor
+/// (rule A.7 in `identity-transitions.md`). Every backend uses this one rule.
+///
+/// `groups` are index lists into `entities`; a group of one changes nothing.
+/// Indexes past the end are ignored.
+pub fn merge_components(
+    entities: &[MergeEntity],
+    groups: &[Vec<usize>],
+) -> (Vec<(usize, usize)>, usize) {
+    let n = entities.len();
+    let mut parent: Vec<usize> = (0..n).collect();
+    fn find(parent: &mut [usize], mut x: usize) -> usize {
+        while parent[x] != x {
+            parent[x] = parent[parent[x]];
+            x = parent[x];
+        }
+        x
+    }
+    let key = |i: usize| {
+        (
+            entities[i].created_at,
+            entities[i].first_record,
+            entities[i].id,
+        )
+    };
+    for g in groups {
+        let members: Vec<usize> = g.iter().copied().filter(|&i| i < n).collect();
+        for w in members.windows(2) {
+            let (a, b) = (find(&mut parent, w[0]), find(&mut parent, w[1]));
+            if a != b {
+                let (keep, drop) = if key(a) <= key(b) { (a, b) } else { (b, a) };
+                parent[drop] = keep;
+            }
+        }
+    }
+    let mut remap = Vec::new();
+    let mut roots = Vec::new();
+    for i in 0..n {
+        let r = find(&mut parent, i);
+        if r != i {
+            remap.push((i, r));
+            if !roots.contains(&r) {
+                roots.push(r);
+            }
+        }
+    }
+    (remap, roots.len())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -438,5 +505,45 @@ mod tests {
         assert_eq!(items.len(), 2);
         assert_eq!(pair_verdict("d", "c", &verdicts), Some(Resolution::Same));
         assert_eq!(pair_verdict("g", "h", &verdicts), None);
+    }
+
+    #[test]
+    fn merge_components_keeps_the_oldest_then_smallest_record_then_id() {
+        let e = |id, created_at, first_record| MergeEntity {
+            id,
+            created_at,
+            first_record,
+        };
+        // b is oldest; c ties a on created_at but holds a smaller record.
+        let ents = [
+            e("a", "2026-01-02", "r5"),
+            e("b", "2026-01-01", "r9"),
+            e("c", "2026-01-02", "r1"),
+            e("d", "2026-01-03", "r0"),
+        ];
+        // a-c and c-b chain into one component; d stands alone.
+        let (remap, groups) = merge_components(&ents, &[vec![0, 2], vec![2, 1], vec![3]]);
+        assert_eq!(remap, vec![(0, 1), (2, 1)]);
+        assert_eq!(groups, 1);
+        // Without b, c beats a on the record tie-break.
+        let (remap, _) = merge_components(&ents, &[vec![0, 2]]);
+        assert_eq!(remap, vec![(0, 2)]);
+        // A full tie on clock and record goes to the smaller id.
+        let tie = [e("y", "t", "r"), e("x", "t", "r")];
+        assert_eq!(merge_components(&tie, &[vec![0, 1]]).0, vec![(0, 1)]);
+    }
+
+    #[test]
+    fn merge_components_counts_each_component_and_ignores_bad_indexes() {
+        let e = |id| MergeEntity {
+            id,
+            created_at: "",
+            first_record: "",
+        };
+        let ents = [e("a"), e("b"), e("c"), e("d")];
+        let (remap, groups) = merge_components(&ents, &[vec![0, 1], vec![2, 3, 99]]);
+        assert_eq!(remap, vec![(1, 0), (3, 2)]);
+        assert_eq!(groups, 2);
+        assert_eq!(merge_components(&ents, &[]), (vec![], 0));
     }
 }

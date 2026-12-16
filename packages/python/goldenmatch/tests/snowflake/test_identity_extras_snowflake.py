@@ -15,13 +15,14 @@ import pytest
 fakesnow = pytest.importorskip("fakesnow")
 
 
-def _node(store, dataset="c", status="active"):  # noqa: F811
+def _node(store, dataset="c", status="active", created_at=None):  # noqa: F811
     from goldenmatch.identity.model import IdentityNode
     from goldenmatch.identity.store import new_entity_id
 
     eid = new_entity_id()
+    extra = {} if created_at is None else {"created_at": created_at}
     store.upsert_identity(
-        IdentityNode(entity_id=eid, dataset=dataset, status=status)
+        IdentityNode(entity_id=eid, dataset=dataset, status=status, **extra)
     )
     return eid
 
@@ -109,14 +110,18 @@ def test_active_record_stats_counts_zero_record_entities(store) -> None:  # noqa
 # ----- deterministic merge --------------------------------------------------
 
 def test_merge_by_shared_field(store) -> None:  # noqa: F811
-    a, b, c = _node(store), _node(store), _node(store)
+    # b is created first but gets the larger id (ids are minted after): the
+    # survivor is the OLDEST entity, the rule SQLite and Postgres use too.
+    t0 = datetime(2026, 1, 1)
+    b = _node(store, created_at=t0)
+    a = _node(store, created_at=t0 + timedelta(days=1))
+    c = _node(store)
     _record(store, "crm:1", a, {"npi": "123", "last_name": "Smith"})
     _record(store, "crm:2", b, {"npi": "123", "last_name": "Smith"})
     _record(store, "crm:3", c, {"npi": "999", "last_name": "Jones"})
     merged, groups = store.merge_by_shared_field("c", "npi")
     assert (merged, groups) == (1, 1)
-    survivor = min(a, b)
-    absorbed = max(a, b)
+    survivor, absorbed = b, a
     assert store.find_entity_by_record("crm:1") == survivor
     assert store.find_entity_by_record("crm:2") == survivor
     assert store.get_identity(absorbed).status == "merged_into"

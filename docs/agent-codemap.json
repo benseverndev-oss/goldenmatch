@@ -6583,7 +6583,9 @@
             "_canon",
             "_err",
             "_latest",
+            "_merge_components",
             "manual_op",
+            "merge_plan",
             "python_op"
           ],
           "imports": [
@@ -6840,11 +6842,11 @@
             "SnowflakeIdentityStore",
             "_canon_relationships",
             "_dedupe_relationships",
-            "_dumps",
-            "_union_find_remap"
+            "_dumps"
           ],
           "imports": [
             "goldenmatch.identity.audit",
+            "goldenmatch.identity.manual_ops",
             "goldenmatch.identity.model",
             "goldenmatch.identity.store",
             "goldenmatch.snowflake._store_sql"
@@ -6911,6 +6913,7 @@
             "goldenmatch.core.bench",
             "goldenmatch.core.frame",
             "goldenmatch.identity.audit",
+            "goldenmatch.identity.manual_ops",
             "goldenmatch.identity.model",
             "goldenmatch.identity.mongo_backend",
             "goldenmatch.identity.snowflake_backend"

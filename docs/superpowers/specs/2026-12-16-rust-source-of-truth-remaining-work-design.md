@@ -95,6 +95,14 @@ Motivation class: semantic single-sourcing.
 
 **Decision needed.** D1 below.
 
+**Done (step 2).** `identity-core` `merge_components` plus the pure-Python mirror in
+`manual_ops`; `manual_ops.merge_plan` is the one call both `store.py` and
+`snowflake_backend.py` make. Snowflake gained the rank query it lacked and lost its
+union-find; `tests/identity/test_deterministic_merge_plan.py` runs the rule native and
+pure Python, and compares them on 300 random merges. The conformance scenario
+`deterministic_merge_shared_key` is unchanged and passes. `stabilize.py` (PR 3) stays
+parked with the other classified items.
+
 ## 5. Step 3: EM training through the kernel by default
 
 **Goal.** The default Fellegi-Sunter trainer in Python and TS runs `em_core`; the Python

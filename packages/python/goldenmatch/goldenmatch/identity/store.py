@@ -1594,7 +1594,8 @@ class IdentityStore:
         ``field`` -- an authoritative identifier like ``npi`` -- into ONE, so a
         unique government id can't be split across entities (the ~6% NPI
         fragmentation seen at 14M). Records are reassigned to the surviving
-        (lowest) entity id and the absorbed nodes retired ``merged_into`` it, in ONE
+        entity (the oldest; see ``manual_ops.merge_plan``) and the absorbed nodes
+        retired ``merged_into`` it, in ONE
         transaction. A value held by more than ``max_group`` DISTINCT entities is a
         placeholder/bad id (e.g. ``'0000000000'``) and is skipped. Idempotent
         (already one entity per value -> no-op). Relationship edges self-heal on the
@@ -1648,32 +1649,15 @@ class IdentityStore:
         by_val: dict = {}
         for r in rows:
             by_val.setdefault(r["v"], []).append(r["e"])
-        # union-find across values (an entity may share two ids -> chain); the
-        # survivor is the OLDEST entity in the component (created_at), ties going
-        # to the entity holding the smallest record id. It used to be the smallest
-        # entity id: UUIDv7 ids are time-ordered only to the millisecond, so two
-        # entities created in the same millisecond had a random survivor.
-        rank = self._merge_survivor_rank({e for r in rows for e in [r["e"]]})
-        parent: dict = {}
-        def _find(x):
-            parent.setdefault(x, x)
-            while parent[x] != x:
-                parent[x] = parent[parent[x]]
-                x = parent[x]
-            return x
-        def _union(a, b):
-            ra, rb = _find(a), _find(b)
-            if ra != rb:
-                lo, hi = (ra, rb) if rank[ra] < rank[rb] else (rb, ra)
-                parent[hi] = lo
-        for ents in by_val.values():
-            for e in ents[1:]:
-                _union(ents[0], e)
-        allents = {e for ents in by_val.values() for e in ents}
-        remap = [(e, _find(e)) for e in allents if _find(e) != e]
+        # identity-core joins entities that share a value (transitively: an entity
+        # may share two ids) and keeps the oldest of each component, ties to the
+        # smallest record id, then the id. Every backend asks the same rule.
+        from goldenmatch.identity.manual_ops import merge_plan
+
+        rank = self._merge_survivor_rank({r["e"] for r in rows})
+        remap, groups = merge_plan(by_val, {e: k[:2] for e, k in rank.items()})
         if not remap:
             return (0, 0)
-        groups = len({_find(e) for e in allents})
         ts = datetime.now().isoformat()
         merged_status = IdentityStatus.MERGED_INTO.value
         rec_upd = [(new, old) for old, new in remap]
