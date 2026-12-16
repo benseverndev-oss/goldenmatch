@@ -10236,6 +10236,10 @@
       "path": "packages/rust/extensions/survivorship-core"
     },
     {
+      "name": "goldenmatch-survivorship-wasm",
+      "path": "packages/rust/extensions/survivorship-wasm"
+    },
+    {
       "name": "goldenmatch-transforms-core",
       "path": "packages/rust/extensions/transforms-core"
     },

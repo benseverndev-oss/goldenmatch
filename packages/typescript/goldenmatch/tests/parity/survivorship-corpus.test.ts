@@ -6,15 +6,23 @@
  * this copy and the one `survivorship-core` reads. Each case is one field of one
  * cluster; TS must give the same value, confidence and winning member.
  *
- * Divergences are listed in `KNOWN` by strategy and compared EXACTLY in both
- * directions: a new divergence fails, and so does a listed strategy that has
- * stopped diverging. Plan step 4 removes them by routing TS to the Rust core.
+ * Two paths run it. `kernel` is mergeField with survivorship-core registered
+ * (what the batteries `goldenmatch` entry does): it must match every case, and
+ * it counts kernel calls so a silent fall-back to pure TS cannot pass. `pure-ts`
+ * is the lean-core fallback; its divergences are listed in `KNOWN` by strategy
+ * and compared EXACTLY in both directions: a new divergence fails, and so does
+ * a listed strategy that has stopped diverging.
  */
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { mergeField } from "../../src/core/golden.js";
+import { decideSurvivorship, survivorshipBuffers } from "../../src/core/survivorshipWasm.js";
+import {
+  disableSurvivorshipWasm,
+  setSurvivorshipWasmBackend,
+} from "../../src/core/survivorshipWasmBackend.js";
 import type { GoldenFieldRule } from "../../src/core/types.js";
 
 interface Case {
@@ -44,9 +52,9 @@ const corpus = JSON.parse(
  * agree still matches, through the shared early-out), and takes no pair scores.
  */
 const KNOWN: Record<string, string> = {
-  longest_value: "not implemented in TS: throws Unknown strategy",
-  unanimous_or_null: "not implemented in TS: throws Unknown strategy",
-  confidence_majority: "not implemented in TS: throws Unknown strategy",
+  longest_value: "pure TS has no copy: decided only by survivorship-core",
+  unanimous_or_null: "pure TS has no copy: decided only by survivorship-core",
+  confidence_majority: "pure TS has no copy: decided only by survivorship-core",
 };
 
 function run(c: Case): { value: unknown; confidence: number; sourceIndex: number | null } | string {
@@ -60,32 +68,57 @@ function run(c: Case): { value: unknown; confidence: number; sourceIndex: number
       ...(c.strategy === "source_priority" ? { sources: c.sources } : {}),
       ...(c.dates !== undefined ? { dates: c.dates } : {}),
       ...(c.quality_weights !== undefined ? { qualityWeights: c.quality_weights } : {}),
+      ...(c.pair_scores !== undefined ? { pairScores: c.pair_scores } : {}),
     });
   } catch (e) {
     return (e as Error).message;
   }
 }
 
+/** Cases each strategy got wrong, as `id: got .., want ..` lines. */
+function divergences(): Map<string, string[]> {
+  const diverged = new Map<string, string[]>();
+  for (const c of corpus.cases) {
+    const got = run(c);
+    const ok =
+      typeof got !== "string" &&
+      got.value === c.expected.value &&
+      got.sourceIndex === c.expected.source_index &&
+      Math.abs(got.confidence - c.expected.confidence) <= 1e-12;
+    if (!ok) {
+      const list = diverged.get(c.strategy) ?? [];
+      list.push(`${c.id}: got ${JSON.stringify(got)}, want ${JSON.stringify(c.expected)}`);
+      diverged.set(c.strategy, list);
+    }
+  }
+  return diverged;
+}
+
+afterEach(() => disableSurvivorshipWasm());
+
 describe("survivorship corpus: TS mergeField == Python merge_field", () => {
   it("covers every strategy", () => {
     expect(new Set(corpus.cases.map((c) => c.strategy)).size).toBe(8);
   });
 
-  it("matches on every case outside the known divergences", () => {
-    const diverged = new Map<string, string[]>();
-    for (const c of corpus.cases) {
-      const got = run(c);
-      const ok =
-        typeof got !== "string" &&
-        got.value === c.expected.value &&
-        got.sourceIndex === c.expected.source_index &&
-        Math.abs(got.confidence - c.expected.confidence) <= 1e-12;
-      if (!ok) {
-        const list = diverged.get(c.strategy) ?? [];
-        list.push(`${c.id}: got ${JSON.stringify(got)}, want ${JSON.stringify(c.expected)}`);
-        diverged.set(c.strategy, list);
-      }
-    }
+  it("kernel: survivorship-core matches every case", () => {
+    let calls = 0;
+    setSurvivorshipWasmBackend({
+      buffers: survivorshipBuffers,
+      decide: (nInts, nFloats) => {
+        calls += 1;
+        return decideSurvivorship(nInts, nFloats);
+      },
+    });
+    expect(Object.fromEntries(divergences())).toEqual({});
+    // Early-outs (all null, one distinct value) never reach the kernel; every
+    // other case must, or a silent fall-back to pure TS would pass this test.
+    expect(calls).toBeGreaterThan(corpus.cases.length / 2);
+  });
+
+  it("pure-ts: matches every case outside the known divergences", () => {
+    disableSurvivorshipWasm();
+    const diverged = divergences();
     const unexpected = [...diverged].filter(([s]) => !(s in KNOWN));
     expect(unexpected, "new divergences").toEqual([]);
     const fixed = Object.keys(KNOWN).filter((s) => !diverged.has(s));

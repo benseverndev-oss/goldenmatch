@@ -49,6 +49,11 @@
       "import": "./dist/core/graphWasm.js",
       "require": "./dist/core/graphWasm.cjs"
     },
+    "./core/survivorship-wasm": {
+      "types": "./dist/core/survivorshipWasm.d.ts",
+      "import": "./dist/core/survivorshipWasm.js",
+      "require": "./dist/core/survivorshipWasm.cjs"
+    },
     "./core/cluster-wasm": {
       "types": "./dist/core/clusterWasm.d.ts",
       "import": "./dist/core/clusterWasm.js",

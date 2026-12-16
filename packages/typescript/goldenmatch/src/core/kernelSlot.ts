@@ -34,6 +34,7 @@ export const KERNEL_SLOT_VERSIONS = {
   scorer: 1,
   sketch: 1,
   suggest: 1,
+  survivorship: 1,
 } as const;
 
 export type KernelName = keyof typeof KERNEL_SLOT_VERSIONS;

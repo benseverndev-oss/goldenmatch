@@ -394,6 +394,12 @@ identity_wasm:
   - 'packages/rust/extensions/identity-core/**'
   - 'packages/rust/extensions/identity-wasm/**'
   - 'packages/typescript/goldenmatch/scripts/build_identity_wasm.mjs'
+survivorship_wasm:
+  # Gates the survivorship-core wasm rebuild + corpus check inside the
+  # typescript lane: the core, its wasm wrapper, or the embed script.
+  - 'packages/rust/extensions/survivorship-core/**'
+  - 'packages/rust/extensions/survivorship-wasm/**'
+  - 'packages/typescript/goldenmatch/scripts/build_survivorship_wasm.mjs'
 fingerprint_wasm:
   # Gates the (rust-toolchain-heavy) fingerprint wasm rebuild + drift
   # guard inside the typescript lane. Only fires when the fingerprint

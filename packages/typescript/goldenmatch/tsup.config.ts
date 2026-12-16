@@ -8,7 +8,7 @@ import type { Plugin } from "esbuild";
 // Keep those imports as runtime imports of the sibling dist files instead: the
 // kernel registries are process-wide slots (src/core/kernelSlot.ts), so state is
 // shared across bundles either way. Only imports FROM src/index.ts are rewritten.
-const BATTERIES_SIBLINGS = /^\.\/core\/(index|fsScore|clusterWasm|scoreWasm|identityWasm)\.js$/;
+const BATTERIES_SIBLINGS = /^\.\/core\/(index|fsScore|clusterWasm|scoreWasm|identityWasm|survivorshipWasm)\.js$/;
 const batteriesSiblings: Plugin = {
   name: "batteries-siblings",
   setup(build) {
@@ -64,6 +64,12 @@ export default defineConfig({
     // batteries entry registers it; this subpath (`goldenmatch/core/identity-wasm`)
     // is how lean-core callers enable it. ~100 KB inlined base64.
     "core/identityWasm": "src/core/identityWasm.ts",
+    // survivorship-core compiled to wasm: mergeField's strategies, the same
+    // decide::decide as Python merge_field and native golden_fused. The
+    // batteries entry registers it; this subpath
+    // (`goldenmatch/core/survivorship-wasm`) is the lean-core opt-in. ~57 KB
+    // inlined base64.
+    "core/survivorshipWasm": "src/core/survivorshipWasm.ts",
     // The score-core string-similarity kernel compiled to wasm (the `scoreMatrix`
     // backend). The batteries entry registers it by default; this subpath
     // (`goldenmatch/core/score-wasm`) is the lean-core opt-in. ~1.97 MB inlined
