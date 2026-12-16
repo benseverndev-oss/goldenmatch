@@ -31,6 +31,39 @@ export function score_matrix(values, sep, scorer_id) {
 }
 
 /**
+ * JS entry for aligned pairs: `left` and `right` are each one string of
+ * `sep`-joined fields with the same count; returns one score per pair.
+ * Always splits (an empty string is ONE empty field, so a lone `("", "")`
+ * pair survives); the caller never calls with zero pairs.
+ * @param {string} left
+ * @param {string} right
+ * @param {string} sep
+ * @param {number} scorer_id
+ * @returns {Float64Array}
+ */
+export function score_pairs(left, right, sep, scorer_id) {
+    const val4 = +scorer_id;
+    let ptr0, len0, ptr1, len1, ptr2, len2;
+    try {
+        ptr0 = passStringToWasm0(left, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        len0 = WASM_VECTOR_LEN;
+        ptr1 = passStringToWasm0(right, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        len1 = WASM_VECTOR_LEN;
+        ptr2 = passStringToWasm0(sep, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        len2 = WASM_VECTOR_LEN;
+    } catch (e) {
+        if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 1, 1); }
+        if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+        if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+        throw e;
+    }
+    const ret = wasm.score_pairs(ptr0, len0, ptr1, len1, ptr2, len2, val4);
+    var v5 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v5;
+}
+
+/**
  * Install the business alias table for `alias_match` (id 8). Called once by
  * the TS loader at `enableWasm()` with the ported legal-form variants +
  * surface->canonical alias map (`refdata/business.ts`).

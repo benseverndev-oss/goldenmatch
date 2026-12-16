@@ -30,7 +30,7 @@ import { enableWasm, disableWasm, WASM_COVERED_SCORERS } from "../../src/core/wa
 import { getScorerBackend } from "../../src/core/wasm/backend.js";
 import { scoreWasmBackend } from "../../src/core/scoreWasm.js";
 import { enableScoreWasm, disableScoreWasm } from "../../src/core/scoreWasm.js";
-import { scoreMatrix, scoreField } from "../../src/core/scorer.js";
+import { scoreMatrix, scoreFieldTs } from "../../src/core/scorer.js";
 
 const artifact = fileURLToPath(
   new URL("../../src/core/wasm/artifacts/score_wasm_bg.wasm", import.meta.url),
@@ -111,7 +111,7 @@ d("WASM scorer matches rapidfuzz/Python goldens", (B) => {
 });
 
 // The two fs-core name scorers (ids 20/21) score over the census / alias tables
-// the loader injects at enableWasm(). Their reference is the pure-TS `scoreField`
+// the loader injects at enableWasm(). Their reference is the pure-TS `scoreFieldTs`
 // name branch (NOT a rapidfuzz golden), matched to 4dp — the surface bar (WASM
 // rapidfuzz JW vs the pure-TS JW differ within tolerance; #879 aligned them).
 // These cases also PROVE injection ran: without the census table the borderline
@@ -128,7 +128,7 @@ const NAME_CASES: readonly NameCase[] = [
   ["name_freq_weighted_jw", "Xzzyqwb", "Xzzyqwc", "OOV borderline -> plain JW"],
 ];
 
-d("WASM name scorers match the pure-TS scoreField reference (4dp)", (B) => {
+d("WASM name scorers match the pure-TS scoreFieldTs reference (4dp)", (B) => {
   beforeAll(async () => {
     const ok = await B.enable();
     if (!ok) throw new Error(`${B.name}: enable failed`);
@@ -137,9 +137,10 @@ d("WASM name scorers match the pure-TS scoreField reference (4dp)", (B) => {
 
   for (const [scorer, a, b, note] of NAME_CASES) {
     it(`${scorer}("${a}","${b}") ${note}`, () => {
-      // scoreField never consults the WASM backend — it is the pure-TS
-      // reference regardless of enable state.
-      const ref = scoreField(a, b, scorer);
+      // scoreFieldTs never consults the WASM backend: it is the pure-TS
+      // reference regardless of enable state (scoreField itself routes to the
+      // kernel once a backend is registered).
+      const ref = scoreFieldTs(a, b, scorer);
       expect(ref).not.toBeNull();
       const m = scoreMatrix([a, b], scorer);
       expect(m[0]![1]!).toBeCloseTo(ref!, 4);
@@ -153,7 +154,7 @@ d("WASM name scorers match the pure-TS scoreField reference (4dp)", (B) => {
 // equals the pure-TS fallback exactly (not merely to tolerance — it is rational
 // set arithmetic, no rapidfuzz float divergence). This is the parity that lets
 // qgram move to the `scorer_kernels` SHARED partition (kernel-backed on both
-// Python arrow-native AND TS WASM). Reference is the pure-TS `scoreField`.
+// Python arrow-native AND TS WASM). Reference is the pure-TS `scoreFieldTs`.
 type QgramCase = readonly [a: string, b: string, note: string];
 const QGRAM_CASES: readonly QgramCase[] = [
   ["hello", "hello", "identical -> 1.0"],
@@ -165,7 +166,7 @@ const QGRAM_CASES: readonly QgramCase[] = [
   ["", "", "both empty -> identical short-circuit"],
 ];
 
-d("WASM qgram matches the pure-TS scoreField reference (exact)", (B) => {
+d("WASM qgram matches the pure-TS scoreFieldTs reference (exact)", (B) => {
   beforeAll(async () => {
     const ok = await B.enable();
     if (!ok) throw new Error(`${B.name}: enable failed`);
@@ -174,7 +175,7 @@ d("WASM qgram matches the pure-TS scoreField reference (exact)", (B) => {
 
   for (const [a, b, note] of QGRAM_CASES) {
     it(`qgram("${a}","${b}") ${note}`, () => {
-      const ref = scoreField(a, b, "qgram");
+      const ref = scoreFieldTs(a, b, "qgram");
       expect(ref).not.toBeNull();
       const m = scoreMatrix([a, b], "qgram");
       // Set-Jaccard is rational on both surfaces -> byte-exact, not just 4dp.
@@ -190,7 +191,7 @@ d("WASM qgram matches the pure-TS scoreField reference (exact)", (B) => {
 // true-DL first diverge only at distance 3 -- which both bucket to 0.0 -- so the
 // two surfaces are byte-exact on every date pair (exhaustively verified over the
 // distance-<=2 region). The non-ISO branch is plain levenshtein (an exact shared
-// kernel). Reference is the pure-TS `scoreField`; asserted byte-exact.
+// kernel). Reference is the pure-TS `scoreFieldTs`; asserted byte-exact.
 type DateCase = readonly [a: string, b: string, note: string];
 const DATE_CASES: readonly DateCase[] = [
   ["1990-05-12", "1990-05-12", "same date -> 1.0"],
@@ -203,7 +204,7 @@ const DATE_CASES: readonly DateCase[] = [
   ["12 May 1990", "12 May 1991", "both non-ISO -> levenshtein fallback"],
 ];
 
-d("WASM date matches the pure-TS scoreField reference (exact)", (B) => {
+d("WASM date matches the pure-TS scoreFieldTs reference (exact)", (B) => {
   beforeAll(async () => {
     const ok = await B.enable();
     if (!ok) throw new Error(`${B.name}: enable failed`);
@@ -212,7 +213,7 @@ d("WASM date matches the pure-TS scoreField reference (exact)", (B) => {
 
   for (const [a, b, note] of DATE_CASES) {
     it(`date("${a}","${b}") ${note}`, () => {
-      const ref = scoreField(a, b, "date");
+      const ref = scoreFieldTs(a, b, "date");
       expect(ref).not.toBeNull();
       const m = scoreMatrix([a, b], "date");
       expect(m[0]![1]!).toBe(ref!);
@@ -238,7 +239,7 @@ const DICE_CASES: readonly DiceCase[] = [
   ["f0f0a5", "a5f0f0", "partial overlap"],
 ];
 
-d("WASM dice matches the pure-TS scoreField reference (exact)", (B) => {
+d("WASM dice matches the pure-TS scoreFieldTs reference (exact)", (B) => {
   beforeAll(async () => {
     const ok = await B.enable();
     if (!ok) throw new Error(`${B.name}: enable failed`);
@@ -247,7 +248,7 @@ d("WASM dice matches the pure-TS scoreField reference (exact)", (B) => {
 
   for (const [a, b, note] of DICE_CASES) {
     it(`dice("${a}","${b}") ${note}`, () => {
-      const ref = scoreField(a, b, "dice");
+      const ref = scoreFieldTs(a, b, "dice");
       expect(ref).not.toBeNull();
       const m = scoreMatrix([a, b], "dice");
       // Integer popcount + one f64 divide on both surfaces -> byte-exact.
@@ -274,7 +275,7 @@ const JACCARD_CASES: readonly JaccardCase[] = [
   ["f0f0a5", "a5f0f0", "partial overlap"],
 ];
 
-d("WASM jaccard matches the pure-TS scoreField reference (exact)", (B) => {
+d("WASM jaccard matches the pure-TS scoreFieldTs reference (exact)", (B) => {
   beforeAll(async () => {
     const ok = await B.enable();
     if (!ok) throw new Error(`${B.name}: enable failed`);
@@ -283,7 +284,7 @@ d("WASM jaccard matches the pure-TS scoreField reference (exact)", (B) => {
 
   for (const [a, b, note] of JACCARD_CASES) {
     it(`jaccard("${a}","${b}") ${note}`, () => {
-      const ref = scoreField(a, b, "jaccard");
+      const ref = scoreFieldTs(a, b, "jaccard");
       expect(ref).not.toBeNull();
       const m = scoreMatrix([a, b], "jaccard");
       expect(m[0]![1]!).toBe(ref!);
@@ -310,7 +311,7 @@ const SOUNDEX_CASES: readonly SoundexCase[] = [
   ["café", "cafe", "accented vowel folds -> collide"],
 ];
 
-d("WASM soundex_match matches the pure-TS scoreField reference (exact)", (B) => {
+d("WASM soundex_match matches the pure-TS scoreFieldTs reference (exact)", (B) => {
   beforeAll(async () => {
     const ok = await B.enable();
     if (!ok) throw new Error(`${B.name}: enable failed`);
@@ -319,7 +320,7 @@ d("WASM soundex_match matches the pure-TS scoreField reference (exact)", (B) => 
 
   for (const [a, b, note] of SOUNDEX_CASES) {
     it(`soundex_match("${a}","${b}") ${note}`, () => {
-      const ref = scoreField(a, b, "soundex_match");
+      const ref = scoreFieldTs(a, b, "soundex_match");
       expect(ref).not.toBeNull();
       const m = scoreMatrix([a, b], "soundex_match");
       expect(m[0]![1]!).toBe(ref!);
@@ -359,7 +360,7 @@ const PHASH_CASES: readonly PhashCase[] = [
   ["zzzz", "1234", "non-hex -> 0.0"],
 ];
 
-d("WASM phash matches the pure-TS scoreField reference (exact)", (B) => {
+d("WASM phash matches the pure-TS scoreFieldTs reference (exact)", (B) => {
   beforeAll(async () => {
     const ok = await B.enable();
     if (!ok) throw new Error(`${B.name}: enable failed`);
@@ -368,7 +369,7 @@ d("WASM phash matches the pure-TS scoreField reference (exact)", (B) => {
 
   for (const [a, b, note] of PHASH_CASES) {
     it(`phash("${a}","${b}") ${note}`, () => {
-      const ref = scoreField(a, b, "phash");
+      const ref = scoreFieldTs(a, b, "phash");
       expect(ref).not.toBeNull();
       const m = scoreMatrix([a, b], "phash");
       expect(m[0]![1]!).toBe(ref!);
@@ -395,7 +396,7 @@ const RADIAL_CASES: readonly RadialCase[] = [
   ["zz", "0102", "non-hex -> 0.0"],
 ];
 
-d("WASM radial matches the pure-TS scoreField reference (4dp)", (B) => {
+d("WASM radial matches the pure-TS scoreFieldTs reference (4dp)", (B) => {
   beforeAll(async () => {
     const ok = await B.enable();
     if (!ok) throw new Error(`${B.name}: enable failed`);
@@ -404,7 +405,7 @@ d("WASM radial matches the pure-TS scoreField reference (4dp)", (B) => {
 
   for (const [a, b, note] of RADIAL_CASES) {
     it(`radial("${a}","${b}") ${note}`, () => {
-      const ref = scoreField(a, b, "radial");
+      const ref = scoreFieldTs(a, b, "radial");
       expect(ref).not.toBeNull();
       const m = scoreMatrix([a, b], "radial");
       expect(m[0]![1]!).toBeCloseTo(ref!, 9);
@@ -428,7 +429,7 @@ const AUDIO_FP_CASES: readonly AudioFpCase[] = [
   ["nothex00", "12345678", "non-hex -> 0.0"],
 ];
 
-d("WASM audio_fp matches the pure-TS scoreField reference (exact)", (B) => {
+d("WASM audio_fp matches the pure-TS scoreFieldTs reference (exact)", (B) => {
   beforeAll(async () => {
     const ok = await B.enable();
     if (!ok) throw new Error(`${B.name}: enable failed`);
@@ -437,7 +438,7 @@ d("WASM audio_fp matches the pure-TS scoreField reference (exact)", (B) => {
 
   for (const [a, b, note] of AUDIO_FP_CASES) {
     it(`audio_fp("${a}","${b}") ${note}`, () => {
-      const ref = scoreField(a, b, "audio_fp");
+      const ref = scoreFieldTs(a, b, "audio_fp");
       expect(ref).not.toBeNull();
       const m = scoreMatrix([a, b], "audio_fp");
       expect(m[0]![1]!).toBe(ref!);
@@ -464,7 +465,7 @@ const INITIALISM_CASES: readonly InitialismCase[] = [
   ["Acme", "Acme", "no derivable initialism -> 0.0"],
 ];
 
-d("WASM initialism_match matches the pure-TS scoreField reference (exact)", (B) => {
+d("WASM initialism_match matches the pure-TS scoreFieldTs reference (exact)", (B) => {
   beforeAll(async () => {
     const ok = await B.enable();
     if (!ok) throw new Error(`${B.name}: enable failed`);
@@ -473,7 +474,7 @@ d("WASM initialism_match matches the pure-TS scoreField reference (exact)", (B) 
 
   for (const [a, b, note] of INITIALISM_CASES) {
     it(`initialism_match("${a}","${b}") ${note}`, () => {
-      const ref = scoreField(a, b, "initialism_match");
+      const ref = scoreFieldTs(a, b, "initialism_match");
       expect(ref).not.toBeNull();
       const m = scoreMatrix([a, b], "initialism_match");
       expect(m[0]![1]!).toBe(ref!);
@@ -505,7 +506,7 @@ const ALIAS_CASES: readonly AliasCase[] = [
   ["", "", "empty canonical never matches -> 0.0"],
 ];
 
-d("WASM alias_match matches the pure-TS scoreField reference (exact)", (B) => {
+d("WASM alias_match matches the pure-TS scoreFieldTs reference (exact)", (B) => {
   beforeAll(async () => {
     const ok = await B.enable();
     if (!ok) throw new Error(`${B.name}: enable failed`);
@@ -514,7 +515,7 @@ d("WASM alias_match matches the pure-TS scoreField reference (exact)", (B) => {
 
   for (const [a, b, note] of ALIAS_CASES) {
     it(`alias_match("${a}","${b}") ${note}`, () => {
-      const ref = scoreField(a, b, "alias_match");
+      const ref = scoreFieldTs(a, b, "alias_match");
       expect(ref).not.toBeNull();
       const m = scoreMatrix([a, b], "alias_match");
       expect(m[0]![1]!).toBe(ref!);
@@ -527,7 +528,7 @@ d("WASM alias_match matches the pure-TS scoreField reference (exact)", (B) => {
 // day ordinal (Hinnant days_from_civil) and assign a DISCRETE band, so the WASM
 // matrix is byte-exact with the pure-TS fallback on every parseable pair; the
 // unparseable branch is the `date` edit-distance scorer (already byte-exact, id 4
-// above). Reference is the pure-TS `scoreField`; asserted byte-exact.
+// above). Reference is the pure-TS `scoreFieldTs`; asserted byte-exact.
 type DateDiffCase = readonly [a: string, b: string, note: string];
 const DATE_DIFF_CASES: readonly DateDiffCase[] = [
   ["1990-05-12", "1990-05-12", "same -> 1.0"],
@@ -543,7 +544,7 @@ const DATE_DIFF_CASES: readonly DateDiffCase[] = [
   ["1990-05-12", "not-a-date", "one side unparseable -> fallback"],
 ];
 
-d("WASM date_diff matches the pure-TS scoreField reference (exact)", (B) => {
+d("WASM date_diff matches the pure-TS scoreFieldTs reference (exact)", (B) => {
   beforeAll(async () => {
     const ok = await B.enable();
     if (!ok) throw new Error(`${B.name}: enable failed`);
@@ -552,7 +553,7 @@ d("WASM date_diff matches the pure-TS scoreField reference (exact)", (B) => {
 
   for (const [a, b, note] of DATE_DIFF_CASES) {
     it(`date_diff("${a}","${b}") ${note}`, () => {
-      const ref = scoreField(a, b, "date_diff");
+      const ref = scoreFieldTs(a, b, "date_diff");
       expect(ref).not.toBeNull();
       const m = scoreMatrix([a, b], "date_diff");
       // Discrete band on both surfaces -> byte-exact, not merely 4dp.
@@ -564,7 +565,7 @@ d("WASM date_diff matches the pure-TS scoreField reference (exact)", (B) => {
 // geo_haversine (score_one id 18): great-circle km banded to a DISCRETE value.
 // The haversine float itself differs by ULPs between Rust libm and JS Math, but
 // every case here sits well inside a band, so the band assignment — and thus the
-// output — is identical across surfaces. Reference is the pure-TS `scoreField`;
+// output — is identical across surfaces. Reference is the pure-TS `scoreFieldTs`;
 // asserted to 4dp (the discrete bands make that effectively exact away from edges).
 type GeoCase = readonly [a: string, b: string, note: string];
 const GEO_CASES: readonly GeoCase[] = [
@@ -580,7 +581,7 @@ const GEO_CASES: readonly GeoCase[] = [
   ["40.0,-73.0", "notcoords", "one side unparseable -> 0.0"],
 ];
 
-d("WASM geo_haversine matches the pure-TS scoreField reference (4dp)", (B) => {
+d("WASM geo_haversine matches the pure-TS scoreFieldTs reference (4dp)", (B) => {
   beforeAll(async () => {
     const ok = await B.enable();
     if (!ok) throw new Error(`${B.name}: enable failed`);
@@ -589,7 +590,7 @@ d("WASM geo_haversine matches the pure-TS scoreField reference (4dp)", (B) => {
 
   for (const [a, b, note] of GEO_CASES) {
     it(`geo_haversine("${a}","${b}") ${note}`, () => {
-      const ref = scoreField(a, b, "geo_haversine");
+      const ref = scoreFieldTs(a, b, "geo_haversine");
       expect(ref).not.toBeNull();
       const m = scoreMatrix([a, b], "geo_haversine");
       expect(m[0]![1]!).toBeCloseTo(ref!, 4);
@@ -603,7 +604,7 @@ d("WASM geo_haversine matches the pure-TS scoreField reference (4dp)", (B) => {
 // the pure-TS fallback. Only the BARE form is WASM-covered — `array_intersect:overlap`
 // rides the scorer string (mode) which the fixed-id score_matrix can't carry, so it
 // stays pure-TS and is covered by scorer-domain-comparators.test.ts, not here.
-// Reference is the pure-TS `scoreField`; asserted byte-exact.
+// Reference is the pure-TS `scoreFieldTs`; asserted byte-exact.
 type ArrayIntersectCase = readonly [a: string, b: string, note: string];
 const ARRAY_INTERSECT_CASES: readonly ArrayIntersectCase[] = [
   ["a|b|c", "a|b|c", "identical -> 1.0"],
@@ -618,7 +619,7 @@ const ARRAY_INTERSECT_CASES: readonly ArrayIntersectCase[] = [
   ["a|b", "", "one empty -> exact fallback 0.0"],
 ];
 
-d("WASM array_intersect matches the pure-TS scoreField reference (exact)", (B) => {
+d("WASM array_intersect matches the pure-TS scoreFieldTs reference (exact)", (B) => {
   beforeAll(async () => {
     const ok = await B.enable();
     if (!ok) throw new Error(`${B.name}: enable failed`);
@@ -627,7 +628,7 @@ d("WASM array_intersect matches the pure-TS scoreField reference (exact)", (B) =
 
   for (const [a, b, note] of ARRAY_INTERSECT_CASES) {
     it(`array_intersect("${a}","${b}") ${note}`, () => {
-      const ref = scoreField(a, b, "array_intersect");
+      const ref = scoreFieldTs(a, b, "array_intersect");
       expect(ref).not.toBeNull();
       const m = scoreMatrix([a, b], "array_intersect");
       // Rational set arithmetic on both surfaces -> byte-exact.
@@ -654,7 +655,7 @@ const NUMERIC_DIFF_CASES: readonly NumericDiffCase[] = [
   ["abc", "def", "unparseable unequal -> 0.0"],
 ];
 
-d("WASM numeric_diff matches the pure-TS scoreField reference (exact)", (B) => {
+d("WASM numeric_diff matches the pure-TS scoreFieldTs reference (exact)", (B) => {
   beforeAll(async () => {
     const ok = await B.enable();
     if (!ok) throw new Error(`${B.name}: enable failed`);
@@ -663,7 +664,7 @@ d("WASM numeric_diff matches the pure-TS scoreField reference (exact)", (B) => {
 
   for (const [a, b, note] of NUMERIC_DIFF_CASES) {
     it(`numeric_diff("${a}","${b}") ${note}`, () => {
-      const ref = scoreField(a, b, "numeric_diff");
+      const ref = scoreFieldTs(a, b, "numeric_diff");
       expect(ref).not.toBeNull();
       const m = scoreMatrix([a, b], "numeric_diff");
       // Identical float arithmetic on both surfaces -> byte-exact.
@@ -691,7 +692,7 @@ const COSINE_CASES: readonly CosineCase[] = [
   ["x,y", "a,b", "unparseable unequal -> 0.0"],
 ];
 
-d("WASM cosine matches the pure-TS scoreField reference (12dp)", (B) => {
+d("WASM cosine matches the pure-TS scoreFieldTs reference (12dp)", (B) => {
   beforeAll(async () => {
     const ok = await B.enable();
     if (!ok) throw new Error(`${B.name}: enable failed`);
@@ -700,7 +701,7 @@ d("WASM cosine matches the pure-TS scoreField reference (12dp)", (B) => {
 
   for (const [a, b, note] of COSINE_CASES) {
     it(`cosine("${a}","${b}") ${note}`, () => {
-      const ref = scoreField(a, b, "cosine");
+      const ref = scoreFieldTs(a, b, "cosine");
       expect(ref).not.toBeNull();
       const m = scoreMatrix([a, b], "cosine");
       // Correctly-rounded sqrt + identical accumulation order -> full precision.
@@ -709,7 +710,7 @@ d("WASM cosine matches the pure-TS scoreField reference (12dp)", (B) => {
   }
 });
 
-d("WASM ensemble matches the pure-TS scoreField reference (4dp)", (B) => {
+d("WASM ensemble matches the pure-TS scoreFieldTs reference (4dp)", (B) => {
   beforeAll(async () => {
     const ok = await B.enable();
     if (!ok) throw new Error(`${B.name}: enable failed`);
@@ -718,7 +719,7 @@ d("WASM ensemble matches the pure-TS scoreField reference (4dp)", (B) => {
 
   for (const [a, b, note] of ENSEMBLE_CASES) {
     it(`ensemble("${a}","${b}") ${note}`, () => {
-      const ref = scoreField(a, b, "ensemble");
+      const ref = scoreFieldTs(a, b, "ensemble");
       expect(ref).not.toBeNull();
       const m = scoreMatrix([a, b], "ensemble");
       expect(m[0]![1]!).toBeCloseTo(ref!, 4);

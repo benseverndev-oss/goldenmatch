@@ -303,8 +303,9 @@ The bare `goldenmatch` root (`src/index.ts`) is **batteries-included**: it re-ex
 - Pure-TS is the default + fallback. `enableWasm()` returns `false` (pure-TS stays
   active) on any load failure; `{ require: true }` throws instead. Default users
   load zero wasm bytes (the loader/glue/bytes are behind a lazy dynamic import).
-- Swap is at the NxN matrix boundary (one JS↔WASM crossing per block), never
-  per-pair (boundary cost would dwarf a single scorer).
+- `scoreMatrix` crosses once per NxN block; `scoreField` crosses once per pair
+  via `scorePairs` (measured no slower than pure-TS); `matchOne` batches one
+  `scorePairs` call per field. Pure reference: `scoreFieldTs`.
 - (The batteries default loads the same kernel from committed inlined bytes: `node scripts/build_score_wasm.mjs`; `wasm-scorer.test.ts` runs every golden on both.)
 - The async artifact is NOT committed. Build locally: `bash packages/rust/extensions/
   score-wasm/build_wasm.sh` (needs the rustup `wasm32-unknown-unknown` target +

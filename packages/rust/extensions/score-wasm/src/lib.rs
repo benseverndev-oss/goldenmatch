@@ -85,6 +85,41 @@ pub fn install_given_name_canonicals(normalized: Vec<String>, canonicals: Vec<St
     let _ = goldenmatch_score_core::set_given_name_canonicals(pairs);
 }
 
+/// One pair under `scorer_id`: the single dispatch both batch entries share, so
+/// the matrix and the aligned-pairs paths can never score a pair differently.
+pub fn score_pair_by_id(scorer_id: u8, a: &str, b: &str) -> f64 {
+    match scorer_id {
+        // id=2 (token_sort) uses the TS-parity normalized path (lowercase +
+        // strip + token-sort), NOT score_one(2)'s un-normalized fuzz::ratio.
+        2 => token_sort_normalized_ratio(a, b),
+        // id=12 (ensemble) mirrors id=2's override: score_one(12)'s
+        // `ensemble_similarity` maxes over the UN-normalized score_one(2),
+        // but the pure-TS `ensembleScore` uses the normalized `tokenSortRatio`
+        // -- so the WASM arm recomposes ensemble with the TS-parity normalized
+        // token_sort (jw + normalized token_sort + 0.8*soundex) to stay 4dp
+        // parity with the pure-TS fallback (soundex byte-exact; jw/token_sort
+        // to 4dp, the same bar those scorers hold individually vs rapidfuzz).
+        12 => {
+            let jw = score_one(0, a, b);
+            let ts = token_sort_normalized_ratio(a, b);
+            let sx = score_one(6, a, b);
+            jw.max(ts).max(0.8 * sx)
+        }
+        // ids 20/21 = the fs-core name scorers over the installed tables; if a
+        // table isn't installed the sim degrades to plain JW -- the same
+        // table-absent fallback the pure TS path takes.
+        ID_GIVEN_NAME_ALIASED_JW => match NAME_ALIASES.get() {
+            Some(t) => given_name_aliased_sim(a, b, t),
+            None => score_one(0, a, b),
+        },
+        ID_NAME_FREQ_WEIGHTED_JW => match SURNAME_IDF.get() {
+            Some(t) => name_freq_weighted_sim(a, b, t),
+            None => score_one(0, a, b),
+        },
+        _ => score_one(scorer_id, a, b),
+    }
+}
+
 /// Full row-major NxN similarity matrix for `values` under `scorer_id`.
 /// Diagonal = 0.0 and the matrix is symmetric, matching the pure-TS
 /// `scoreMatrix` (which fills the upper triangle, mirrors it, and leaves the
@@ -94,41 +129,24 @@ pub fn score_matrix_impl(values: &[&str], scorer_id: u8) -> Vec<f64> {
     let mut out = vec![0.0_f64; n * n];
     for i in 0..n {
         for j in (i + 1)..n {
-            // id=2 (token_sort) uses the TS-parity normalized path (lowercase +
-            // strip + token-sort), NOT score_one(2)'s un-normalized fuzz::ratio.
-            // ids 20/21 = the fs-core name scorers over the installed tables; if a
-            // table isn't installed the sim degrades to plain JW -- the same
-            // table-absent fallback the pure TS path takes.
-            let s = match scorer_id {
-                2 => token_sort_normalized_ratio(values[i], values[j]),
-                // id=12 (ensemble) mirrors id=2's override: score_one(12)'s
-                // `ensemble_similarity` maxes over the UN-normalized score_one(2),
-                // but the pure-TS `ensembleScore` uses the normalized `tokenSortRatio`
-                // -- so the WASM arm recomposes ensemble with the TS-parity normalized
-                // token_sort (jw + normalized token_sort + 0.8*soundex) to stay 4dp
-                // parity with the pure-TS fallback (soundex byte-exact; jw/token_sort
-                // to 4dp, the same bar those scorers hold individually vs rapidfuzz).
-                12 => {
-                    let jw = score_one(0, values[i], values[j]);
-                    let ts = token_sort_normalized_ratio(values[i], values[j]);
-                    let sx = score_one(6, values[i], values[j]);
-                    jw.max(ts).max(0.8 * sx)
-                }
-                ID_GIVEN_NAME_ALIASED_JW => match NAME_ALIASES.get() {
-                    Some(t) => given_name_aliased_sim(values[i], values[j], t),
-                    None => score_one(0, values[i], values[j]),
-                },
-                ID_NAME_FREQ_WEIGHTED_JW => match SURNAME_IDF.get() {
-                    Some(t) => name_freq_weighted_sim(values[i], values[j], t),
-                    None => score_one(0, values[i], values[j]),
-                },
-                _ => score_one(scorer_id, values[i], values[j]),
-            };
+            let s = score_pair_by_id(scorer_id, values[i], values[j]);
             out[i * n + j] = s;
             out[j * n + i] = s;
         }
     }
     out
+}
+
+/// Aligned pairs: `out[k] = score(left[k], right[k])`. The batch shape for
+/// callers whose pairs are not a block's full NxN (one probe against N
+/// candidates, EM's random sample, negative evidence over scored pairs).
+/// Panics if the two sides differ in length (the TS caller guarantees it).
+pub fn score_pairs_impl(left: &[&str], right: &[&str], scorer_id: u8) -> Vec<f64> {
+    assert_eq!(left.len(), right.len(), "score_pairs: unequal sides");
+    left.iter()
+        .zip(right.iter())
+        .map(|(a, b)| score_pair_by_id(scorer_id, a, b))
+        .collect()
 }
 
 #[cfg(test)]
@@ -145,6 +163,22 @@ mod tests {
         assert_eq!(m[0], 0.0); // diagonal
         assert_eq!(m[1], m[3]); // symmetric (0,1)==(1,0)
         assert!(m[1] > 0.0 && m[1] < 1.0); // abc~abd is a partial match
+    }
+
+    #[test]
+    fn score_pairs_matches_the_matrix_cell_for_every_id() {
+        // The aligned-pairs entry must score (a, b) exactly as the matrix does,
+        // for every dispatch arm (incl. the 2 / 12 overrides), in pair order.
+        let left = ["John SMITH", "MARTHA", "1990-05-12", "abc"];
+        let right = ["smith john", "MARHTA", "1990-05-21", "xyz"];
+        for id in [0u8, 1, 2, 3, 4, 5, 6, 12] {
+            let got = score_pairs_impl(&left, &right, id);
+            assert_eq!(got.len(), 4);
+            for k in 0..4 {
+                let m = score_matrix_impl(&[left[k], right[k]], id);
+                assert_eq!(got[k], m[1], "id {id} pair {k}");
+            }
+        }
     }
 
     #[test]
@@ -171,10 +205,16 @@ mod tests {
         // (OnceLock first-wins), so it never races a different-content setter.
         install_name_aliases(
             vec![
-                "william".into(), "bill".into(), "robert".into(), "bob".into(),
+                "william".into(),
+                "bill".into(),
+                "robert".into(),
+                "bob".into(),
             ],
             vec![
-                "william".into(), "william".into(), "robert".into(), "robert".into(),
+                "william".into(),
+                "william".into(),
+                "robert".into(),
+                "robert".into(),
             ],
         );
         // Tiny census table: smith common, smyth rare, jones mid.
@@ -220,7 +260,12 @@ mod tests {
             ],
         );
         install_given_name_canonicals(
-            vec!["bob".into(), "robert".into(), "bill".into(), "william".into()],
+            vec![
+                "bob".into(),
+                "robert".into(),
+                "bill".into(),
+                "william".into(),
+            ],
             vec![
                 "robert".into(),
                 "robert".into(),
@@ -270,7 +315,11 @@ mod tests {
             let want = score_one(0, a, b)
                 .max(token_sort_normalized_ratio(a, b))
                 .max(0.8 * score_one(6, a, b));
-            assert!((m[1] - want).abs() < 1e-12, "ensemble {a:?}/{b:?}: {} vs {want}", m[1]);
+            assert!(
+                (m[1] - want).abs() < 1e-12,
+                "ensemble {a:?}/{b:?}: {} vs {want}",
+                m[1]
+            );
         }
         // The normalized token_sort makes "John SMITH"/"smith john" -> 1.0, where
         // score_one(12) (un-normalized token_sort) would score lower.
@@ -284,7 +333,7 @@ mod tests {
 mod wasm {
     use super::{
         install_business_aliases, install_given_name_canonicals, install_legal_forms,
-        install_name_aliases, install_surname_idf, score_matrix_impl,
+        install_name_aliases, install_surname_idf, score_matrix_impl, score_pairs_impl,
     };
     use wasm_bindgen::prelude::*;
 
@@ -299,6 +348,17 @@ mod wasm {
             values.split(sep).collect()
         };
         score_matrix_impl(&parts, scorer_id)
+    }
+
+    /// JS entry for aligned pairs: `left` and `right` are each one string of
+    /// `sep`-joined fields with the same count; returns one score per pair.
+    /// Always splits (an empty string is ONE empty field, so a lone `("", "")`
+    /// pair survives); the caller never calls with zero pairs.
+    #[wasm_bindgen]
+    pub fn score_pairs(left: &str, right: &str, sep: &str, scorer_id: u8) -> Vec<f64> {
+        let l: Vec<&str> = left.split(sep).collect();
+        let r: Vec<&str> = right.split(sep).collect();
+        score_pairs_impl(&l, &r, scorer_id)
     }
 
     /// Install the surname-IDF table for `name_freq_weighted_jw` (id 21). Called

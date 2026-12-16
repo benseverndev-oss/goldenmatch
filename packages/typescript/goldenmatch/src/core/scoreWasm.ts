@@ -22,6 +22,7 @@
 import {
   initSync,
   score_matrix,
+  score_pairs,
   set_surname_idf,
   set_name_aliases,
   set_legal_forms,
@@ -60,10 +61,16 @@ function ensureInit(): void {
 
 /** Score every pair of `values` with one scorer via the shared kernel (row-major
  * NxN, the `scoreMatrix` contract). Throws for a scorer outside SCORER_ID. */
-export const scoreWasmBackend = scorerBackendFrom((values, sep, id) => {
-  ensureInit();
-  return score_matrix(values, sep, id);
-});
+export const scoreWasmBackend = scorerBackendFrom(
+  (values, sep, id) => {
+    ensureInit();
+    return score_matrix(values, sep, id);
+  },
+  (left, right, sep, id) => {
+    ensureInit();
+    return score_pairs(left, right, sep, id);
+  },
+);
 
 /**
  * Route `scoreMatrix` onto the shared string-similarity kernel. Idempotent.

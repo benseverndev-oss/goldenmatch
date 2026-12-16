@@ -21,6 +21,9 @@ import { legalFormsInjectionData, businessAliasInjectionData } from "../refdata/
  * name scorers as plain JW); every artifact built from this repo carries them. */
 export interface ScoreGlue {
   score_matrix: (values: string, sep: string, scorerId: number) => Float64Array;
+  /** Aligned pairs (see `ScorerBackend.scorePairs`). Optional: an artifact
+   * built before it existed leaves `scorePairs` off the backend. */
+  score_pairs?: (left: string, right: string, sep: string, scorerId: number) => Float64Array;
   set_surname_idf?: (names: string[], counts: Float64Array) => void;
   set_name_aliases?: (forms: string[], canonicals: string[]) => void;
   set_legal_forms?: (forms: string[]) => void;
@@ -68,20 +71,41 @@ export function injectScoreReferenceData(glue: ScoreGlue): void {
 
 const SEP = "\x1e";
 
-/** Adapt a score function to the `ScorerBackend` the scorer registry holds.
- * `score` receives the kernel inputs; the sync module passes one that runs
- * `ensureInit()` first, so registering the backend never compiles the wasm. */
+/** Adapt the kernel's batch entries to the `ScorerBackend` the scorer registry
+ * holds. `score` / `scorePairs` receive the kernel inputs; the sync module
+ * passes ones that run `ensureInit()` first, so registering the backend never
+ * compiles the wasm. Omit `scorePairs` for an artifact without `score_pairs`. */
 export function scorerBackendFrom(
   score: (values: string, sep: string, scorerId: number) => Float64Array,
+  scorePairs?: (left: string, right: string, sep: string, scorerId: number) => Float64Array,
 ): ScorerBackend {
-  return {
+  // SCORER_ID is the single source of truth (shared with the backend registry
+  // and the Rust score_one discriminant): never re-literal it.
+  const idOf = (scorerName: string): number => {
+    const id = SCORER_ID[scorerName];
+    if (id === undefined) throw new Error(`uncovered scorer: ${scorerName}`);
+    return id;
+  };
+  const backend: ScorerBackend = {
     scoreMatrix(values: readonly string[], scorerName: string): Float64Array {
-      // SCORER_ID is the single source of truth (shared with the backend
-      // registry and the Rust score_one discriminant): never re-literal it.
-      // id 2 (token_sort) is intentionally absent (deferred, see backend.ts).
-      const id = SCORER_ID[scorerName];
-      if (id === undefined) throw new Error(`uncovered scorer: ${scorerName}`);
-      return score(values.join(SEP), SEP, id);
+      return score(values.join(SEP), SEP, idOf(scorerName));
     },
   };
+  if (scorePairs !== undefined) {
+    backend.scorePairs = (left, right, scorerName) => {
+      if (left.length !== right.length || left.length === 0) {
+        throw new Error("scorePairs: sides must be equal and non-empty");
+      }
+      // The kernel splits on SEP, so a value carrying it would shift every
+      // later pair: strip it (as `scoreMatrix` does). Length-1 joins are free.
+      const l = left.length === 1 ? left[0]!.replaceAll(SEP, "") : left.map(stripSep).join(SEP);
+      const r = right.length === 1 ? right[0]!.replaceAll(SEP, "") : right.map(stripSep).join(SEP);
+      return scorePairs(l, r, SEP, idOf(scorerName));
+    };
+  }
+  return backend;
+}
+
+function stripSep(v: string): string {
+  return v.replaceAll(SEP, "");
 }

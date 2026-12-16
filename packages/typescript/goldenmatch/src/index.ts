@@ -19,6 +19,7 @@
  *   produced identical clusters and pair scores to the pure-TS scorers at 2k /
  *   10k / 50k rows over 5 seeds, and ran 1.4-1.9x faster at 10k-50k (2026-12-11).
  *   The pure-TS scorers stay the fallback for scorers the kernel doesn't cover.
+ *   Per-pair `scoreField` and the batched `matchOne` reach it too (5h, 2026-12-16).
  * - `identity_core`, the create / absorb / merge decision in `resolveClusters`.
  *   This one has NO pure-TS fallback: identity-core is the only copy of the rule
  *   (design docs/superpowers/specs/2026-12-15-identity-transition-core-design.md,
