@@ -12779,7 +12779,7 @@
     },
     "goldenpipe": {
       "root": "packages/python/goldenpipe/goldenpipe",
-      "module_count": 53,
+      "module_count": 54,
       "modules": [
         {
           "module": "goldenpipe",
@@ -12992,13 +12992,18 @@
             "PlannedStage",
             "PlannerInput",
             "_default_plan",
+            "_kernel",
+            "_plan_from_kernel",
+            "_plan_to_kernel",
+            "_unavailable",
             "apply_scale_hints",
             "band_of",
             "default_evidence",
             "plan_pipeline"
           ],
           "imports": [
-            "goldenpipe.autoconfig_planner_rules"
+            "goldenpipe.autoconfig_planner_rules",
+            "goldenpipe.core._planner_kernel"
           ]
         },
         {
@@ -13199,6 +13204,7 @@
             "goldenpipe.autoconfig_planner",
             "goldenpipe.compiler",
             "goldenpipe.compiler.provenance",
+            "goldenpipe.core._planner_kernel",
             "goldenpipe.engine.resolver",
             "goldenpipe.engine.router",
             "goldenpipe.models.config",
@@ -13208,15 +13214,30 @@
           ]
         },
         {
+          "module": "goldenpipe.core._planner_kernel",
+          "file": "packages/python/goldenpipe/goldenpipe/core/_planner_kernel.py",
+          "purpose": "Route the planner through ``goldenpipe-core``, the reference kernel.",
+          "defines": [
+            "call",
+            "kernel",
+            "pure_python"
+          ],
+          "imports": [
+            "goldenpipe.core._native_loader"
+          ]
+        },
+        {
           "module": "goldenpipe.decisions",
           "file": "packages/python/goldenpipe/goldenpipe/decisions.py",
           "purpose": "Built-in decision functions for pipeline routing.",
           "defines": [
+            "_kernel_decision",
             "pii_router",
             "row_count_gate",
             "severity_gate"
           ],
           "imports": [
+            "goldenpipe.core._planner_kernel",
             "goldenpipe.models.context"
           ]
         },
@@ -13260,9 +13281,12 @@
             "Resolver",
             "UnknownNeedError",
             "WiringError",
-            "_Node"
+            "_Node",
+            "_kernel_order",
+            "_map_back"
           ],
           "imports": [
+            "goldenpipe.core._planner_kernel",
             "goldenpipe.engine.registry",
             "goldenpipe.models.config"
           ]
@@ -13272,9 +13296,11 @@
           "file": "packages/python/goldenpipe/goldenpipe/engine/router.py",
           "purpose": "Decision router -- apply routing decisions to execution plan.",
           "defines": [
-            "Router"
+            "Router",
+            "_kernel_apply"
           ],
           "imports": [
+            "goldenpipe.core._planner_kernel",
             "goldenpipe.engine.registry",
             "goldenpipe.engine.resolver",
             "goldenpipe.models.config",

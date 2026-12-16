@@ -353,7 +353,10 @@
       ],
       "build": {
         "manifest": "packages/rust/extensions/goldenpipe-native/Cargo.toml"
-      }
+      },
+      "floor_dependents": [
+        "goldenpipe"
+      ]
     },
     "goldenprofile-js": {
       "path": "packages/typescript/goldenprofile",

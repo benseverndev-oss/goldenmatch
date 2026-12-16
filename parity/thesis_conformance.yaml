@@ -654,6 +654,11 @@ weaknesses:
     declared: true
     default_routed: false
     title: "goldenpipe planner: goldenpipe-core is parity-tested, but no runtime call site uses it"
+    # Python half done (plan step 5a): Resolver.resolve, Router.apply, the built-in
+    # decisions and the auto-config planner call goldenpipe-core first
+    # (core/_planner_kernel.py), Python as fallback, held to it by
+    # tests/core/test_planner_kernel_routing.py; goldenpipe[native] installs the
+    # wheel. Stays default_routed: false until TS repair.ts calls the wasm (5b).
     detail: >-
       goldenpipe-core implements the planner, resolver and decisions, and
       tests/core/test_planner_parity.py holds it to Python through _planner_json.py. That
@@ -663,6 +668,8 @@ weaknesses:
     evidence:
       - packages/python/goldenpipe/goldenpipe/core/_planner_json.py
       - packages/python/goldenpipe/goldenpipe/core/_native_loader.py
+      - packages/python/goldenpipe/goldenpipe/core/_planner_kernel.py
+      - packages/python/goldenpipe/tests/core/test_planner_kernel_routing.py
 
   - id: rust-kernels-with-no-caller
     tenet: T1

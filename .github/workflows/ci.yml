@@ -3278,8 +3278,8 @@ jobs:
   # goldenpipe planner kernel: pyo3-free goldenpipe-core is the REFERENCE. This lane
   # is goldenpipe-core's ONLY CI coverage (it had no consumer to hang a lane on before
   # SP2), and it runs the pure-Python==core parity gate (Leg A) + wheel==core (Leg B)
-  # under GOLDENPIPE_NATIVE=1. Parity-gate-only: the pure-Python planner stays the
-  # runtime; the core is the oracle it's proven against.
+  # under GOLDENPIPE_NATIVE=1, plus the routing test that the runtime planner reaches
+  # the kernel and agrees with its pure-Python fallback.
   goldenpipe_native:
     needs: changes
     if: needs.changes.outputs.goldenpipe_native == 'true' || needs.changes.outputs.force_all == 'true'

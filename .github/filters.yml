@@ -955,7 +955,7 @@ goldenpipe_native:
   # GoldenPipe planner kernel: the pyo3-free goldenpipe-core is the
   # REFERENCE; this lane builds the goldenpipe-native abi3 wheel and
   # runs the pure-Python==core parity gate (Leg A) + wheel==core (Leg B)
-  # under GOLDENPIPE_NATIVE=1. This is also goldenpipe-core's ONLY CI
+  # + the runtime-routing test under GOLDENPIPE_NATIVE=1. This is also goldenpipe-core's ONLY CI
   # coverage (it had no consumer to hang a lane on before SP2).
   - 'packages/rust/extensions/goldenpipe-core/**'
   - 'packages/rust/extensions/goldenpipe-native/**'

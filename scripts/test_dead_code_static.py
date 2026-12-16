@@ -43,8 +43,8 @@ def test_the_candidate_set_is_a_minority_of_modules():
     assert 0 < len(cands) < 300
 
 
-def test_real_ast_graph_yields_134_unimported() -> None:
-    """Verify the production AST graph passes validation and yields exactly 134.
+def test_real_ast_graph_yields_133_unimported() -> None:
+    """Verify the production AST graph passes validation and yields exactly 133.
 
     134 (down from the codemap-backed source's 176) was the measured effect of
     switching sources: 42 of the codemap's 176 were false candidates -- modules
@@ -64,9 +64,13 @@ def test_real_ast_graph_yields_134_unimported() -> None:
     suite's executor. Only the fixture emitter script and the conformance tests
     import it, by design, so it has no importer inside the package. Allowlisted in
     parity/dead_code/goldenmatch.yaml.
+
+    133: `goldenpipe.core._native_loader` left the set when the planner's runtime
+    path started reaching goldenpipe-core through it (plan step 5a). Before that
+    only the parity gate's tests imported it.
     """
     cands = unimported_modules()
-    assert len(cands) == 134
+    assert len(cands) == 133
 
 
 def test_missing_package_raises() -> None:

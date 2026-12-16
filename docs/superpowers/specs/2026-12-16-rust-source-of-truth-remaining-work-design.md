@@ -204,6 +204,16 @@ default. Most of these are small, independent PRs.
 | 5g | TS strong-ID blocking union | `blockingUnion.ts` calls `autoconfig-wasm` at runtime, not only in tests | |
 | 5h | TS per-pair scorers | `scoreField` / `scorePair` route to `score-wasm` | Measure first: per-pair wasm calls may cost more than they save. Prefer batching at the callers (match-one scores N candidates as a matrix) |
 
+**Done (5a).** `Resolver.resolve`, `Router.apply`, the three built-in decisions and the
+auto-config planner (default rules) call `goldenpipe-core` first through
+`core/_planner_kernel.py` and map its answer back onto their own objects; the Python
+steps are the fallback, and `_planner_json` runs them under `pure_python()` so the
+parity gate keeps measuring them. `tests/core/test_planner_kernel_routing.py` checks
+kernel == Python on random pipelines, decisions and profiles, and that the default
+path reaches the kernel. It found a kernel bug: serde_json parsed floats up to one
+ulp off, so a plan's evidence drifted from its input (fixed with `float_roundtrip`).
+`goldenpipe[native]` now installs the wheel.
+
 Plus one decision for the TS batteries entry: today it auto-registers four kernels
 (fs, cluster, score, identity). Registering the rest by default makes the owner the
 default for Node users at a bundle-size cost. **Measure:** dist size and cold import time
