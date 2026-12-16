@@ -13465,7 +13465,7 @@
         {
           "module": "goldenpipe.repair",
           "file": "packages/python/goldenpipe/goldenpipe/repair.py",
-          "purpose": "Pure repair-plan kernel — the SP2 mirror of goldenpipe-core/src/repair.rs.",
+          "purpose": "Repair-plan kernel — routed to goldenpipe-core/src/repair.rs, with this pure",
           "defines": [
             "_all",
             "_ascii_lower",
@@ -13473,6 +13473,8 @@
             "_is_ascii_ws",
             "_is_digit",
             "_is_upper",
+            "_kernel_payload",
+            "_kernel_plan",
             "_lookup",
             "_luhn_ok",
             "_v_aba",
@@ -13488,6 +13490,9 @@
             "build_repair_plan",
             "fine_type",
             "resolve_tag"
+          ],
+          "imports": [
+            "goldenpipe.core._planner_kernel"
           ]
         },
         {
