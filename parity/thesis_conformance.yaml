@@ -521,10 +521,11 @@ weaknesses:
     evidence:
       - parity/goldenmatch.yaml
   - id: identity-transitions-two-hand-implementations
+    status: resolved   # B1-B5 (#3415, #3419, #3421, #3422): identity-core owns the resolve
+                       # decision and the manual-operation checks; TS has no copy left. The
+                       # residual (the deterministic-merge survivor) is its own entry below.
     tenet: T1
-    severity: medium   # two hand-written owners of identity-transition semantics; the
-                       # shared conformance suite now holds them together, a single
-                       # owner is the gated Phase B of the design below
+    severity: medium
     declared: true
     title: "Identity-transition logic has two hand-written implementations (Python + the TS port)"
     detail: >-
@@ -572,3 +573,138 @@ weaknesses:
       - packages/python/goldenmatch/tests/identity/test_conformance.py
       - packages/python/goldenmatch/scripts/emit_identity_conformance.py
       - docs/superpowers/specs/2026-12-15-identity-transition-core-design.md
+
+  # ---- 2026-12-16 audit: what still misses "one owner, routed by default" -------------
+  # Plan: docs/superpowers/specs/2026-12-16-rust-source-of-truth-remaining-work-design.md
+  # (F1-F6 there are the entries below; each closes when its step lands).
+
+  - id: identity-merge-survivor-differs-by-backend
+    tenet: T1
+    severity: high     # the same input keeps a different entity depending on the backend
+    declared: false    # no conformance level covers the Snowflake rule; a test pins it
+    title: "Deterministic-merge survivor rule differs by backend (SQLite/Postgres oldest-wins, Snowflake smallest-id)"
+    detail: >-
+      merge_by_shared_field has two Python implementations. identity/store.py (SQLite,
+      Postgres) keeps the oldest entity by created_at, ties to the smallest record id, then
+      the entity id (#3412). identity/snowflake_backend.py's _union_find_remap keeps the
+      lexicographically smallest entity id, the rule #3412 replaced because UUIDv7 ids are
+      only millisecond-ordered. tests/identity/test_snowflake_union_find_remap.py pins the
+      old rule. No Rust owner. Closes with plan step 2: identity-core merge_components, used
+      by every backend.
+    evidence:
+      - packages/python/goldenmatch/goldenmatch/identity/store.py
+      - packages/python/goldenmatch/goldenmatch/identity/snowflake_backend.py
+      - packages/python/goldenmatch/tests/identity/test_snowflake_union_find_remap.py
+
+  - id: fs-em-training-default-bypasses-kernel
+    tenet: T1
+    severity: medium
+    declared: true
+    default_routed: false
+    title: "Fellegi-Sunter EM training: score-core owns it, but the default trainers in Python and TS run their own copies"
+    detail: >-
+      score-core em_core::train_em_core trains from the same level matrices the default
+      sampled trainer builds, but no binding exposes it. Python train_em runs _em_iterate;
+      the kernel is reached only by train_em_counted (opt-in GOLDENMATCH_FS_EM_COUNTED, a
+      different estimator) and Spark. TS pipeline.ts calls the pure-TS trainEM;
+      fsWasm.ts trainFsFromCounts has no caller. Three implementations of one probability
+      model, and the default sampled path is pinned across engines only by small Python
+      fixtures. Closes with plan step 3.
+    evidence:
+      - packages/rust/extensions/score-core/src/em_core.rs
+      - packages/python/goldenmatch/goldenmatch/core/probabilistic.py
+      - packages/typescript/goldenmatch/src/core/probabilistic.ts
+      - packages/typescript/goldenmatch/src/core/pipeline.ts
+
+  - id: survivorship-strategy-semantics-fanned-out
+    tenet: T1
+    severity: medium
+    declared: true
+    default_routed: false
+    title: "Golden-record survivorship semantics live in five places (Python merge_field, polars path, golden_fused, survivorship-core, TS golden.ts)"
+    detail: >-
+      three-golden-record-implementations (resolved) made Python's core.golden the single
+      Python owner, and the identity rollup delegates to it. Across engines the strategy
+      semantics are still fanned out: core/survivorship/native.py (polars expressions, the
+      common default), native/src/golden.rs golden_fused (its own per-group strategy code),
+      survivorship-core (six value-only strategies, linked only by score-jni for Spark), and
+      TS golden.ts. No test compares golden_fused with survivorship-core. Closes with plan
+      step 4.
+    evidence:
+      - packages/python/goldenmatch/goldenmatch/core/golden.py
+      - packages/python/goldenmatch/goldenmatch/core/survivorship/native.py
+      - packages/rust/extensions/native/src/golden.rs
+      - packages/rust/extensions/survivorship-core/src/lib.rs
+      - packages/typescript/goldenmatch/src/core/golden.ts
+
+  - id: goldenpipe-planner-kernel-unwired
+    tenet: T1
+    severity: medium
+    declared: true
+    default_routed: false
+    title: "goldenpipe planner: goldenpipe-core is parity-tested, but no runtime call site uses it"
+    detail: >-
+      goldenpipe-core implements the planner, resolver and decisions, and
+      tests/core/test_planner_parity.py holds it to Python through _planner_json.py. That
+      JSON face exists only for the gate ("does NOT run at pipeline runtime"), so the
+      Python planner is the only one that runs; TS repair.ts likewise never calls the
+      wasm build_repair_plan_json. Closes with plan step 5 (5a, 5b).
+    evidence:
+      - packages/python/goldenpipe/goldenpipe/core/_planner_json.py
+      - packages/python/goldenpipe/goldenpipe/core/_native_loader.py
+
+  - id: rust-kernels-with-no-caller
+    tenet: T1
+    severity: low
+    declared: true
+    default_routed: false
+    title: "Rust kernels that exist and are parity-tested but nothing calls (goldenflow, goldencheck, infermap, TS scorers)"
+    detail: >-
+      goldenflow dates (Python and TS) and TS phone / phonetic never consult goldenflow-core
+      although it exports dates, soundex, metaphone and phone_digits. goldencheck-core has
+      freshness, sequence, age, correlation and denial-constraint checks that
+      goldencheck-wasm does not export, so TS runs its own. infermap-core's Hungarian solver
+      is not exported to TS. TS per-pair scoreField / scorePair (match-one, explain, FS
+      comparison vectors) never use score-wasm, and blockingUnion.ts calls autoconfig-wasm
+      only in tests. Closes with plan step 5 (5c-5h).
+    evidence:
+      - packages/python/goldenflow/goldenflow/transforms/dates.py
+      - packages/typescript/goldenmatch/src/core/scorer.ts
+      - packages/typescript/goldenmatch/src/core/blockingUnion.ts
+
+  - id: autoconfig-matchkey-decisions-no-owner
+    tenet: T1
+    severity: high     # these decisions set zero-config results more than anything else
+    declared: false    # no cross-engine fixture pins Python and TS matchkey construction
+    title: "Auto-config matchkey, threshold and controller decisions: Python and TS copies, no Rust owner, no end-to-end fixture"
+    detail: >-
+      autoconfig-core owns plan, classify, extrapolation, floors and the strong-ID blocking
+      union. The decisions that most change match results (build_matchkeys scorer choice,
+      noise-aware upgrade, discriminative veto, _adaptive_threshold, rules, policy, negative
+      evidence, tuners, controller) are Python, with a separate TS port in autoconfig.ts and
+      friends. Tuner, verify, controller-stoppoint and negative-evidence pieces have parity
+      tests; nothing pins profile -> matchkeys end to end. Closes with plan step 6
+      (fixture, then a design doc).
+    evidence:
+      - packages/python/goldenmatch/goldenmatch/core/autoconfig.py
+      - packages/typescript/goldenmatch/src/core/autoconfig.ts
+      - packages/rust/extensions/autoconfig-core/src/lib.rs
+
+  - id: classified-no-rust-owner-parked
+    tenet: T1
+    severity: low
+    declared: true
+    title: "Parked, classified: static/token blocking, PPRL bloom, standardizers, infermap combine, EM variants, identity stabilize"
+    detail: >-
+      Deterministic logic with no clean shared Rust core, deliberately outside the
+      2026-12-16 plan. Static and token blocking (native/src/block.rs is pyo3-only; token is
+      #2488). PPRL bloom/CLK (native/src/bloom.rs is pyo3-only; TS byte-pinned to Python
+      by tests/parity/pprl.test.ts). Standardizers (divergent by decision 0046, pinned by
+      the standardizer conformance test). infermap score combination and alias lookup.
+      EM variants train_em_continuous, train_em_per_pass, estimate_m_from_labels.
+      identity/stabilize.py winner selection (may ride plan step 2). Re-open any of them
+      when it gains a second copy or a shared core becomes cheap.
+    evidence:
+      - packages/rust/extensions/native/src/block.rs
+      - packages/rust/extensions/native/src/bloom.rs
+      - packages/python/goldenmatch/goldenmatch/identity/stabilize.py
