@@ -4,6 +4,19 @@ All notable changes to GoldenMatch are documented in this file.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follows [Semantic Versioning](https://semver.org/) (strict after v1.0.0).
 
+## [3.25.0](https://github.com/benseverndev-oss/goldenmatch/compare/v3.24.0...v3.25.0) (2026-12-16)
+
+
+### Features
+
+* **identity:** decide resolve clusters in a shared Rust identity core ([#3415](https://github.com/benseverndev-oss/goldenmatch/issues/3415)) ([a6a2712](https://github.com/benseverndev-oss/goldenmatch/commit/a6a27127e291488b1571cc548907b3847f514087))
+* **identity:** decide the manual operations in the shared Rust core ([#3421](https://github.com/benseverndev-oss/goldenmatch/issues/3421)) ([8e499b1](https://github.com/benseverndev-oss/goldenmatch/commit/8e499b199d11271b65554dfe7a1c3eb31c8df67f))
+
+
+### Bug fixes
+
+* **identity:** make the deterministic-merge survivor deterministic, and finish the identity conformance suite ([#3412](https://github.com/benseverndev-oss/goldenmatch/issues/3412)) ([f25ca9b](https://github.com/benseverndev-oss/goldenmatch/commit/f25ca9b17b9f3b28ed326720af96052a60573aa4))
+
 ## [3.24.0](https://github.com/benseverndev-oss/goldenmatch/compare/v3.23.2...v3.24.0) (2026-12-15)
 
 
