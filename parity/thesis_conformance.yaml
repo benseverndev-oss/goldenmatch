@@ -649,6 +649,12 @@ weaknesses:
     # input (decide.rs; merge_field_full matches all 480 cases exactly), and
     # golden_fused calls it per (cluster, column) instead of carrying its own
     # copy. Left: Python merge_field routing, TS (wasm), the polars fast path.
+    # Step 4 PR 3: Python merge_field now asks the core too (survivorship_decide,
+    # native "survivorship" component), so the per-cluster path and the identity
+    # rollup reach the owner by default. The Python strategies are its
+    # conformance-tested fallback; the corpus emitter pins them as the reference.
+    # Measured cost: +6.5% on the per-cluster batch path (20k clusters, 4 fields).
+    # Left: TS (wasm), the polars fast path.
     detail: >-
       three-golden-record-implementations (resolved) made Python's core.golden the single
       Python owner, and the identity rollup delegates to it. Across engines the strategy

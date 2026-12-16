@@ -1016,6 +1016,46 @@ pub fn golden_fused(
     }))
 }
 
+/// `merge_field`'s decision for ONE field of ONE cluster, through
+/// `survivorship-core`: `(winning member index or -1, confidence)`.
+///
+/// The per-call counterpart of `golden_fused`, for Python's per-cluster
+/// `core.golden.merge_field`. The caller interns its values (and sources) to
+/// codes by equality, ranks its dates, and passes `len(str(v))` per member, so
+/// the core sees exactly what `merge_field` compares. Small lists of integers,
+/// not Arrow: one field of one cluster is a scalar-sized call.
+#[pyfunction]
+#[pyo3(signature = (
+    strategy, codes, char_lens, weights=None, sources=Vec::new(), priority=Vec::new(),
+    dates=Vec::new(), date_null=Vec::new(), edges=Vec::new(),
+))]
+#[allow(clippy::too_many_arguments)]
+pub fn survivorship_decide(
+    strategy: u8,
+    codes: Vec<i64>,
+    char_lens: Vec<usize>,
+    weights: Option<Vec<f64>>,
+    sources: Vec<i64>,
+    priority: Vec<i64>,
+    dates: Vec<i64>,
+    date_null: Vec<i64>,
+    edges: Vec<(usize, usize, f64)>,
+) -> PyResult<(i64, f64)> {
+    let strat = Strategy::from_id(strategy)
+        .ok_or_else(|| PyValueError::new_err(format!("unknown strategy id {strategy}")))?;
+    let field = ClusterField {
+        codes: &codes,
+        char_len: |l: usize| char_lens.get(l).copied().unwrap_or(0),
+        weights: weights.as_deref(),
+        sources: &sources,
+        priority: &priority,
+        dates: &dates,
+        date_null: &date_null,
+        edges: &edges,
+    };
+    Ok(decide::decide(strat, &field))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

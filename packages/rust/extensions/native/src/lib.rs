@@ -141,6 +141,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(fused::match_fused, m)?)?;
     m.add_function(wrap_pyfunction!(fused::match_fused_fs, m)?)?;
     m.add_function(wrap_pyfunction!(golden::golden_fused, m)?)?;
+    m.add_function(wrap_pyfunction!(golden::survivorship_decide, m)?)?;
     m.add_function(wrap_pyfunction!(em::train_em_from_counts_native, m)?)?;
     m.add_function(wrap_pyfunction!(em::em_iterate_native, m)?)?;
     m.add_function(wrap_pyfunction!(em::estimate_u_from_counts_native, m)?)?;

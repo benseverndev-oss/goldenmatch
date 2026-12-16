@@ -18,12 +18,18 @@ Usage::
 
 ``--check`` exits non-zero when the committed copies differ from a fresh emit, so a
 change to ``merge_field`` cannot leave the yardstick behind.
+
+The reference is the pure-Python strategies: ``merge_field`` itself routes to
+survivorship-core when the native kernel is present, so ``main`` pins
+``GOLDENMATCH_NATIVE=0``. Otherwise the corpus would be emitted by the code it
+is meant to check.
 """
 from __future__ import annotations
 
 import argparse
 import datetime as dt
 import json
+import os
 import random
 import sys
 from pathlib import Path
@@ -130,6 +136,7 @@ def render(corpus: dict[str, Any]) -> str:
 
 
 def main() -> int:
+    os.environ["GOLDENMATCH_NATIVE"] = "0"
     ap = argparse.ArgumentParser(description="Emit the survivorship conformance corpus.")
     ap.add_argument("--check", action="store_true", help="fail if the committed copies are stale")
     args = ap.parse_args()

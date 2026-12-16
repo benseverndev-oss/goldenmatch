@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from collections import Counter
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
@@ -113,6 +114,19 @@ def merge_field(
 
     strategy = rule.strategy
 
+    # The decision itself is owned by survivorship-core (Rust); the strategies
+    # below are its conformance-tested fallback, held to the same corpus. The
+    # missing-input errors stay here so both routes raise identically.
+    if strategy == "source_priority" and sources is None:
+        raise ValueError("source_priority strategy requires sources list")
+    if strategy == "most_recent" and dates is None:
+        raise ValueError("most_recent strategy requires dates list")
+    decided = _merge_field_native(
+        values, rule, sources, dates, quality_weights, pair_scores,
+    )
+    if decided is not None:
+        return decided
+
     # v1.18.1: custom plugin strategy. Dispatch + fallback on missing
     # plugin / plugin exception. See spec
     # docs/superpowers/specs/2026-05-22-golden-strategy-plugin-slot-design.md
@@ -148,6 +162,113 @@ def merge_field(
         return _confidence_majority(non_null, pair_scores, quality_weights)
     else:
         raise ValueError(f"Unknown strategy: {strategy}")
+
+
+def _intern(items: list, codes: dict) -> list[int]:
+    """Equality codes for ``items`` (``None`` -> -1), as ``set`` / ``Counter`` /
+    ``==`` group them in ``merge_field``. Raises ``TypeError`` on an unhashable
+    item, which sends the caller to the Python path."""
+    out = []
+    for v in items:
+        if v is None:
+            out.append(-1)
+        else:
+            out.append(codes.setdefault(v, len(codes)))
+    return out
+
+
+# (native_enabled, survivorship_decide or None, strategy ids), bound on first use.
+_NATIVE_SURVIVORSHIP: tuple[Any, Any, dict[str, int]] | None = None
+# native_enabled("survivorship") per GOLDENMATCH_NATIVE value. Asking it on every
+# call cost 0.59 us, more than the kernel call and its encoding together, and
+# its answer only changes with the env var, which is still read on every call.
+_NATIVE_ON: dict[str, bool] = {}
+
+
+def _native_survivorship() -> tuple[Any, Any, dict[str, int]]:
+    global _NATIVE_SURVIVORSHIP
+    if _NATIVE_SURVIVORSHIP is None:
+        from goldenmatch.core._native_loader import native_enabled, native_module
+        from goldenmatch.core.golden_fused import _GOLDEN_STRATEGY_IDS
+
+        mod = native_module()
+        _NATIVE_SURVIVORSHIP = (
+            native_enabled,
+            getattr(mod, "survivorship_decide", None) if mod is not None else None,
+            _GOLDEN_STRATEGY_IDS,
+        )
+    return _NATIVE_SURVIVORSHIP
+
+
+def _merge_field_native(
+    values: list,
+    rule: GoldenFieldRule,
+    sources: list | None,
+    dates: list | None,
+    quality_weights: list[float] | None,
+    pair_scores: dict[tuple[int, int], float] | None,
+) -> tuple[object, float, int | None] | None:
+    """``merge_field``'s answer from survivorship-core, or ``None`` to use the
+    Python strategies (no native kernel, a ``custom:`` strategy, or inputs the
+    core cannot take as given, such as unhashable values or dates that do not
+    order). The core compares equality codes and ``len(str(v))``, exactly what
+    the Python strategies compare, and the survivorship conformance corpus pins
+    the two to the same value, confidence and winning member."""
+    native_enabled, decide, ids = _native_survivorship()
+    strategy_id = ids.get(rule.strategy)
+    if strategy_id is None or decide is None:
+        return None
+    mode = os.environ.get("GOLDENMATCH_NATIVE", "auto")
+    on = _NATIVE_ON.get(mode)
+    if on is None:
+        on = _NATIVE_ON[mode] = native_enabled("survivorship")
+    if not on:
+        return None
+    n = len(values)
+    try:
+        codes = _intern(values, {})
+        char_lens = [0 if v is None else len(str(v)) for v in values]
+        source_codes: list[int] = []
+        priority: list[int] = []
+        if strategy_id == ids["source_priority"]:
+            if rule.source_priority is None:
+                return None
+            vocab: dict = {}
+            source_codes = _intern(list(sources or [])[:n], vocab)
+            priority = [vocab.get(src, -1) for src in rule.source_priority]
+        date_rank: list[int] = []
+        date_null: list[int] = []
+        if strategy_id == ids["most_recent"]:
+            ds = list(dates or [])[:n]
+            ds += [None] * (n - len(ds))
+            rank = {d: r for r, d in enumerate(sorted({d for d in ds if d is not None}))}
+            date_rank = [0 if d is None else rank[d] for d in ds]
+            date_null = [1 if d is None else 0 for d in ds]
+        edges: list[tuple[int, int, float]] = []
+        if pair_scores:
+            for (a, b), s in pair_scores.items():
+                # merge_field skips an edge whose end is not a member index.
+                if type(a) is int and type(b) is int and 0 <= a < n and 0 <= b < n:
+                    edges.append((a, b, float(s)))
+        weights = None if quality_weights is None else [float(w) for w in quality_weights]
+    except (TypeError, ValueError):
+        return None
+    # Trailing inputs a strategy does not read are left to their defaults: each
+    # converted empty list is a measurable share of a call this small.
+    if date_rank:
+        args = (weights, source_codes, priority, date_rank, date_null, edges)
+    elif edges:
+        args = (weights, source_codes, priority, [], [], edges)
+    elif source_codes:
+        args = (weights, source_codes, priority)
+    elif weights is not None:
+        args = (weights,)
+    else:
+        args = ()
+    idx, conf = decide(strategy_id, codes, char_lens, *args)
+    if idx < 0:
+        return (None, conf, None)
+    return (values[idx], conf, idx)
 
 
 def _most_complete(non_null: list[tuple[int, object]], quality_weights: list[float] | None = None) -> tuple:
