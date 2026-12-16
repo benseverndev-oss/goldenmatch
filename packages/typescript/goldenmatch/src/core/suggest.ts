@@ -4,10 +4,11 @@
  * The TS analog of the Python healer (`core/suggest/adapter.py` +
  * `core/suggest/{apply,health}.py` + the surface helpers). It drives the SAME
  * shared Rust kernel (`suggest-core`, compiled to wasm) through the lean
- * registry in `suggestWasmBackend.ts`. The kernel itself is OPT-IN: until
- * `enableSuggestWasm()` registers a backend, every function here is
- * graceful-empty (returns `[]` / a no-op heal), and NOTHING throws. This mirrors
- * Python's default-OFF native gate (`pip install goldenmatch[native]`).
+ * registry in `suggestWasmBackend.ts`. The batteries `goldenmatch` entry
+ * registers the kernel at import (Python's hint is on by default too); from
+ * `goldenmatch/core` it is opt-in. Until `enableSuggestWasm()` registers a
+ * backend, every function here is graceful-empty (returns `[]` / a no-op heal),
+ * and NOTHING throws.
  *
  * Edge-safe: no `node:*` imports. `process.env` is read only behind a
  * `typeof process` guard (the kill-switch).

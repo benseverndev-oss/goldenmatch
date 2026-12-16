@@ -54,8 +54,10 @@ export interface DedupeOptions {
   readonly memoryConfig?: Partial<MemoryConfig>;
   /** Dataset label forwarded to memory hooks. Defaults to "<DataFrame>". */
   readonly derivedDataset?: string;
-  /** Surface verified config suggestions on the result (healer; opt-in).
-   *  No-op (graceful-empty) unless the suggest-wasm backend is registered. */
+  /** Surface verified config suggestions on the result (healer).
+   *  No-op (graceful-empty) unless the suggest-wasm backend is registered
+   *  (the batteries `goldenmatch` entry registers it; `goldenmatch/core`
+   *  opts in via `goldenmatch/core/suggest-wasm`). */
   readonly suggest?: boolean;
   /** Apply-and-re-run the healer loop; returns the healed config + trail.
    *  Takes precedence over `suggest`. No-op unless wasm is registered. */

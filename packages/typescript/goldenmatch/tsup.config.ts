@@ -8,7 +8,7 @@ import type { Plugin } from "esbuild";
 // Keep those imports as runtime imports of the sibling dist files instead: the
 // kernel registries are process-wide slots (src/core/kernelSlot.ts), so state is
 // shared across bundles either way. Only imports FROM src/index.ts are rewritten.
-const BATTERIES_SIBLINGS = /^\.\/core\/(index|fsScore|clusterWasm|scoreWasm|identityWasm|survivorshipWasm)\.js$/;
+const BATTERIES_SIBLINGS = /^\.\/core\/(index|fsScore|clusterWasm|scoreWasm|identityWasm|survivorshipWasm|graphWasm|fingerprintWasm|suggestWasm)\.js$/;
 const batteriesSiblings: Plugin = {
   name: "batteries-siblings",
   setup(build) {
@@ -29,9 +29,9 @@ export default defineConfig({
     // (~1.7 MB base64), so it's a separate subpath — consumers pay that cost
     // only when they import `goldenmatch/core/autoconfig-wasm`.
     "core/autoconfigWasm": "src/core/autoconfigWasm.ts",
-    // Opt-in entry: the suggest-wasm healer core. Carries the inlined wasm
-    // (~220 KB base64), so it's a separate subpath — consumers pay that cost
-    // only when they import `goldenmatch/core/suggest-wasm`.
+    // The suggest-wasm healer core (~220 KB inlined base64). The batteries entry
+    // registers it; this subpath (`goldenmatch/core/suggest-wasm`) is the
+    // lean-core opt-in.
     "core/suggestWasm": "src/core/suggestWasm.ts",
     // Opt-in entry: the documents-core kernels (schema/parse/prompt/normalize)
     // compiled to wasm, so JS/TS shares ONE document-ingest kernel with Python.
@@ -49,10 +49,10 @@ export default defineConfig({
     // a separate subpath (`goldenmatch/core/sketch-wasm`), out of the default
     // core bundle.
     "core/sketchWasm": "src/core/sketchWasm.ts",
-    // Opt-in entry: the graph-core connected-components kernel compiled to wasm,
-    // so the clustering step runs the shared core. ~37 KB inlined base64 as a
-    // separate subpath (`goldenmatch/core/graph-wasm`), out of the default core
-    // bundle.
+    // The graph-core connected-components kernel compiled to wasm, so the
+    // clustering step runs the shared core. ~37 KB inlined base64. The batteries
+    // entry registers it; this subpath (`goldenmatch/core/graph-wasm`) is the
+    // lean-core opt-in.
     "core/graphWasm": "src/core/graphWasm.ts",
     // Opt-in entry: the cluster-core MST-split + confidence kernels compiled to
     // wasm, so `splitOversizedCluster` / `computeClusterConfidence` run the
@@ -75,10 +75,10 @@ export default defineConfig({
     // (`goldenmatch/core/score-wasm`) is the lean-core opt-in. ~1.97 MB inlined
     // base64, out of the default core bundle.
     "core/scoreWasm": "src/core/scoreWasm.ts",
-    // Opt-in entry: the fingerprint-core canonical record-hash kernel compiled
-    // to wasm, so `recordFingerprint` runs the shared core. ~155 KB inlined
-    // base64 as a separate subpath (`goldenmatch/core/fingerprint-wasm`), out of
-    // the default core bundle.
+    // The fingerprint-core canonical record-hash kernel compiled to wasm, so
+    // `recordFingerprint` runs the shared core. ~155 KB inlined base64. The
+    // batteries entry registers it; this subpath
+    // (`goldenmatch/core/fingerprint-wasm`) is the lean-core opt-in.
     "core/fingerprintWasm": "src/core/fingerprintWasm.ts",
     // Opt-in entry: the in-house embedder (goldenembed-core) compiled to wasm, so
     // char-n-gram featurize + the projection head run at the edge (closes P10 —

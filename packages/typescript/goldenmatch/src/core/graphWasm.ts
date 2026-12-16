@@ -11,7 +11,7 @@
  * one core.
  *
  * Edge-safe: no `node:*`. The wasm is inlined as base64 and instantiated
- * synchronously via `initSync`. Row ids are small (0-based positions), so edges
+ * synchronously via `initSync` on first use. Row ids are small (0-based positions), so edges
  * cross as `Int32Array`s; the ragged `number[][]` result crosses back as JSON.
  */
 import {
@@ -60,11 +60,12 @@ export function connectedComponents(
 
 /**
  * Route the clustering step (`cluster.ts::buildClusters`) off its pure-TS
- * union-find onto the shared graph-core kernel. Idempotent. Call
+ * union-find onto the shared graph-core kernel. Idempotent; the wasm compiles
+ * on the first `connectedComponents` call, not here, so the batteries
+ * `goldenmatch` entry can register it at import for free. Call
  * `disableGraphWasm()` to revert (test isolation / opt-out).
  */
 export function enableGraphWasm(): void {
-  ensureInit();
   setGraphWasmBackend({ connectedComponents });
 }
 

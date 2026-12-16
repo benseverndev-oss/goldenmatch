@@ -477,8 +477,9 @@ export interface DedupeResult {
   /** Learning Memory outcome for this run. Null when memory was disabled
    *  or no corrections existed. Set by `_applyMemoryPost` in pipeline.ts. */
   readonly memoryStats?: CorrectionStats | null;
-  /** Config suggestions surfaced by the healer. Always `[]` unless the opt-in
-   *  wasm backend is registered AND (for the default path) the free trigger
+  /** Config suggestions surfaced by the healer. Always `[]` unless the suggest
+   *  wasm backend is registered (default from `goldenmatch`, opt-in from
+   *  `goldenmatch/core`) AND (for the default path) the free trigger
    *  fires; populated by `dedupe()`'s advisory block. Default `[]`. */
   readonly suggestions: readonly SerializedSuggestion[];
   /** Applied heal trail (one entry per accepted step), set only on the

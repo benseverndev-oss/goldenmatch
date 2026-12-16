@@ -9,7 +9,7 @@
  * (`tests/parity/fixtures/suggest/*.json`).
  *
  * Edge-safe: no `node:*` imports. The wasm is inlined as base64 and instantiated
- * synchronously via wasm-bindgen's `initSync`, so the public API stays sync and
+ * synchronously via wasm-bindgen's `initSync` on first use, so the public API stays sync and
  * works in browsers / Workers / edge runtimes (no `fs`, no `fetch`).
  *
  * The kernel speaks the packed five-JSON-string input (`suggest_from_json`); this
@@ -70,42 +70,26 @@ export function suggestReviewRawJson(inputJson: string): string {
 }
 
 // ---------------------------------------------------------------------------
-// Opt-in enable: register this wasm core as the healer backend. Importing THIS
-// module is what pays the wasm cost (it statically embeds the base64); the main
-// `goldenmatch/core` graph only touches the lean registry, so default bundles
-// carry no wasm. Sync because the bytes are inlined + `initSync` is synchronous.
+// Enable: register this wasm core as the healer backend. Importing THIS module is
+// what pays the bundle cost (it statically embeds the base64); the main
+// `goldenmatch/core` graph only touches the lean registry, so the lean bundle
+// carries no wasm. The batteries `goldenmatch` entry calls this at import.
 // ---------------------------------------------------------------------------
 
 /**
- * Enable the shared wasm healer kernel as the backend for the TS healer surface.
- * After this call, config suggestions are byte-parity with Python/Rust.
- * Graceful-empty stays the default until this is called; `disableSuggestWasm()`
- * reverts.
+ * Register the shared wasm healer kernel as the backend for the TS healer
+ * surface. After this call, config suggestions are byte-parity with
+ * Python/Rust. Idempotent; the wasm compiles on the first suggestion, not here.
+ * `disableSuggestWasm()` reverts to graceful-empty.
  *
- * Wraps init + a smoke call in try/catch: on any load/call failure the backend
- * is left unregistered (so callers keep returning `[]`, never throw) and this
- * returns `false`. Returns `true` once the kernel is live and registered.
+ * A wasm that fails to load or call throws inside the kernel call, which every
+ * healer entry already catches (`suggestFromResult` returns `[]`), so callers
+ * still never see a throw. Always returns `true` (kept for callers that
+ * checked the old eager smoke call's result).
  */
 export function enableSuggestWasm(): boolean {
-  try {
-    ensureInit();
-    // Smoke-call the kernel on a benign empty input so a broken/incompatible
-    // wasm fails HERE (→ return false) rather than at the first real suggest.
-    suggest_review(
-      JSON.stringify({
-        scored_pairs: '{"score":[],"n_pairs":0}',
-        clusters: "[]",
-        column_signals: "[]",
-        config: '{"matchkeys":[],"negative_evidence":[]}',
-        priors: '{"counts":{}}',
-      }),
-    );
-    setSuggestWasmBackend({ suggestReview });
-    return true;
-  } catch {
-    disableSuggestWasm();
-    return false;
-  }
+  setSuggestWasmBackend({ suggestReview });
+  return true;
 }
 
 export { disableSuggestWasm };
