@@ -2278,8 +2278,11 @@ jobs:
             --target web --out-dir "$OUT_DIR" --out-name goldenflow_wasm
       - name: Build shared wasm-runtime (the loader imports goldenmatch-wasm-runtime)
         run: pnpm --filter goldenmatch-wasm-runtime build
-      - name: WASM identifier + fused-chain parity (un-skipped — artifact now present) [THE GATE]
-        run: pnpm --filter goldenflow exec vitest run tests/parity/identifiers.parity.test.ts tests/parity/fused_chain.parity.test.ts
+      - name: WASM identifier + fused-chain + kernel-routing parity (un-skipped — artifact now present) [THE GATE]
+        # The whole goldenflow suite: every wasm leg (identifiers, fused chain,
+        # profile, the name/address/text/autocorrect kernels, and the 5c/5d
+        # date/phone/phonetic routing) runs once the artifact exists.
+        run: pnpm --filter goldenflow exec vitest run
 
   goldenpipe_wasm:
     needs: changes
@@ -3117,6 +3120,8 @@ jobs:
             packages/python/goldenflow/tests/transforms/test_identifiers_parity.py \
             packages/python/goldenflow/tests/transforms/test_phone.py \
             packages/python/goldenflow/tests/transforms/test_dates.py \
+            packages/python/goldenflow/tests/transforms/test_dates_parity_corpus.py \
+            packages/python/goldenflow/tests/transforms/test_dates_kernel_routing.py \
             -v
 
   # Phase 4f (Polars eviction) proof lane. Builds the native in-memory core, then

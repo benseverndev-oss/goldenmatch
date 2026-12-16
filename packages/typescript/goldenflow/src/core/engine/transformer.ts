@@ -236,7 +236,9 @@ export class TransformEngine {
     let outVals: string[];
     let changed: number[];
     try {
-      const out = backend.applyChain(vals, names);
+      // The NUL-joined crossing is cheaper than per-element marshaling; it
+      // declines only when a value contains NUL itself.
+      const out = backend.applyChainJoined(vals, names) ?? backend.applyChain(vals, names);
       outVals = out.values;
       changed = out.changed;
     } catch {
@@ -395,8 +397,9 @@ function castParams(params: string[]): unknown[] {
   return params.map((p) => {
     const asInt = parseInt(p, 10);
     if (!Number.isNaN(asInt) && String(asInt) === p) return asInt;
-    const asFloat = parseFloat(p);
-    if (!Number.isNaN(asFloat)) return asFloat;
+    // Python `float(p)` accepts only a WHOLE decimal number; `parseFloat` reads a
+    // prefix, which turned `age_from_dob:2024-06-15` into the number 2024.
+    if (/^\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?\s*$/.test(p)) return parseFloat(p);
     return p;
   });
 }

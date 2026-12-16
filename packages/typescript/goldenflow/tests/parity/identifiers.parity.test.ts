@@ -121,6 +121,7 @@ import {
 } from "../../src/core/transforms/text.js";
 import { enableWasm, disableWasm } from "../../src/core/wasm/index.js";
 import { getFlowWasmBackend, type FlowWasmBackend } from "../../src/core/wasm/backend.js";
+import { WASM_BUILT } from "../_wasm_built.js";
 
 interface CorpusRow {
   transform: string;
@@ -371,7 +372,7 @@ describe("goldenflow identifiers: wasm matches oracle", () => {
   });
 
   for (const row of rows) {
-    it.skipIf(!wasmAvailable)(
+    it.skipIf(!WASM_BUILT)(
       `[wasm] ${row.transform}(${JSON.stringify(row.input)}) === ${JSON.stringify(row.expected)}`,
       () => {
         const backend = getFlowWasmBackend();

@@ -8,6 +8,7 @@
 
 import type { ColumnValue } from "../types.js";
 import { registerTransform } from "./registry.js";
+import { getFlowWasmBackend } from "../wasm/backend.js";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -73,7 +74,31 @@ export function phoneDigitsTs(val: string): string {
   return extractDigits(val);
 }
 
+/**
+ * `phone_digits` routes to the goldenflow-core kernel (one crossing per column)
+ * when the WASM backend is active; pure TS otherwise. Non-string cells pass
+ * through on both paths. Measured cost (plan step 5d, 1M values, median of 5):
+ * pure TS 82 ms, kernel 125 ms. The kernel path is the owner, so it wins on conformity;
+ * the remaining gap is the NUL-joined string marshal, not the kernel.
+ */
 function phoneDigits(values: readonly ColumnValue[]): ColumnValue[] {
+  const b = getFlowWasmBackend();
+  if (b !== null) {
+    const idx: number[] = [];
+    const strs: string[] = [];
+    values.forEach((v, i) => {
+      if (typeof v === "string") {
+        idx.push(i);
+        strs.push(v);
+      }
+    });
+    const res = b.phoneDigitsColumn(strs);
+    if (res !== null && res.length === strs.length) {
+      const out = values.slice();
+      for (let k = 0; k < idx.length; k++) out[idx[k]!] = res[k]!;
+      return out;
+    }
+  }
   return values.map((v) => (v === null || typeof v !== "string" ? v : phoneDigitsTs(v)));
 }
 

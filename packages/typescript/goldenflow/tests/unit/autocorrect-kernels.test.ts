@@ -20,6 +20,7 @@ import type { ColumnValue } from "../../src/core/types.js";
 import "../../src/core/transforms/auto-correct.js";
 import { enableWasm, disableWasm } from "../../src/core/wasm/index.js";
 import { getFlowWasmBackend, type FlowWasmBackend } from "../../src/core/wasm/backend.js";
+import { WASM_BUILT } from "../_wasm_built.js";
 
 // (a, b, expected) rows — pinned vs Python rapidfuzz.fuzz.ratio.
 const FUZZ: Array<[string, string, number]> = [
@@ -94,7 +95,7 @@ describe("goldenflow autocorrect kernels: wasm matches pinned vectors", () => {
     expect(true).toBe(true);
   });
 
-  it.skipIf(!wasmAvailable)("fuzzRatio + build_canonical_map via category_auto_correct", () => {
+  it.skipIf(!WASM_BUILT)("fuzzRatio + build_canonical_map via category_auto_correct", () => {
     const backend = getFlowWasmBackend() as FlowWasmBackend;
     if (!backend) throw new Error("wasmAvailable=true but getFlowWasmBackend() returned null");
 

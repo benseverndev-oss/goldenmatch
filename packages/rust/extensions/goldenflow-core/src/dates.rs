@@ -43,7 +43,7 @@
 /// Parse a supported date string to `(year, month, day)`, or `None` for anything
 /// outside the supported set (see the module docs). Deterministic.
 pub fn parse_date(s: &str) -> Option<(i32, u32, u32)> {
-    let s = s.trim();
+    let s = py_trim(s);
     if s.is_empty() {
         return None;
     }
@@ -65,7 +65,9 @@ fn parse_date_only(s: &str) -> Option<(i32, u32, u32)> {
     // 1. Year-only: exactly 4 ASCII digits -> (YYYY, 1, 1).
     if s.len() == 4 && s.bytes().all(|b| b.is_ascii_digit()) {
         let y: i32 = s.parse().ok()?;
-        return Some((y, 1, 1));
+        // Year 0 is outside Python's `date` range (MINYEAR = 1), so the
+        // reference passes "0000" through; match it.
+        return if y >= 1 { Some((y, 1, 1)) } else { None };
     }
 
     // 2. Numeric with a single '-' or '/' separator (three all-digit groups).
@@ -80,7 +82,7 @@ fn parse_date_only(s: &str) -> Option<(i32, u32, u32)> {
 /// Parse a supported datetime string to `(year, month, day, hour, min, sec)`,
 /// or `None`. A date with no time component fills the time with `00:00:00`.
 pub fn parse_datetime(s: &str) -> Option<(i32, u32, u32, u32, u32, u32)> {
-    let s = s.trim();
+    let s = py_trim(s);
     if s.is_empty() {
         return None;
     }
@@ -91,6 +93,18 @@ pub fn parse_datetime(s: &str) -> Option<(i32, u32, u32, u32, u32, u32)> {
         None => (0, 0, 0),
     };
     Some((y, m, d, hh, mm, ss))
+}
+
+/// [`parse_date`] packed into one integer, `y * 10_000 + m * 100 + d`
+/// (`2024-03-15` -> `20240315`), or `None` on a parse miss. The column-boundary
+/// shape for the date transforms that derive a number, a bool or a weekday from
+/// the parse (`extract_*`, `date_validate`, `age_from_dob`, `date_shift`,
+/// `extract_day_of_week`): one Int64 (Arrow) / i32 (wasm) array instead of three,
+/// and the host does only the arithmetic. Years are 1..=9999 on every hit
+/// (year 0 is a miss), so the packed value is always positive and `0` is free
+/// to mean "miss" where a surface has no null.
+pub fn parse_date_packed(s: &str) -> Option<i64> {
+    parse_date(s).map(|(y, m, d)| i64::from(y) * 10_000 + i64::from(m) * 100 + i64::from(d))
 }
 
 // --------------------------------------------------------------------------- //
@@ -191,7 +205,7 @@ fn parse_month_name(s: &str) -> Option<(i32, u32, u32)> {
     // Tokenize on whitespace, dropping a trailing comma on each token
     // ("Jan 5, 2023" -> ["Jan", "5", "2023"]).
     let toks: Vec<&str> = s
-        .split_whitespace()
+        .split(is_py_space)
         .map(|t| t.trim_end_matches(','))
         .filter(|t| !t.is_empty())
         .collect();
@@ -330,11 +344,11 @@ fn peel_time(s: &str) -> (&str, Option<&str>) {
         }
     }
     // Trailing whitespace-delimited time token.
-    if let Some(pos) = s.rfind(char::is_whitespace) {
+    if let Some(pos) = s.rfind(is_py_space) {
         let (head, tail) = s.split_at(pos);
-        let tail = tail.trim_start();
+        let tail = tail.trim_start_matches(is_py_space);
         if looks_like_time(tail) {
-            return (head.trim_end(), Some(tail));
+            return (head.trim_end_matches(is_py_space), Some(tail));
         }
     }
     (s, None)
@@ -368,8 +382,23 @@ fn days_in_month(y: i32, m: u32) -> u32 {
     }
 }
 
+/// Calendar validity, including Python's `date` year floor (MINYEAR = 1): the
+/// reference builds a `datetime.date`, which rejects year 0, so a year-0 date
+/// (`0000-01-15`, or a 1-digit year token `0`) is a parse miss here too.
 fn valid_ymd(y: i32, m: u32, d: u32) -> bool {
-    (1..=12).contains(&m) && d >= 1 && d <= days_in_month(y, m)
+    y >= 1 && (1..=12).contains(&m) && d >= 1 && d <= days_in_month(y, m)
+}
+
+/// Python's `str.isspace` (what the reference's `strip()` / `split()` use):
+/// Rust's `char::is_whitespace` (Unicode White_Space) plus the four ASCII
+/// information separators U+001C..U+001F, which Python treats as whitespace.
+fn is_py_space(c: char) -> bool {
+    c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c)
+}
+
+/// `str.strip()` with Python's whitespace set (see [`is_py_space`]).
+fn py_trim(s: &str) -> &str {
+    s.trim_matches(is_py_space)
 }
 
 #[cfg(test)]
@@ -495,6 +524,37 @@ mod tests {
     fn whitespace_trimmed() {
         assert_eq!(parse_date("  2024-03-15  "), Some((2024, 3, 15)));
         assert_eq!(parse_date(" 1995 "), Some((1995, 1, 1)));
+    }
+
+    #[test]
+    fn python_whitespace_set() {
+        // U+001C..U+001F are whitespace to Python's str.strip/split (the
+        // reference) but not to char::is_whitespace.
+        assert_eq!(parse_date("\u{1c}2024-03-15\u{1f}"), Some((2024, 3, 15)));
+        assert_eq!(parse_date("Jan\u{1d}15,\u{1e}2024"), Some((2024, 1, 15)));
+        assert_eq!(
+            parse_datetime("2024-03-15\u{1c}12:30"),
+            Some((2024, 3, 15, 12, 30, 0))
+        );
+    }
+
+    #[test]
+    fn packed_parse() {
+        assert_eq!(parse_date_packed("2024-03-15"), Some(20240315));
+        assert_eq!(parse_date_packed("Jan 2, 0001 12:00"), Some(10102));
+        assert_eq!(parse_date_packed("not a date"), None);
+        assert_eq!(parse_date_packed("0000-01-01"), None);
+    }
+
+    #[test]
+    fn year_zero_is_a_miss() {
+        // Python's date() rejects year 0, so the reference passes these through.
+        assert_eq!(parse_date("0000"), None);
+        assert_eq!(parse_date("0000-01-15"), None);
+        assert_eq!(parse_date("5-12-0"), None);
+        assert_eq!(parse_datetime("Jan 15, 0000 12:00"), None);
+        assert_eq!(date_iso8601("0000-01-15"), "0000-01-15");
+        assert_eq!(parse_date("0001-01-01"), Some((1, 1, 1)));
     }
 
     #[test]

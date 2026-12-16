@@ -8,6 +8,31 @@
 
 import type { ColumnValue } from "../types.js";
 import { registerTransform } from "./registry.js";
+import { getFlowWasmBackend } from "../wasm/backend.js";
+
+/**
+ * Run one phonetic chain kernel over the string cells of a column in ONE
+ * JS<->WASM crossing when the WASM backend is active (plan step 5d); `null` =
+ * backend off or declined, so the caller runs pure TS. Non-string cells pass
+ * through on both paths.
+ */
+function kernelColumn(values: readonly ColumnValue[], name: string): ColumnValue[] | null {
+  const b = getFlowWasmBackend();
+  if (b === null) return null;
+  const idx: number[] = [];
+  const strs: string[] = [];
+  values.forEach((v, i) => {
+    if (typeof v === "string") {
+      idx.push(i);
+      strs.push(v);
+    }
+  });
+  const res = b.applyChainJoined(strs, [name]);
+  if (res === null || res.values.length !== strs.length) return null;
+  const out = values.slice();
+  for (let k = 0; k < idx.length; k++) out[idx[k]!] = res.values[k]!;
+  return out;
+}
 
 // Soundex consonant classes; vowels + H/W/Y (and anything unmapped) code to "0".
 const SOUNDEX_DIGIT: Record<string, string> = {
@@ -46,6 +71,8 @@ export function soundexTs(val: string): string {
 }
 
 function soundex(values: readonly ColumnValue[]): ColumnValue[] {
+  const routed = kernelColumn(values, "soundex");
+  if (routed !== null) return routed;
   return values.map((v) => (v === null || typeof v !== "string" ? v : soundexTs(v)));
 }
 
@@ -654,10 +681,14 @@ export function doubleMetaphoneTs(value: string): [string, string] {
 }
 
 function doubleMetaphonePrimary(values: readonly ColumnValue[]): ColumnValue[] {
+  const routed = kernelColumn(values, "double_metaphone_primary");
+  if (routed !== null) return routed;
   return values.map((v) => (v === null || typeof v !== "string" ? v : doubleMetaphoneTs(v)[0]));
 }
 
 function doubleMetaphoneAlt(values: readonly ColumnValue[]): ColumnValue[] {
+  const routed = kernelColumn(values, "double_metaphone_alt");
+  if (routed !== null) return routed;
   return values.map((v) => (v === null || typeof v !== "string" ? v : doubleMetaphoneTs(v)[1]));
 }
 

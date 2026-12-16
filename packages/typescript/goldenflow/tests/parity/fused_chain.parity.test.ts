@@ -17,6 +17,7 @@ import { FUSABLE_KERNELS } from "../../src/core/engine/_chain.js";
 import { getFlowWasmBackend } from "../../src/core/wasm/backend.js";
 import { enableWasm, disableWasm } from "../../src/core/wasm/index.js";
 import type { Row } from "../../src/core/types.js";
+import { WASM_BUILT } from "../_wasm_built.js";
 
 let wasmAvailable = false;
 
@@ -74,7 +75,7 @@ describe("goldenflow fused chain: reports wasm availability", () => {
 });
 
 describe("goldenflow fused chain: coverage guard", () => {
-  it.skipIf(!wasmAvailable)(
+  it.skipIf(!WASM_BUILT)(
     "FUSABLE_KERNELS mirrors the backend fusableKernelNames()",
     async () => {
       await enableWasm();
@@ -89,7 +90,7 @@ describe("goldenflow fused chain: coverage guard", () => {
 
 describe("goldenflow fused chain: fused === per-transform", () => {
   for (const ops of CHAINS) {
-    it.skipIf(!wasmAvailable)(
+    it.skipIf(!WASM_BUILT)(
       `[${ops.join(" -> ")}] fused matches pure-TS`,
       async () => {
         // Reference: pure-TS, per-transform.

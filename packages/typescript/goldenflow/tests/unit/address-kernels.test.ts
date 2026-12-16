@@ -18,6 +18,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { splitAddressTs } from "../../src/core/transforms/address.js";
 import { enableWasm, disableWasm } from "../../src/core/wasm/index.js";
 import { getFlowWasmBackend, type FlowWasmBackend } from "../../src/core/wasm/backend.js";
+import { WASM_BUILT } from "../_wasm_built.js";
 
 // (input, expected street, city, state, zip) -- mirrors _SPLIT_ADDRESS in
 // test_address_kernels.py. `null` mirrors Python `None` (the null row).
@@ -95,7 +96,7 @@ describe("goldenflow address kernels: wasm matches pinned vectors", () => {
     expect(true).toBe(true);
   });
 
-  it.skipIf(!wasmAvailable)("split_address", () => {
+  it.skipIf(!WASM_BUILT)("split_address", () => {
     const backend = getFlowWasmBackend() as FlowWasmBackend;
     if (!backend) throw new Error("wasmAvailable=true but getFlowWasmBackend() returned null");
 
