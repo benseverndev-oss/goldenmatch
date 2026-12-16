@@ -277,9 +277,9 @@ def _fake_sdk(client):
     return SimpleNamespace(Anthropic=MagicMock(return_value=client), OpenAI=MagicMock(return_value=client))
 
 
-def _anthropic_client(content):
+def _anthropic_client(content, stop_reason="end_turn"):
     client = MagicMock()
-    client.messages.create.return_value = SimpleNamespace(content=content)
+    client.messages.create.return_value = SimpleNamespace(content=content, stop_reason=stop_reason)
     return client
 
 
@@ -309,6 +309,26 @@ class TestStructuredLabel:
         assert fmt["schema"]["properties"] == {"same_entity": {"type": "boolean"}}
         assert fmt["schema"]["required"] == ["same_entity"]
         assert fmt["schema"]["additionalProperties"] is False
+
+    def test_anthropic_leaves_room_for_thinking(self):
+        # Opus 5.5 / Sonnet 5.5 / Fable think by default and max_tokens caps
+        # thinking plus the answer, so a tight cap ends the reply before the JSON.
+        client = _anthropic_client([SimpleNamespace(type="text", text='{"same_entity": true}')])
+        with patch.dict("sys.modules", {"anthropic": _fake_sdk(client)}):
+            _label("anthropic")
+        kwargs = client.messages.create.call_args.kwargs
+        assert kwargs["max_tokens"] >= 1024
+        assert "effort" not in kwargs.get("output_config", {})  # Haiku 4.5 rejects effort
+
+    @pytest.mark.parametrize("stop_reason", ["max_tokens", "refusal"])
+    def test_anthropic_truncated_or_refused_is_none(self, stop_reason, caplog):
+        # A cut-off reply can still hold a partial text block; it must not be read.
+        client = _anthropic_client(
+            [SimpleNamespace(type="text", text='{"same_entity": true}')], stop_reason=stop_reason
+        )
+        with patch.dict("sys.modules", {"anthropic": _fake_sdk(client)}), caplog.at_level("WARNING"):
+            assert _label("anthropic") is None
+        assert stop_reason in caplog.text
 
     def test_anthropic_false_and_skips_thinking_blocks(self):
         client = _anthropic_client([

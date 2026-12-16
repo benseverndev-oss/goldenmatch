@@ -1387,7 +1387,7 @@ web = [
 requires-dist = [
     { name = "aiohttp", marker = "extra == 'agent'", specifier = ">=3.14.3" },
     { name = "alembic", marker = "extra == 'postgres'", specifier = ">=1.13" },
-    { name = "anthropic", marker = "extra == 'llm'", specifier = ">=0.30" },
+    { name = "anthropic", marker = "extra == 'llm'", specifier = ">=0.77" },
     { name = "azure-storage-blob", marker = "extra == 'azure-blob'", specifier = ">=12.19" },
     { name = "boto3", marker = "extra == 's3'", specifier = ">=1.26" },
     { name = "databricks-sql-connector", marker = "extra == 'databricks'", specifier = ">=3.0" },

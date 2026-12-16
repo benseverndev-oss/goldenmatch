@@ -225,12 +225,20 @@ def _supports_temperature(model: str) -> bool:
 def _label_anthropic(prompt: str, api_key: str, model: str) -> bool | None:
     """Ask Anthropic for the label using native structured JSON output."""
     client = _anthropic_client(api_key)
+    # max_tokens caps thinking plus the answer together. Haiku 4.5 (the default)
+    # doesn't think unless asked, but Opus 5.5 / Sonnet 5.5 / Fable think by
+    # default, and a tight cap ends the reply before the JSON. 1024 leaves room
+    # for a short think on a yes/no question. No `effort`: Haiku 4.5 rejects it.
     response = client.messages.create(
         model=model,
-        max_tokens=50,
+        max_tokens=1024,
         output_config={"format": {"type": "json_schema", "schema": _LABEL_SCHEMA}},
         messages=[{"role": "user", "content": prompt}],
     )
+    stop_reason = getattr(response, "stop_reason", None)
+    if stop_reason in ("max_tokens", "refusal"):
+        logger.warning("Anthropic labeling stopped with stop_reason=%s; no label.", stop_reason)
+        return None
     for block in response.content:
         if getattr(block, "type", None) == "text":
             return _parse_structured_label(getattr(block, "text", None))
