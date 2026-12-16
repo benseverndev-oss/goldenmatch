@@ -283,8 +283,11 @@ weaknesses:
       (core.golden), no second rule. Additive: no config => most_complete, byte-identical
       (locked by test_golden_record_single_source.py's config-override test + the retired-rule
       parity cases; 311 identity tests green). Strategies needing per-member sources/dates
-      (source_priority / most_recent) degrade via merge_field's fallback -- the rollup does
-      not thread those inputs (documented on `_survivor_value`).
+      (source_priority / most_recent) did NOT degrade, as this entry used to say: merge_field
+      raised without them and took the resolve down. FIXED 2026-12-16: both rollups now
+      pass each member's source (`rowid_to_source` / `__source__`) and the rule's
+      `date_column` values, and fall back to most_complete only where the data lacks
+      them, as identity/survivorship.py does.
     evidence:
       - packages/python/goldenmatch/goldenmatch/core/golden.py
       - packages/python/goldenmatch/goldenmatch/identity/resolve.py   # _survivor_value + field_strategies threading

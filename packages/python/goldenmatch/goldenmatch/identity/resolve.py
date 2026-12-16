@@ -17,7 +17,7 @@ import hashlib
 import json
 import logging
 import os
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, TypeVar, cast
@@ -683,7 +683,11 @@ def derive_record_id(
 
 
 def _survivor_value(
-    col: str, col_values: list, field_strategies: dict[str, Any] | None
+    col: str,
+    col_values: list,
+    field_strategies: dict[str, Any] | None,
+    sources: list | None = None,
+    dates_of: Callable[[str], list | None] | None = None,
 ) -> Any:
     """Pick the survivor for one column's candidate values.
 
@@ -693,18 +697,23 @@ def _survivor_value(
     identity golden path honors survivorship config WITHOUT a second rollup rule
     (T1) -- the config-aware upgrade of the former most_complete-only path.
 
-    NOTE: strategies that need per-member sources/dates (``source_priority`` /
-    ``most_recent``) are passed values-only here (the identity rollup does not
-    thread those inputs), so they degrade via ``merge_field``'s own fallback;
-    value-only strategies (most_complete / majority_vote / first_non_null /
-    longest_value / unanimous_or_null) apply exactly.
+    ``sources`` (one per member) and ``dates_of`` (the members' values of a named
+    column) feed ``source_priority`` and ``most_recent``, which ``merge_field``
+    raises without. Where the data genuinely lacks them -- no date column, say --
+    the cell falls back to ``most_complete``, as ``identity/survivorship.py`` does,
+    rather than failing the identity write loop.
     """
     if field_strategies is not None:
         rule = field_strategies.get(col)
         if rule is not None:
-            from goldenmatch.core.golden import merge_field
+            from goldenmatch.core.golden import merge_field, most_complete_value
 
-            return merge_field(col_values, rule)[0]
+            date_col = getattr(rule, "date_column", None)
+            dates = dates_of(date_col) if (dates_of is not None and date_col) else None
+            try:
+                return merge_field(col_values, rule, sources=sources, dates=dates)[0]
+            except (ValueError, KeyError):
+                return most_complete_value(col_values)
     from goldenmatch.core.golden import most_complete_value
 
     return most_complete_value(col_values)
@@ -726,6 +735,16 @@ def _golden_record_from_members(
     members = to_frame(df).filter_in("__row_id__", row_ids)
     if members.height == 0:
         return {}
+    # A frame without `__source__` is one source, named as `resolve` names it.
+    sources = (
+        members.column("__source__").to_list()
+        if "__source__" in members.columns
+        else ["dataframe"] * members.height
+    )
+
+    def dates_of(c: str) -> list | None:
+        return members.column(c).to_list() if c in members.columns else None
+
     out: dict[str, Any] = {}
     for col in members.columns:
         if col.startswith("__"):
@@ -733,7 +752,7 @@ def _golden_record_from_members(
         col_values = members.column(col).to_list()
         if all(v is None for v in col_values):
             continue
-        out[col] = _survivor_value(col, col_values, field_strategies)
+        out[col] = _survivor_value(col, col_values, field_strategies, sources, dates_of)
     return out
 
 
@@ -741,22 +760,34 @@ def _golden_record_from_payloads(
     payload_by_row_id: Mapping[int, dict[str, Any]],
     row_ids: list[int],
     field_strategies: dict[str, Any] | None = None,
+    source_of: Mapping[int, str] | None = None,
 ) -> dict[str, Any]:
     """Roll up pre-indexed member payloads without re-scanning the frame.
 
     Same survivor rule as ``_golden_record_from_members`` -- ``most_complete`` by
     default, or the configured ``GoldenFieldRule`` per column (``_survivor_value``,
-    T1).
+    T1). Payloads drop the ``__``-prefixed columns, so each member's source comes
+    from ``source_of`` (``resolve``'s ``rowid_to_source``); without it every member
+    is the ``"dataframe"`` source, as a single-frame dedupe is.
     """
-    members = [payload_by_row_id[row_id] for row_id in row_ids if row_id in payload_by_row_id]
-    if not members:
+    kept = [row_id for row_id in row_ids if row_id in payload_by_row_id]
+    if not kept:
         return {}
+    members = [payload_by_row_id[row_id] for row_id in kept]
+    sources = [
+        source_of.get(row_id, "dataframe") if source_of is not None else "dataframe"
+        for row_id in kept
+    ]
+
+    def dates_of(c: str) -> list | None:
+        return [m.get(c) for m in members] if any(c in m for m in members) else None
+
     out: dict[str, Any] = {}
     for col in members[0]:
         col_values = [member.get(col) for member in members]
         if all(v is None for v in col_values):
             continue
-        out[col] = _survivor_value(col, col_values, field_strategies)
+        out[col] = _survivor_value(col, col_values, field_strategies, sources, dates_of)
     return out
 
 
@@ -1487,7 +1518,7 @@ def apply_batch(store: IdentityStore, batch: ResolutionBatch) -> ResolveSummary:
                 if use_bulk_fast_path and decision.action == "create":
                     entity_id = new_entity_id()
                     now = datetime.now()
-                    golden = _golden_record_from_payloads(rowid_to_payload, members, field_strategies)
+                    golden = _golden_record_from_payloads(rowid_to_payload, members, field_strategies, rowid_to_source)
                     bulk_node_rows.append({
                         "entity_id": entity_id,
                         "status": IdentityStatus.ACTIVE.value,
@@ -1618,7 +1649,7 @@ def apply_batch(store: IdentityStore, batch: ResolutionBatch) -> ResolveSummary:
                     store.upsert_identity(IdentityNode(
                         entity_id=entity_id,
                         status=IdentityStatus.ACTIVE.value,
-                        golden_record=_golden_record_from_payloads(rowid_to_payload, members, field_strategies),
+                        golden_record=_golden_record_from_payloads(rowid_to_payload, members, field_strategies, rowid_to_source),
                         confidence=cluster_conf,
                         dataset=dataset,
                         created_at=now,
@@ -1655,7 +1686,7 @@ def apply_batch(store: IdentityStore, batch: ResolutionBatch) -> ResolveSummary:
                         entity_id=entity_id,
                         status=existing_node.status if existing_node else IdentityStatus.ACTIVE.value,
                         merged_into=existing_node.merged_into if existing_node else None,
-                        golden_record=_golden_record_from_payloads(rowid_to_payload, members, field_strategies),
+                        golden_record=_golden_record_from_payloads(rowid_to_payload, members, field_strategies, rowid_to_source),
                         confidence=cluster_conf,
                         dataset=dataset,
                         created_at=existing_node.created_at if existing_node else now,
@@ -1682,7 +1713,7 @@ def apply_batch(store: IdentityStore, batch: ResolutionBatch) -> ResolveSummary:
                         entity_id=winner,
                         status=IdentityStatus.ACTIVE.value,
                         merged_into=None,
-                        golden_record=_golden_record_from_payloads(rowid_to_payload, members, field_strategies),
+                        golden_record=_golden_record_from_payloads(rowid_to_payload, members, field_strategies, rowid_to_source),
                         confidence=cluster_conf,
                         dataset=dataset,
                         created_at=winner_node.created_at if winner_node else now,
