@@ -220,6 +220,28 @@ The Spark `merge_field` keeps its refusals, now on top of the same code. Left fo
 4: route Python `merge_field` to the core, give TS the core through wasm, and decide
 the polars fast path (D3).
 
+**Done (PR 3, Python reaches the core).** Two parts:
+
+- The identity rollup now gives `merge_field` each member's source and the rule's
+  `date_column` values. It used to pass values only, so a configured `source_priority`
+  or `most_recent` rule raised and failed `resolve_clusters` (#3450).
+- `merge_field` asks survivorship-core through a new native `survivorship_decide`
+  (component `survivorship`), after its one-value early-outs and missing-input
+  errors. It passes equality codes, `len(str(v))`, source codes and date ranks, and
+  falls back to the Python strategies for `custom:` strategies or inputs the core
+  cannot take as given. The corpus emitter pins `GOLDENMATCH_NATIVE=0`, so the
+  Python strategies stay the reference, and the conformance test runs `merge_field`
+  both ways, counting kernel calls.
+
+Measured on the per-cluster batch path (20k clusters, 70k rows, four field rules,
+10 interleaved runs): 0.2135 s Python, 0.2275 s through the core, +6.5%. Per call,
+`majority_vote` is faster through the core and `source_priority` / `most_recent` are
+about 0.6 us slower (interning sources, ranking dates). The first cut was +13%; most
+of that was `native_enabled` itself (0.59 us a call), now memoized per
+`GOLDENMATCH_NATIVE` value. Motivation class: semantic single-sourcing. The
+pipeline's default golden stage is `golden_fused`, which already answered from the
+core, so this cost lands on the per-cluster fallback and the identity rollup.
+
 ## 7. Step 5: wire the Rust code nothing calls
 
 **Goal.** Every capability that already has a Rust kernel and a parity test reaches it by

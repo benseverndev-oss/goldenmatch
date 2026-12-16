@@ -803,6 +803,9 @@ native:
   # conformance corpus holds golden_fused (and every other survivorship path)
   # to merge_field.
   - 'packages/rust/extensions/survivorship-core/**'
+  # merge_field asks the core through survivorship_decide; only this lane has the
+  # kernel built, so the routing must re-run here when it changes.
+  - 'packages/python/goldenmatch/goldenmatch/core/golden.py'
   - 'packages/python/goldenmatch/tests/test_survivorship_conformance.py'
   - 'packages/python/goldenmatch/scripts/emit_survivorship_corpus.py'
 goldenprofile_native:

@@ -12,6 +12,10 @@ chooses. Each case runs here as a one-cluster frame through:
   the columnar fast path (``most_complete`` / ``first_non_null`` without quality
   weights; other cases are not eligible and are skipped).
 - ``fused``: ``run_golden_fused_arrow``, the Rust ``golden_fused`` kernel.
+- ``merge_field_python`` / ``merge_field_native``: ``merge_field`` itself, called
+  as the emitter calls it, with ``GOLDENMATCH_NATIVE=0`` (the Python strategies,
+  the reference) and with the kernel (survivorship-core through
+  ``survivorship_decide``, counted so a silent fallback cannot pass).
 
 A path that differs from the reference on a case must list that case in
 ``KNOWN`` with the reason. The comparison is exact in both directions: a new
@@ -23,6 +27,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import math
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -56,6 +61,8 @@ KNOWN: dict[str, dict[int, str]] = {
         55: "most_complete: unique longest scored 0.7, not 1.0",
     },
     "fused": {},
+    "merge_field_python": {},
+    "merge_field_native": {},
 }
 
 
@@ -143,29 +150,66 @@ def _same(got: dict[str, Any], want: dict[str, Any]) -> bool:
     )
 
 
+def _emitter() -> Any:
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("_emit_survivorship_corpus", EMITTER)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def test_corpus_is_fresh() -> None:
     """The committed corpus is what merge_field gives today."""
     r = subprocess.run([sys.executable, str(EMITTER), "--check"], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
 
 
-@pytest.mark.parametrize("path", ["slow", "polars_native", "fused"])
-def test_path_matches_merge_field(path: str) -> None:
+PATHS = ["slow", "polars_native", "fused", "merge_field_python", "merge_field_native"]
+
+
+@pytest.mark.parametrize("path", PATHS)
+def test_path_matches_merge_field(path: str, monkeypatch: pytest.MonkeyPatch) -> None:
     if path == "fused":
         from goldenmatch.core.golden_fused import _native_golden_symbol
 
         if _native_golden_symbol() is None:
             pytest.skip("golden_fused kernel not in this goldenmatch-native build")
+    kernel_calls = [0]
+    if path == "merge_field_python":
+        monkeypatch.setenv("GOLDENMATCH_NATIVE", "0")
+    if path == "merge_field_native":
+        from goldenmatch.core._native_loader import native_enabled, native_module
+
+        if os.environ.get("GOLDENMATCH_NATIVE") == "0" or not native_enabled("survivorship"):
+            pytest.skip("survivorship_decide not in this goldenmatch-native build")
+        mod = native_module()
+        real = mod.survivorship_decide
+
+        def counted(*args: Any) -> Any:
+            kernel_calls[0] += 1
+            return real(*args)
+
+        monkeypatch.setattr(mod, "survivorship_decide", counted)
+        # merge_field binds the kernel once; drop that so it binds the counter.
+        import goldenmatch.core.golden as golden_mod
+
+        monkeypatch.setattr(golden_mod, "_NATIVE_SURVIVORSHIP", None)
+    emit = _emitter() if path.startswith("merge_field_") else None
     ran = 0
     diverged: dict[int, str] = {}
     for case in _cases():
-        got = _run(path, case)
+        got = emit.expected(case) if emit is not None else _run(path, case)
         if got is None:
             continue
         ran += 1
         if not _same(got, case["expected"]):
             diverged[case["id"]] = f"{case['strategy']}: got {got}, want {case['expected']}"
     assert ran > 0, f"{path} ran no cases: the harness measured nothing"
+    if path == "merge_field_native":
+        # Every case the early-outs do not answer reaches the kernel.
+        assert kernel_calls[0] > ran // 2, f"kernel ran on only {kernel_calls[0]} of {ran}"
     known = KNOWN[path]
     new = {k: v for k, v in diverged.items() if k not in known}
     fixed = sorted(set(known) - set(diverged))
