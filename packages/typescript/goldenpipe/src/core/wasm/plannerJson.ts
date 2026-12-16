@@ -71,7 +71,25 @@ export function resolveViaWasm(
     produces: i.produces,
     consumes: i.consumes,
   }));
-  const out = JSON.parse(b.resolveJson(JSON.stringify({ config, stages }))) as
+  // goldenpipe-core's StageSpec is snake_case (`skip_if`, `on_error`) and serde
+  // ignores unknown keys, so the camelCase TS spec must be translated: sent as-is,
+  // a `skipIf` / `onError: "abort"` was silently dropped on the kernel path.
+  const wireConfig = {
+    ...config,
+    stages: config.stages.map((raw) => {
+      if (typeof raw === "string") return raw;
+      const sp = raw as StageSpec;
+      return {
+        ...(sp.name !== undefined ? { name: sp.name } : {}),
+        use: sp.use,
+        needs: sp.needs ?? [],
+        ...(sp.skipIf !== undefined ? { skip_if: sp.skipIf } : {}),
+        on_error: sp.onError ?? "continue",
+        config: sp.config ?? {},
+      };
+    }),
+  };
+  const out = JSON.parse(b.resolveJson(JSON.stringify({ config: wireConfig, stages }))) as
     | { ok: { stages: SerStage[] } }
     | { err: { kind: string; [k: string]: unknown } };
   if ("err" in out && out.err) throwFromErr(out.err);

@@ -72,6 +72,15 @@ default_routing:
       - enableKeyIntegrityWasm  # key-integrity-core structural certifier; opt-in by design (pyarrow/pure-TS is the measured-faster default)
       - enablePerceptualWasm
       - enableSketchWasm
+  ts_goldenpipe_batteries:
+    entry: packages/typescript/goldenpipe/src/index.ts
+    # The batteries `goldenpipe` entry registers the embedded goldenpipe-core wasm
+    # at import; this test counts the planner + repair kernel calls a zero-config
+    # runDf makes with no enable call. goldenpipe/core stays lean + opt-in.
+    runtime_reached_test: packages/typescript/goldenpipe/tests/parity/embedded-default.test.ts
+    owner_default:
+      - enableEmbeddedWasm  # goldenpipe_core default-on (planner seams + repair), identical runDf output (2026-12-16)
+    opt_in: []
 
 # Severity: critical > high > medium > low
 weaknesses:
@@ -708,32 +717,32 @@ weaknesses:
       - packages/typescript/goldenmatch/src/core/survivorshipWasm.ts
 
   - id: goldenpipe-planner-kernel-unwired
+    status: resolved
     tenet: T1
     severity: medium
     declared: true
-    default_routed: false
+    default_routed: true
     title: "goldenpipe planner: goldenpipe-core is parity-tested, but no runtime call site uses it"
-    # Python half done (plan step 5a): Resolver.resolve, Router.apply, the built-in
-    # decisions and the auto-config planner call goldenpipe-core first
-    # (core/_planner_kernel.py), Python as fallback, held to it by
-    # tests/core/test_planner_kernel_routing.py; goldenpipe[native] installs the
-    # wheel. TS half (5b): repair.ts buildRepairPlan asks the wasm
-    # build_repair_plan_json whenever a backend is registered, pure-TS as
-    # fallback (tests/parity/repair-wasm-routing.test.ts counts kernel calls).
-    # Python repair (5x): repair.build_repair_plan (so repair_host and the scan
-    # stage) asks goldenpipe-core first, Python as fallback
-    # (tests/core/test_repair_kernel_routing.py counts kernel calls; kernel ~25%
-    # faster, pipeline wall unchanged). The npm package now ships the wasm
-    # (scripts/build_wasm.sh + build_wasm: true for goldenpipe-js; every tarball
-    # <=0.5.6 had none). Every Python default path routes to the core. Stays
-    # default_routed: false only because TS wasm is opt-in: enableWasm() is not
-    # called by default (~14 ms one-time cost; Ben's call). Flips when TS defaults on.
+    # Resolved. Python (plan step 5a + #3469): Resolver.resolve, Router.apply, the
+    # built-in decisions, the auto-config planner and repair.build_repair_plan call
+    # goldenpipe-core first, Python as fallback (test_planner_kernel_routing.py,
+    # test_repair_kernel_routing.py count kernel calls); #3469 also ships the wasm in
+    # the npm package. TS (#3455 + this change): repair.ts and the planner seams ask
+    # the wasm whenever a backend is registered, and the batteries `goldenpipe` entry
+    # now registers the EMBEDDED goldenpipe-core wasm at import (initSync on first
+    # call, no enable call, no async race); planPipeline / applyScaleHints / bandOf
+    # route too, as in Python. goldenpipe/core stays lean + opt-in. Measured on the
+    # built package, fresh Node 22 processes: runDf output identical at 500 / 2000
+    # rows; cost in the PR body (embedded bundle +473 KB base64 / ~196 KB gz, a
+    # separate dist file the entry imports; npm tarball +218 KB). Counted proof:
+    # tests/parity/embedded-default.test.ts and tests/built/default-routing.built.mjs.
     detail: >-
       goldenpipe-core implements the planner, resolver, decisions and repair plan. Python
-      calls it on every default path when the native binding is present (pure Python is
-      the conformance-tested fallback). TS calls the wasm only after enableWasm(), which
-      is opt-in, so the TS default still plans in pure TS. Closes when TS defaults the
-      wasm on.
+      calls it on every default path when the native binding is present, and the
+      batteries `goldenpipe` TS entry registers the embedded wasm at import, so a
+      zero-config runDf plans, wires and repairs through the core (pure Python and pure
+      TS are the conformance-tested fallbacks; goldenpipe/core stays pure TS unless
+      enableWasm() is called).
     evidence:
       - packages/python/goldenpipe/goldenpipe/core/_planner_json.py
       - packages/python/goldenpipe/goldenpipe/core/_native_loader.py
@@ -744,6 +753,11 @@ weaknesses:
       - packages/python/goldenpipe/goldenpipe/repair.py
       - packages/python/goldenpipe/tests/core/test_repair_kernel_routing.py
       - packages/typescript/goldenpipe/scripts/build_wasm.sh
+      - packages/typescript/goldenpipe/src/index.ts
+      - packages/typescript/goldenpipe/src/core/wasm/embedded.ts
+      - packages/typescript/goldenpipe/tests/parity/embedded-default.test.ts
+      - packages/typescript/goldenpipe/tests/built/default-routing.built.mjs
+      - packages/typescript/goldenpipe/scripts/bench_default_routing.mjs
 
   - id: rust-kernels-with-no-caller
     tenet: T1

@@ -24,8 +24,22 @@ returns false for every npm user. Fixed the way goldenflow fixed it:
 `scripts/build_wasm.sh` (also the `goldenpipe_wasm` CI lane's build step) +
 `build_wasm: true` for `goldenpipe-js` in `.github/release/artifacts.json`, so
 `_build-js.yml` builds it before tsup, `scripts/copy_wasm_artifact.mjs` lands it in
-`dist/`, and the "WASM is in the tarball" step fails loud if it is dropped. The
-default stays pure-TS; `enableWasm()` costs ~15 ms once (Node 22, M-series).
+`dist/`, and the "WASM is in the tarball" step fails loud if it is dropped. That
+artifact serves the async opt-in `enableWasm()` from `goldenpipe/core`.
+
+## Batteries (`.`) routes to goldenpipe-core by default; `./core` stays lean
+
+`src/index.ts` registers `enableEmbeddedWasm()` (`src/core/wasm/embedded.ts`) at
+import: base64-embedded wasm, `initSync` on the first kernel call, so there is no
+async window. Planner seams, `planPipeline`/`applyScaleHints`/`bandOf` and repair all
+route; `disableWasm()` opts out. The bytes are committed under `src/core/_wasm/`
+(rebuild: `node scripts/build_embedded_wasm.mjs`; `tests/parity/embedded-default.test.ts`
+replays the core vectors through them, so stale bytes fail). The entry imports
+`core/index` + `core/wasm/embedded` as sibling dist bundles (tsup
+`batteries-siblings` + `scripts/trim_dist.mjs`, as goldenmatch); `test:dist` checks the
+built routing. `goldenpipe/node`, the CLI and servers do not register it (goldenmatch
+precedent). Wire-shape trap: goldenpipe-core's StageSpec is snake_case and serde
+drops unknown keys, so TS specs must be translated (`resolveViaWasm`).
 
 ## Static registry, not entry points
 

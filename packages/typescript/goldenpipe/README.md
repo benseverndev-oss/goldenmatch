@@ -172,33 +172,35 @@ uv run --project packages/python/goldenpipe python \
   packages/python/goldenpipe/scripts/emit_ts_parity_fixtures.py
 ```
 
-### Planner: one Rust source of truth (opt-in WASM)
+### Planner and repair: one Rust source of truth (on by default)
 
-The pipeline **planner** — dependency-DAG stage ordering (`needs` + minimal
-reorder) and wiring validation, decision routing, auto-config, and the `skip_if`
-predicate — is extracted into the pyo3-free Rust `goldenpipe-core` crate, the
-single reference every surface computes identically. The resolver activates each
-stage's `needs`, reorders a consumer ahead of its sole producer instead of
-erroring, and rejects genuinely ambiguous co-production / cycles / unknown `needs`
-as typed errors. Pure-TS is a proven-conforming fallback and the default: a CI
-parity gate replays the same golden vectors through pure-TS **and** the WASM
-kernel, both asserted byte-identical to `goldenpipe-core`, so the TS and Python
-planners cannot drift.
+The pipeline **planner** (dependency-DAG stage ordering with `needs` + minimal
+reorder, wiring validation, decision routing, auto-config, the `skip_if`
+predicate, the zero-config plan and its scale hints) and the **repair plan** are
+implemented once, in the pyo3-free Rust `goldenpipe-core` crate, which Python and
+TypeScript both call. The resolver activates each stage's `needs`, reorders a
+consumer ahead of its sole producer instead of erroring, and rejects genuinely
+ambiguous co-production / cycles / unknown `needs` as typed errors.
 
-The WASM path is opt-in — pure-TS needs no build step and stays the edge-safe
-default:
+Importing `goldenpipe` routes all of it through goldenpipe-core compiled to wasm,
+with nothing to call: the wasm is embedded in the package and compiles on the
+first planner call (a few ms, once). Pure-TS stays the conformance-tested
+fallback: a parity gate replays the same golden vectors through pure-TS **and**
+the wasm kernel, both asserted equal to `goldenpipe-core`.
 
 ```ts
-import { enableWasm } from "goldenpipe/core";
+import { runDf, disableWasm } from "goldenpipe";
 
-await enableWasm(); // planner now routes through goldenpipe-core (wasm); pure-TS otherwise
+await runDf(rows);  // plans and repairs through goldenpipe-core
+disableWasm();      // opt out: pure-TS from here on
 ```
 
-`enableWasm()` is async and idempotent; on failure pure-TS stays active (pass
-`{ require: true }` to throw instead). Only the pure *planner* is served from Rust
-— stage execution, IO, and adapters stay a per-language host (orchestration is
-boundary-bound, so there is no compute win to move it). This does not change the
-runtime-artifact skew noted above; it locks the *planning* decisions.
+Want the lean, wasm-free bundle (bundle-size-sensitive edge, or Cloudflare
+Workers, which ban runtime wasm compilation)? Import from `goldenpipe/core`: same
+API, pure-TS, and `await enableWasm()` opts in (async and idempotent; on failure
+pure-TS stays active, pass `{ require: true }` to throw instead). Only the pure
+*planning* decisions are served from Rust; stage execution, IO, and adapters stay
+a per-language host. This does not change the runtime-artifact skew noted above.
 
 ## License
 

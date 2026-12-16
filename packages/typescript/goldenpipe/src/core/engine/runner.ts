@@ -25,6 +25,18 @@ export function isFalsy(value: unknown): boolean {
   return false;
 }
 
+/**
+ * Whether goldenpipe-core can judge this artifact: it sees JSON, so a missing
+ * artifact (undefined) goes as null, and JS-only shapes JSON cannot carry
+ * faithfully (Map / Set serialize to `{}`, bigint / function / symbol do not
+ * serialize) are judged by the pure-TS isFalsy.
+ */
+function isJsonArtifact(v: unknown): boolean {
+  if (v instanceof Map || v instanceof Set) return false;
+  const t = typeof v;
+  return t !== "bigint" && t !== "function" && t !== "symbol";
+}
+
 export class Runner {
   constructor(private readonly registry: StageRegistry) {}
 
@@ -39,7 +51,7 @@ export class Runner {
       if (planned.spec.skipIf) {
         const artifact = ctx.artifacts[planned.spec.skipIf];
         const b = getPipeWasmBackend();
-        const falsy = b ? skipIfFalsyViaWasm(artifact, b) : isFalsy(artifact);
+        const falsy = b && isJsonArtifact(artifact) ? skipIfFalsyViaWasm(artifact ?? null, b) : isFalsy(artifact);
         if (falsy) {
           results[planned.name] = { status: StageStatus.SKIPPED };
           ctx.reasoning[planned.name] =

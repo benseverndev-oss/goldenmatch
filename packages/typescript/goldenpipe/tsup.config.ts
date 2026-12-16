@@ -1,9 +1,28 @@
 import { defineConfig } from "tsup";
+import type { Plugin } from "esbuild";
+
+// The batteries entry (src/index.ts) imports core/index and the embedded kernel
+// as RUNTIME imports of their own dist bundles instead of inlining a second
+// copy (the embedded kernel is ~473 KB of base64). Only for imports made BY
+// src/index.ts; every other entry bundles normally. scripts/trim_dist.mjs then
+// points dist/index.cjs at the .cjs siblings. Same as goldenmatch's tsup config.
+const BATTERIES_SIBLINGS = /^\.\/core\/(index|wasm\/embedded)\.js$/;
+const batteriesSiblings: Plugin = {
+  name: "batteries-siblings",
+  setup(build) {
+    build.onResolve({ filter: BATTERIES_SIBLINGS }, (args) => {
+      if (!/[\\/]src[\\/]index\.ts$/.test(args.importer)) return undefined;
+      return { path: args.path, external: true };
+    });
+  },
+};
 
 export default defineConfig({
   entry: {
     index: "src/index.ts",
     "core/index": "src/core/index.ts",
+    // The embedded goldenpipe-core kernel the batteries entry registers.
+    "core/wasm/embedded": "src/core/wasm/embedded.ts",
     "node/index": "src/node/index.ts",
     "node/mcp/server": "src/node/mcp/server.ts",
     "node/a2a/server": "src/node/a2a/server.ts",
@@ -26,7 +45,8 @@ export default defineConfig({
   // enableWasm() then returns false and pure-TS is used.
   loader: { ".wasm": "copy" },
   publicDir: false,
-  onSuccess: "node scripts/copy_wasm_artifact.mjs",
+  onSuccess: "node scripts/copy_wasm_artifact.mjs && node scripts/trim_dist.mjs",
+  esbuildPlugins: [batteriesSiblings],
   // Inline the tiny internal WASM plumbing (loader / enable-skeleton / registry)
   // so it is NOT a published runtime dep — it is not on npm and consumers never
   // import it directly. This bundles ONLY the plumbing; the wasm-bindgen glue
