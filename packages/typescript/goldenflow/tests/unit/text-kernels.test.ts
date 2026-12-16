@@ -19,6 +19,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { truncateTs, padLeftTs, padRightTs } from "../../src/core/transforms/text.js";
 import { enableWasm, disableWasm } from "../../src/core/wasm/index.js";
 import { getFlowWasmBackend, type FlowWasmBackend } from "../../src/core/wasm/backend.js";
+import { WASM_BUILT } from "../_wasm_built.js";
 
 // (input, expected) rows. `null` mirrors the dataframe transform short-circuit:
 // a null cell stays null (never reaches the kernel), so it's asserted outside
@@ -88,7 +89,7 @@ describe("goldenflow text kernels: wasm matches pinned vectors", () => {
     expect(true).toBe(true);
   });
 
-  it.skipIf(!wasmAvailable)("truncate / pad_left / pad_right", () => {
+  it.skipIf(!WASM_BUILT)("truncate / pad_left / pad_right", () => {
     const backend = getFlowWasmBackend() as FlowWasmBackend;
     if (!backend) throw new Error("wasmAvailable=true but getFlowWasmBackend() returned null");
 

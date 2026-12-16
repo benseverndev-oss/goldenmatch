@@ -19,6 +19,7 @@ import {
 } from "../../src/core/transforms/names.js";
 import { enableWasm, disableWasm } from "../../src/core/wasm/index.js";
 import { getFlowWasmBackend, type FlowWasmBackend } from "../../src/core/wasm/backend.js";
+import { WASM_BUILT } from "../_wasm_built.js";
 
 // (input, expected first, expected last) -- mirrors _SPLIT_NAME in
 // test_name_kernels.py. `null` mirrors Python `None` (the null row).
@@ -111,7 +112,7 @@ describe("goldenflow name kernels: wasm matches pinned vectors", () => {
     expect(true).toBe(true);
   });
 
-  it.skipIf(!wasmAvailable)("split_name / split_name_reverse / merge_name", () => {
+  it.skipIf(!WASM_BUILT)("split_name / split_name_reverse / merge_name", () => {
     const backend = getFlowWasmBackend() as FlowWasmBackend;
     if (!backend) throw new Error("wasmAvailable=true but getFlowWasmBackend() returned null");
 

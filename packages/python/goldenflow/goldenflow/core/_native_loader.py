@@ -151,6 +151,12 @@ _COMPONENT_SYMBOLS: dict[str, tuple[str, ...]] = {
     # (infer_type). Floor symbol infer_type_list_arrow; Column.profile() is the
     # columnar path. Locale-free, region-free.
     "profile": ("infer_type_list_arrow",),
+    # dates: the owned deterministic date parser (goldenflow-core::dates). Floor
+    # symbol parse_date_arrow (packed y*10000+m*100+d); the string-output date
+    # transforms run through the fused chain, the rest derive from the packed
+    # parse. Gating on the floor symbol also pins a wheel whose core carries the
+    # year-0 / Python-whitespace fixes. Locale-free, region-free.
+    "dates": ("parse_date_arrow",),
 }
 
 # Components whose only native path is intentionally non-authoritative (the

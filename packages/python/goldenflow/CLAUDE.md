@@ -187,9 +187,10 @@ package. Loader discover order in `goldenflow/core/_native_loader.py`:
 - **Phone kernel** (`phone_e164/national/country_code/valid_arrow`) stays
   canonical-NANP gated and byte-identical to `phonenumbers` over the corpus, so
   `auto` and `=1` are both output-faithful. Wired as the tier-2 `native_fn` of
-  `apply_with_residual`. Dates are deliberately NOT native (Polars already
-  vectorizes them; per-row chrono would be slower + reintroduce the 2-digit
-  hazard).
+  `apply_with_residual`. Dates route to the owned `goldenflow-core::dates`
+  parser (no chrono; 5c, 2026-12-16): string outputs via the fused chain, the
+  rest via the packed `parse_date_arrow` / `parse_date_str_list` (`dates`
+  component); measured 8-22x faster than the Python fallback at 1M.
 - **10 checksummed-identifier kernels (Wave 0, all `auto_apply=False`,
   native-first):** `cc_validate`/`cc_format`/`cc_mask` (Luhn payment card),
   `iban_validate`/`iban_format` (ISO 7064 mod-97), `isbn_validate`/

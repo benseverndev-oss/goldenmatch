@@ -16,6 +16,7 @@ mod wasm {
     use goldenflow_core::autocorrect;
     use goldenflow_core::categorical;
     use goldenflow_core::company;
+    use goldenflow_core::dates;
     use goldenflow_core::email;
     use goldenflow_core::identifiers::{
         aba, cusip, ean, ein, iban, imei, isbn, isin, luhn, npi, ssn, swift, vat,
@@ -586,6 +587,83 @@ mod wasm {
             values: out,
             changed: changed.into_iter().map(|c| c as u32).collect(),
         })
+    }
+
+    // -- Joined-column exports (one string each way per column) -------------------
+    //
+    // A `Vec<String>` argument or result makes wasm-bindgen marshal every element
+    // on its own, which measured SLOWER than one call per value (1M values:
+    // phone_digits 249 ms as Vec<String> vs 203 ms per value vs 77 ms pure TS). These
+    // exports instead take the column as ONE string, the values joined by NUL
+    // (U+0000), and hand back one NUL-joined string (or a packed Int32Array), so the
+    // boundary costs one UTF-8 encode and one decode per column. The TS caller only
+    // takes this path when no value contains NUL; the kernels never emit NUL for a
+    // NUL-free input, so the output splits back into exactly one value per input.
+
+    /// Output of [`apply_chain_joined`]: the NUL-joined transformed values plus the
+    /// per-kernel affected counts (same contract as [`ChainOut`]).
+    #[wasm_bindgen]
+    pub struct ChainJoinedOut {
+        text: String,
+        changed: Vec<u32>,
+    }
+
+    #[wasm_bindgen]
+    impl ChainJoinedOut {
+        #[wasm_bindgen(getter)]
+        pub fn text(&self) -> String {
+            self.text.clone()
+        }
+        #[wasm_bindgen(getter)]
+        pub fn changed(&self) -> Vec<u32> {
+            self.changed.clone()
+        }
+    }
+
+    /// [`apply_chain`] over a NUL-joined column of NON-NULL values.
+    #[wasm_bindgen]
+    pub fn apply_chain_joined(joined: &str, names: Vec<String>) -> Result<ChainJoinedOut, JsError> {
+        use goldenflow_core::chain::Kernel;
+        let mut kernels = Vec::with_capacity(names.len());
+        for n in &names {
+            kernels.push(
+                Kernel::from_name(n)
+                    .ok_or_else(|| JsError::new(&format!("not a fusable chain kernel: {n}")))?,
+            );
+        }
+        let refs: Vec<&str> = joined.split('\0').collect();
+        let (out, changed) = goldenflow_core::chain::apply_chain_str(&refs, &kernels);
+        Ok(ChainJoinedOut {
+            text: out.join("\0"),
+            changed: changed.into_iter().map(|c| c as u32).collect(),
+        })
+    }
+
+    /// `phone_digits` over a NUL-joined column of NON-NULL values; NUL-joined out.
+    #[wasm_bindgen]
+    pub fn phone_digits_joined(joined: &str) -> String {
+        let mut out = String::with_capacity(joined.len());
+        for (i, v) in joined.split('\0').enumerate() {
+            if i > 0 {
+                out.push('\0');
+            }
+            out.push_str(&phone::phone_digits(v));
+        }
+        out
+    }
+
+    /// Packed `parse_date` over a NUL-joined column of NON-NULL values:
+    /// `y * 10_000 + m * 100 + d` per value, `0` on a parse miss (a hit is always
+    /// positive: years are 1..=9999). Backs the date transforms that derive a
+    /// number, a bool or a weekday from the parse (`extract_*`, `date_validate`,
+    /// `age_from_dob`, `date_shift`, `extract_day_of_week`); the TS caller does
+    /// only the arithmetic. `Int32Array` out (max 99_991_231 fits).
+    #[wasm_bindgen]
+    pub fn parse_date_joined(joined: &str) -> Vec<i32> {
+        joined
+            .split('\0')
+            .map(|v| dates::parse_date_packed(v).map_or(0, |p| p as i32))
+            .collect()
     }
 
     /// The fusable no-arg kernel names the WASM chain supports — mirror of the TS

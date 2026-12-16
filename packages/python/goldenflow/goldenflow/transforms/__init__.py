@@ -37,6 +37,12 @@ class TransformInfo:
     # `age_from_dob:2024-01-01`). The columnar engine builds the scalar from the spec's
     # params; ``scalar`` (no params) and ``scalar_factory`` are mutually exclusive.
     scalar_factory: Callable[[list[str]], Callable[[str | None], object]] | None = None
+    # Column-boundary kernel for the Polars-free columnar engine: `(values, params)
+    # -> values`, or `None` to decline (no native kernel, or a value it can't take),
+    # in which case the engine runs ``scalar`` / ``scalar_factory`` per element. Lets
+    # a scalar-shaped transform hand the WHOLE list to its Rust owner in one call
+    # (the date family's parse). Must be byte-identical to the per-element scalar.
+    batch: Callable[[list, list[str]], list | None] | None = None
 
 
 def register_transform(
@@ -49,6 +55,7 @@ def register_transform(
     scalar: Callable[[str | None], object] | None = None,
     scalar_dtype: Literal["str", "int", "bool", "float"] = "str",
     scalar_factory: Callable[[list[str]], Callable[[str | None], object]] | None = None,
+    batch: Callable[[list, list[str]], list | None] | None = None,
 ) -> Callable:
     """Decorator to register a transform function."""
 
@@ -63,6 +70,7 @@ def register_transform(
             scalar=scalar,
             scalar_dtype=scalar_dtype,
             scalar_factory=scalar_factory,
+            batch=batch,
         )
         return func
 

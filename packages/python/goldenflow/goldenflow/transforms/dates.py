@@ -27,12 +27,23 @@ Deterministic rules (some INTENTIONALLY diverge from dateutil, documented):
   unchanged). dateutil fuzz-parses the exotic tail (bare month names, AM/PM
   times, weekday/ordinal words); we don't.
 - Real calendar validation (month 1-12, day-in-month, leap-aware).
+
+Routing (plan step 5c): the Rust kernel is the owner and runs by default when the
+``goldenflow-native`` wheel carries it (``GOLDENFLOW_NATIVE=0`` opts out). The
+string-output transforms (``date_iso8601`` / ``date_parse`` / ``date_us`` /
+``date_eu`` / ``datetime_iso8601``) go through the fused chain kernel over the
+whole Arrow column; the rest (``extract_*``, ``date_validate``, ``age_from_dob``,
+``date_shift``, ``extract_day_of_week``) take the kernel's packed parse
+(``y*10000 + m*100 + d``) for the whole column and only do arithmetic here. The
+pure-Python parser below is the classified fallback, held to the kernel by
+``tests/transforms/test_dates_kernel_routing.py``.
 """
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
 
 from goldenflow._polars_lazy import pl
+from goldenflow.core._native_loader import native_enabled, native_module
 from goldenflow.transforms import register_transform
 
 # DETERMINISTIC fill policy anchor (kept as documentation + a stable import for
@@ -263,14 +274,14 @@ def _date_us_py(val: str | None) -> str | None:
     if val is None:
         return None
     d = _parse_date(val)
-    return d.strftime("%m/%d/%Y") if d else val
+    return f"{d.month:02d}/{d.day:02d}/{d.year:04d}" if d else val
 
 
 def _date_eu_py(val: str | None) -> str | None:
     if val is None:
         return None
     d = _parse_date(val)
-    return d.strftime("%d/%m/%Y") if d else val
+    return f"{d.day:02d}/{d.month:02d}/{d.year:04d}" if d else val
 
 
 def _datetime_iso8601_py(val: str | None) -> str | None:
@@ -281,7 +292,10 @@ def _datetime_iso8601_py(val: str | None) -> str | None:
         return val
     y, m, d, hh, mm, ss = r
     try:
-        return datetime(y, m, d, hh, mm, ss).strftime("%Y-%m-%dT%H:%M:%S")
+        # Validate through datetime, format by hand: strftime's %Y pads years
+        # below 1000 on macOS but not on glibc, so it is not portable.
+        datetime(y, m, d, hh, mm, ss)
+        return f"{y:04d}-{m:02d}-{d:02d}T{hh:02d}:{mm:02d}:{ss:02d}"
     except ValueError:
         return val
 
@@ -349,9 +363,143 @@ def _age_from_dob_factory(params: list[str]):
     return lambda v: _age_scalar(v, ref)
 
 
+# --------------------------------------------------------------------------- #
+# Kernel routing (goldenflow-core::dates). Every helper returns ``None`` when the
+# kernel is not in play (not built, ``GOLDENFLOW_NATIVE=0``, a wheel without the
+# ``dates`` floor symbol, pyarrow absent for the Arrow path, or an input the
+# kernel can't take), and the caller runs the pure-Python reference instead.
+# --------------------------------------------------------------------------- #
+def _dates_kernel():
+    """The native module when the owned dates kernel should run, else ``None``."""
+    if not native_enabled("dates"):
+        return None
+    nm = native_module()
+    if nm is None or not hasattr(nm, "parse_date_arrow"):
+        return None
+    return nm
+
+
+def _arrow_ok() -> bool:
+    try:
+        import pyarrow  # noqa: F401  (zero-copy Series <-> Arrow bridge)
+    except ImportError:
+        return False
+    return True
+
+
+def _is_text(series: pl.Series) -> bool:
+    return series.dtype in (pl.Utf8, pl.Null)
+
+
+def _kernel_str_series(series: pl.Series, name: str) -> pl.Series | None:
+    """One string-output date transform over the whole column through the fused
+    chain kernel (one Arrow round-trip). ``None`` = run the Python reference."""
+    nm = _dates_kernel()
+    if nm is None or not _is_text(series) or not hasattr(nm, "apply_chain_arrow"):
+        return None
+    if not _arrow_ok():
+        return None
+    arr = series.cast(pl.Utf8).to_arrow()
+    out, _changed = nm.apply_chain_arrow(arr, [name])
+    return pl.from_arrow(out).alias(series.name)
+
+
+def _packed_series(series: pl.Series) -> pl.Series | None:
+    """The kernel's packed parse (Int64 ``y*10000 + m*100 + d``, null on a miss
+    or a null cell) over the whole column, or ``None`` to fall back."""
+    nm = _dates_kernel()
+    if nm is None or not _is_text(series) or not _arrow_ok():
+        return None
+    packed = pl.from_arrow(nm.parse_date_arrow(series.cast(pl.Utf8).to_arrow()))
+    return packed.cast(pl.Int64).alias(series.name)
+
+
+def _packed_list(values: list) -> list | None:
+    """The kernel's packed parse over a plain list (the Polars-free columnar
+    engine), or ``None`` to fall back. Declines a list holding anything but
+    ``str`` / ``None`` (the scalars would raise on those, so keep that behavior)."""
+    nm = _dates_kernel()
+    if nm is None or not hasattr(nm, "parse_date_str_list"):
+        return None
+    if any(v is not None and not isinstance(v, str) for v in values):
+        return None
+    return nm.parse_date_str_list(values)
+
+
+def _unpack(p: int) -> date:
+    return date(p // 10000, (p // 100) % 100, p % 100)
+
+
+# List-level batches (registered as ``batch=``): the parse is the kernel's, the
+# rest is the same arithmetic the scalars do, so each is byte-identical to its
+# scalar. A null input and a parse miss are both ``None`` in the packed list.
+def _batch(per_hit, on_null=None, on_miss=None):
+    def run(values: list, params: list[str]) -> list | None:
+        packed = _packed_list(values)
+        if packed is None:
+            return None
+        hit = per_hit(params)
+        return [
+            on_null if v is None else (on_miss(v) if p is None else hit(p))
+            for v, p in zip(values, packed)
+        ]
+
+    return run
+
+
+def _none(_v):
+    return None
+
+
+def _false(_v):
+    return False
+
+
+def _same(v):
+    return v
+
+
+def _age_ref(params: list[str]) -> date:
+    return (_parse_date(params[0]) or date.today()) if params and params[0] else date.today()
+
+
+def _age_hit(params: list[str]):
+    ref = _age_ref(params)
+    key = ref.month * 100 + ref.day
+    return lambda p: ref.year - p // 10000 - (key < p % 10000)
+
+
+def _shift_hit(params: list[str]):
+    days = int(params[0]) if params else 0
+    return lambda p: (_unpack(p) + timedelta(days=days)).isoformat()
+
+
+_extract_year_batch = _batch(lambda _: lambda p: p // 10000, on_miss=_none)
+_extract_month_batch = _batch(lambda _: lambda p: (p // 100) % 100, on_miss=_none)
+_extract_day_batch = _batch(lambda _: lambda p: p % 100, on_miss=_none)
+_extract_quarter_batch = _batch(lambda _: lambda p: ((p // 100) % 100 - 1) // 3 + 1, on_miss=_none)
+_date_validate_batch = _batch(lambda _: lambda p: True, on_miss=_false)
+_extract_day_of_week_batch = _batch(
+    lambda _: lambda p: _DAY_NAMES[_unpack(p).weekday()], on_miss=_none
+)
+_age_from_dob_batch = _batch(_age_hit, on_miss=_none)
+_date_shift_batch = _batch(_shift_hit, on_miss=_same)
+
+
+def _via_packed_list(series: pl.Series, batch, params: list[str], dtype) -> pl.Series | None:
+    """Series path for the transforms whose per-hit step needs a ``date`` object
+    (weekday, shift): the kernel parses the column, Python does the date step."""
+    if _packed_series(series) is None:  # same gate as the Arrow path
+        return None
+    out = batch(series.cast(pl.Utf8).to_list(), params)
+    return None if out is None else pl.Series(series.name, out, dtype=dtype)
+
+
 # Utf8 columns of pure 4-digit years take a cheap vectorized shortcut (no
-# per-row parse); it produces the SAME "YYYY-01-01" the owned scalar does.
-_YEAR_ONLY_RE = r"^\s*\d{4}\s*$"
+# per-row parse) on the fallback path; it produces the SAME "YYYY-01-01" the
+# owned scalar does. Year 0000 is excluded: the scalar passes it through
+# (Python's date has no year 0).
+_YEAR_ONLY_RE = r"^\s*(?:[1-9]\d{3}|0[1-9]\d{2}|00[1-9]\d|000[1-9])\s*$"
 
 
 @register_transform(
@@ -364,6 +512,11 @@ def date_iso8601(series: pl.Series) -> pl.Series:
     # "YYYY-01-01" via Polars vectorized string concat (no per-row parse).
     if series.dtype.is_numeric():
         return series.cast(pl.Int64, strict=False).cast(pl.Utf8) + "-01-01"
+
+    # The owner: the goldenflow-core kernel over the whole column.
+    routed = _kernel_str_series(series, "date_iso8601")
+    if routed is not None:
+        return routed
 
     # Fast path B: Utf8 column whose values are ALL 4-digit year strings
     # (e.g. "1995"). Vectorized strip + concat; identical to the owned scalar.
@@ -382,6 +535,9 @@ def date_iso8601(series: pl.Series) -> pl.Series:
     scalar=_date_us_py,
 )
 def date_us(series: pl.Series) -> pl.Series:
+    routed = _kernel_str_series(series, "date_us")
+    if routed is not None:
+        return routed
     return series.map_elements(_date_us_py, return_dtype=pl.Utf8)
 
 
@@ -390,6 +546,9 @@ def date_us(series: pl.Series) -> pl.Series:
     scalar=_date_eu_py,
 )
 def date_eu(series: pl.Series) -> pl.Series:
+    routed = _kernel_str_series(series, "date_eu")
+    if routed is not None:
+        return routed
     return series.map_elements(_date_eu_py, return_dtype=pl.Utf8)
 
 
@@ -404,10 +563,14 @@ def date_parse(series: pl.Series) -> pl.Series:
 
 @register_transform(
     name="age_from_dob", input_types=["date"], auto_apply=False, priority=40, mode="series",
-    scalar_factory=_age_from_dob_factory, scalar_dtype="int",
+    scalar_factory=_age_from_dob_factory, scalar_dtype="int", batch=_age_from_dob_batch,
 )
 def age_from_dob(series: pl.Series, reference_date: str | None = None) -> pl.Series:
     ref = (_parse_date(reference_date) or date.today()) if reference_date else date.today()
+    packed = _packed_series(series)
+    if packed is not None:
+        before = (packed % 10000) > (ref.month * 100 + ref.day)
+        return (ref.year - packed // 10000 - before.cast(pl.Int64)).alias(series.name)
     return series.map_elements(lambda v: _age_scalar(v, ref), return_dtype=pl.Int64)
 
 
@@ -421,6 +584,9 @@ def age_from_dob(series: pl.Series, reference_date: str | None = None) -> pl.Ser
 )
 def datetime_iso8601(series: pl.Series) -> pl.Series:
     """Parse to ISO 8601 datetime (with time component)."""
+    routed = _kernel_str_series(series, "datetime_iso8601")
+    if routed is not None:
+        return routed
     return series.map_elements(_datetime_iso8601_py, return_dtype=pl.Utf8)
 
 
@@ -432,9 +598,13 @@ def datetime_iso8601(series: pl.Series) -> pl.Series:
     mode="series",
     scalar=_extract_year_py,
     scalar_dtype="int",
+    batch=_extract_year_batch,
 )
 def extract_year(series: pl.Series) -> pl.Series:
     """Extract the year as an integer."""
+    packed = _packed_series(series)
+    if packed is not None:
+        return (packed // 10000).alias(series.name)
     return series.map_elements(_extract_year_py, return_dtype=pl.Int64)
 
 
@@ -446,9 +616,13 @@ def extract_year(series: pl.Series) -> pl.Series:
     mode="series",
     scalar=_extract_month_py,
     scalar_dtype="int",
+    batch=_extract_month_batch,
 )
 def extract_month(series: pl.Series) -> pl.Series:
     """Extract the month as an integer (1-12)."""
+    packed = _packed_series(series)
+    if packed is not None:
+        return ((packed // 100) % 100).alias(series.name)
     return series.map_elements(_extract_month_py, return_dtype=pl.Int64)
 
 
@@ -460,9 +634,13 @@ def extract_month(series: pl.Series) -> pl.Series:
     mode="series",
     scalar_factory=_date_shift_factory,
     scalar_dtype="str",
+    batch=_date_shift_batch,
 )
 def date_shift(series: pl.Series, days: int = 0) -> pl.Series:
     """Shift dates by a number of days (positive = forward, negative = backward)."""
+    routed = _via_packed_list(series, _date_shift_batch, [str(days)], pl.Utf8)
+    if routed is not None:
+        return routed
     return series.map_elements(lambda v: _date_shift_scalar(v, days), return_dtype=pl.Utf8)
 
 
@@ -477,9 +655,13 @@ _DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"
     mode="series",
     scalar=_extract_day_py,
     scalar_dtype="int",
+    batch=_extract_day_batch,
 )
 def extract_day(series: pl.Series) -> pl.Series:
     """Extract the day of month as an integer (1-31)."""
+    packed = _packed_series(series)
+    if packed is not None:
+        return (packed % 100).alias(series.name)
     return series.map_elements(_extract_day_py, return_dtype=pl.Int64)
 
 
@@ -491,9 +673,13 @@ def extract_day(series: pl.Series) -> pl.Series:
     mode="series",
     scalar=_extract_quarter_py,
     scalar_dtype="int",
+    batch=_extract_quarter_batch,
 )
 def extract_quarter(series: pl.Series) -> pl.Series:
     """Extract the quarter (1-4) from a date."""
+    packed = _packed_series(series)
+    if packed is not None:
+        return (((packed // 100) % 100 - 1) // 3 + 1).alias(series.name)
     return series.map_elements(_extract_quarter_py, return_dtype=pl.Int64)
 
 
@@ -504,9 +690,13 @@ def extract_quarter(series: pl.Series) -> pl.Series:
     priority=35,
     mode="series",
     scalar=_extract_day_of_week_py,
+    batch=_extract_day_of_week_batch,
 )
 def extract_day_of_week(series: pl.Series) -> pl.Series:
     """Extract the day of week name (Monday, Tuesday, etc.)."""
+    routed = _via_packed_list(series, _extract_day_of_week_batch, [], pl.Utf8)
+    if routed is not None:
+        return routed
     return series.map_elements(_extract_day_of_week_py, return_dtype=pl.Utf8)
 
 
@@ -518,7 +708,17 @@ def extract_day_of_week(series: pl.Series) -> pl.Series:
     mode="series",
     scalar=_date_validate_py,
     scalar_dtype="bool",
+    batch=_date_validate_batch,
 )
 def date_validate(series: pl.Series) -> pl.Series:
     """Validate if value is a parseable date. Returns True/False/None."""
+    packed = _packed_series(series)
+    if packed is not None:
+        return (
+            pl.select(
+                pl.when(series.is_null()).then(None).otherwise(packed.is_not_null())
+            )
+            .to_series()
+            .alias(series.name)
+        )
     return series.map_elements(_date_validate_py, return_dtype=pl.Boolean)

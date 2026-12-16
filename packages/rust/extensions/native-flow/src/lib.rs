@@ -18,6 +18,7 @@ mod chain;
 mod column;
 mod company;
 mod csvio;
+mod dates;
 mod email;
 mod identifiers;
 mod names;
@@ -38,6 +39,8 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(chain::apply_chain_arrow, m)?)?;
     m.add_function(wrap_pyfunction!(chain::apply_chain_ops_arrow, m)?)?;
     m.add_function(wrap_pyfunction!(chain::apply_chain_str_list, m)?)?;
+    m.add_function(wrap_pyfunction!(dates::parse_date_arrow, m)?)?;
+    m.add_function(wrap_pyfunction!(dates::parse_date_str_list, m)?)?;
     m.add_function(wrap_pyfunction!(chain::chain_supports_nullable, m)?)?;
     m.add_function(wrap_pyfunction!(
         numeric_columnar::columnar_numeric_ready,

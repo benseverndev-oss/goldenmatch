@@ -67,6 +67,22 @@ export interface FlowWasmBackend {
   ssnMask(s: string): string;
   einFormat(s: string): string;
   phoneDigits(s: string): string;
+  /** `phone_digits` over a column of NON-NULL values in ONE JS<->WASM crossing
+   * (the column crosses as one NUL-joined string each way). `null` = declined (a
+   * value contains NUL); the caller then runs per value. */
+  phoneDigitsColumn(values: string[]): string[] | null;
+  /** Owned date parse over a column of NON-NULL values in ONE crossing, packed
+   * `y * 10000 + m * 100 + d` per value, `0` on a parse miss (`goldenflow_core::
+   * dates::parse_date_packed`). Backs the date transforms that derive a number,
+   * bool or weekday from the parse. `null` = declined (a value contains NUL). */
+  parseDateColumn(values: string[]): Int32Array | null;
+  /** `applyChain` with the column crossing as one NUL-joined string each way
+   * (measured cheaper than the per-element `Vec<String>` marshaling `applyChain`
+   * pays). `null` = declined (a value contains NUL). */
+  applyChainJoined(
+    values: string[],
+    names: string[],
+  ): { values: string[]; changed: number[] } | null;
   companyNormalize(s: string): string | undefined;
   companyStripLegal(s: string): string | undefined;
   companyExtractLegal(s: string): string | undefined;
@@ -159,7 +175,9 @@ export interface FlowWasmBackend {
 
 import { createBackendRegistry } from "goldenmatch-wasm-runtime";
 
-const _registry = createBackendRegistry<FlowWasmBackend>("goldenflow.identifiers.v1");
+// v2: the interface gained phoneDigitsColumn / parseDateColumn (a v1 backend
+// registered by an older bundle must not be read as one that has them).
+const _registry = createBackendRegistry<FlowWasmBackend>("goldenflow.identifiers.v2");
 
 export function setFlowWasmBackend(b: FlowWasmBackend | null): void {
   _registry.set(b);

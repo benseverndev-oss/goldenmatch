@@ -295,6 +295,18 @@ def _spec_scalar_ready(spec, accepted: frozenset[str]) -> bool:
     return has_scalar_op
 
 
+def _apply_scalar_op(info, params, values: list) -> list:
+    """Apply a scalar-shaped transform over a whole list: its column-boundary
+    ``batch`` kernel when it has one and accepts the input (one native call), else
+    the per-element ``scalar`` / ``scalar_factory`` reference."""
+    if info.batch is not None:
+        out = info.batch(values, list(params))
+        if out is not None:
+            return out
+    fn = _scalar_fn(info, params)
+    return [fn(v) for v in values]
+
+
 def _scalar_fn(info, params):
     """The per-element scalar for a transform: a parameterized ``scalar_factory``
     bound to ``params`` (Phase 4d), else the plain ``scalar``."""
@@ -656,8 +668,7 @@ def _transform_via_columns(df, config, source, nm, pl):
                     last_dtype = "str"
                 else:
                     info = get_transform(name)
-                    fn = _scalar_fn(info, params)
-                    new = [fn(v) for v in cur]
+                    new = _apply_scalar_op(info, params, cur)
                     last_dtype = info.scalar_dtype
                 cn = [_cast_utf8(v) for v in new]
                 n_changed = sum(
@@ -1022,8 +1033,7 @@ def transform_columns_native(columns, config, source: str = "<dataframe>"):
                 if name in accepted:
                     new = list(nm.apply_chain_str_list(cur, [(name, list(params))])[0])
                 else:
-                    fn = _scalar_fn(get_transform(name), params)
-                    new = [fn(v) for v in cur]
+                    new = _apply_scalar_op(get_transform(name), params, cur)
                 cn = [_cast_utf8(v) for v in new]
                 n_changed = sum(
                     1 for b, a in zip(cb, cn) if b is not None and a is not None and b != a

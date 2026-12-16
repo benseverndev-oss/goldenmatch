@@ -17,10 +17,18 @@ from pathlib import Path
 
 import pytest
 from goldenflow.transforms.dates import (
+    _age_from_dob_factory,
     _date_eu_py,
     _date_iso8601_py,
+    _date_shift_scalar,
     _date_us_py,
+    _date_validate_py,
     _datetime_iso8601_py,
+    _extract_day_of_week_py,
+    _extract_day_py,
+    _extract_month_py,
+    _extract_quarter_py,
+    _extract_year_py,
 )
 
 _CORPUS = Path(__file__).parent.parent / "parity" / "dates_corpus.jsonl"
@@ -37,6 +45,15 @@ _FIELD_FN = {
     "us": _date_us_py,
     "eu": _date_eu_py,
     "datetime": _datetime_iso8601_py,
+    # The derived transforms (one value each; TS asserts the same fields).
+    "year": _extract_year_py,
+    "month": _extract_month_py,
+    "day": _extract_day_py,
+    "quarter": _extract_quarter_py,
+    "dow": _extract_day_of_week_py,
+    "valid": _date_validate_py,
+    "shift_45": lambda v: _date_shift_scalar(v, 45),
+    "age_2024_06_15": _age_from_dob_factory(["2024-06-15"]),
 }
 
 

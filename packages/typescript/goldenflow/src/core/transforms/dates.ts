@@ -15,10 +15,18 @@
  * 2-digit years use the POSIX pivot (00-68 -> 2000-2068, 69-99 -> 1969-1999).
  * A datetime-bearing string on a date-only transform TRUNCATES to the date.
  * Anything outside the set -> the value passes through unchanged.
+ *
+ * Routing (plan step 5c): when the WASM backend is active (`enableWasm()`), every
+ * date transform hands the whole column to the Rust owner in one crossing: the
+ * string-output ones through the chain kernel, the rest through the packed parse
+ * (`y*10000 + m*100 + d`), leaving only arithmetic here. The parser below is the
+ * pure-TS fallback and is held to the same bytes (`tests/parity/
+ * dates-kernel-routing.parity.test.ts`).
  */
 
 import type { ColumnValue } from "../types.js";
 import { registerTransform } from "./registry.js";
+import { getFlowWasmBackend } from "../wasm/backend.js";
 
 // ---------------------------------------------------------------------------
 // Owned deterministic parser (mirror of dates.py / dates.rs)
@@ -61,6 +69,19 @@ function pad4(n: number): string {
   return String(n).padStart(4, "0");
 }
 
+// Python's `str.isspace` set, which the reference's `strip()` / `split()` use. JS
+// `\s` differs: it lacks U+001C..U+001F and U+0085 and adds U+FEFF.
+const _PY_WS = "\\t\\n\\v\\f\\r\\x1c-\\x1f \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
+const _WS_CHAR = new RegExp(`[${_PY_WS}]`);
+const _WS_RUN = new RegExp(`[${_PY_WS}]+`);
+const _WS_LEAD = new RegExp(`^[${_PY_WS}]+`);
+const _WS_TRAIL = new RegExp(`[${_PY_WS}]+$`);
+
+/** Python `str.strip()` (see `_PY_WS`). */
+function _pyStrip(s: string): string {
+  return s.replace(_WS_LEAD, "").replace(_WS_TRAIL, "");
+}
+
 function _asciiDigits(s: string): boolean {
   return s.length > 0 && /^[0-9]+$/.test(s);
 }
@@ -95,8 +116,9 @@ function _daysInMonth(y: number, m: number): number {
   return _DIM[m] ?? 0;
 }
 
+// y >= 1: the Python reference builds a `date`, which has no year 0.
 function _validYmd(y: number, m: number, d: number): boolean {
-  return m >= 1 && m <= 12 && d >= 1 && d <= _daysInMonth(y, m);
+  return y >= 1 && m >= 1 && m <= 12 && d >= 1 && d <= _daysInMonth(y, m);
 }
 
 function _finish(y: number, m: number, d: number): Ymd | null {
@@ -144,7 +166,7 @@ function _parseNumeric(s: string): Ymd | null {
 
 function _parseMonthName(s: string): Ymd | null {
   const toks = s
-    .split(/\s+/)
+    .split(_WS_RUN)
     .map((tok) => tok.replace(/,+$/, ""))
     .filter((t) => t.length > 0);
   const n = toks.length;
@@ -178,9 +200,12 @@ function _parseMonthName(s: string): Ymd | null {
 }
 
 function _parseDateYmd(sRaw: string): Ymd | null {
-  const s = sRaw.trim();
+  const s = _pyStrip(sRaw);
   if (!s) return null;
-  if (s.length === 4 && _asciiDigits(s)) return [parseInt(s, 10), 1, 1]; // year-only
+  if (s.length === 4 && _asciiDigits(s)) {
+    const y = parseInt(s, 10); // year-only; "0000" is a miss (no year 0)
+    return y >= 1 ? [y, 1, 1] : null;
+  }
   const r = _parseNumeric(s);
   if (r !== null) return r;
   return _parseMonthName(s);
@@ -223,18 +248,18 @@ function _peelTime(s: string): [string, string | null] {
   // Trailing whitespace-delimited time token.
   let last = -1;
   for (let i = 0; i < n; i++) {
-    if (/\s/.test(s[i]!)) last = i;
+    if (_WS_CHAR.test(s[i]!)) last = i;
   }
   if (last >= 0) {
     const head = s.slice(0, last);
     const tail = s.slice(last + 1);
-    if (_looksLikeTime(tail)) return [head.replace(/\s+$/, ""), tail];
+    if (_looksLikeTime(tail)) return [head.replace(_WS_TRAIL, ""), tail];
   }
   return [s, null];
 }
 
 function _parseDatetime(valRaw: string): Ymdhms | null {
-  const s = valRaw.trim();
+  const s = _pyStrip(valRaw);
   if (!s) return null;
   const [datePart, timePart] = _peelTime(s);
   const dr = _parseDateYmd(datePart);
@@ -257,10 +282,111 @@ function _parseDate(val: string): Ymd | null {
 }
 
 // ---------------------------------------------------------------------------
+// Kernel routing (goldenflow-core::dates via the WASM backend)
+// ---------------------------------------------------------------------------
+
+/** The non-null cells of a column as strings, with their row indices. */
+function _cells(values: readonly ColumnValue[]): { idx: number[]; strs: string[] } {
+  const idx: number[] = [];
+  const strs: string[] = [];
+  for (let i = 0; i < values.length; i++) {
+    const v = values[i];
+    if (v === null || v === undefined) continue;
+    idx.push(i);
+    strs.push(String(v));
+  }
+  return { idx, strs };
+}
+
+/**
+ * A string-output date transform over the whole column through the chain kernel
+ * (one crossing), or `null` when the WASM backend is off or declines. A miss
+ * passes the cell through unchanged (the ORIGINAL value, not its string form),
+ * exactly as the pure-TS path does.
+ */
+function _kernelStrings(values: readonly ColumnValue[], name: string): ColumnValue[] | null {
+  const b = getFlowWasmBackend();
+  if (b === null) return null;
+  const { idx, strs } = _cells(values);
+  const res = b.applyChainJoined(strs, [name]);
+  if (res === null || res.values.length !== strs.length) return null;
+  const out = values.slice();
+  for (let k = 0; k < idx.length; k++) {
+    const r = res.values[k]!;
+    if (r !== strs[k]) out[idx[k]!] = r;
+  }
+  return out;
+}
+
+/**
+ * The kernel's packed parse per row (`y*10000 + m*100 + d`; `0` = miss; `-1` =
+ * null cell), or `null` when the WASM backend is off or declines.
+ */
+function _kernelPacked(values: readonly ColumnValue[]): Int32Array | null {
+  const b = getFlowWasmBackend();
+  if (b === null) return null;
+  const { idx, strs } = _cells(values);
+  const packed = b.parseDateColumn(strs);
+  if (packed === null || packed.length !== strs.length) return null;
+  const out = new Int32Array(values.length).fill(-1);
+  for (let k = 0; k < idx.length; k++) out[idx[k]!] = packed[k]!;
+  return out;
+}
+
+/** Pure-TS packed parse, the same shape as `_kernelPacked`. */
+function _tsPacked(values: readonly ColumnValue[]): Int32Array {
+  const out = new Int32Array(values.length);
+  for (let i = 0; i < values.length; i++) {
+    const v = values[i];
+    if (v === null || v === undefined) {
+      out[i] = -1;
+      continue;
+    }
+    const d = _parseDate(String(v));
+    out[i] = d ? d[0] * 10000 + d[1] * 100 + d[2] : 0;
+  }
+  return out;
+}
+
+/** Packed parse per row: the kernel when the WASM backend is on, else pure TS. */
+function _packed(values: readonly ColumnValue[]): Int32Array {
+  return _kernelPacked(values) ?? _tsPacked(values);
+}
+
+/** Map each row by its packed parse: null cell -> null, miss -> `onMiss(v)`. */
+function _mapPacked(
+  values: readonly ColumnValue[],
+  onHit: (y: number, m: number, d: number) => ColumnValue,
+  onMiss: (v: ColumnValue) => ColumnValue,
+): ColumnValue[] {
+  const packed = _packed(values);
+  const out: ColumnValue[] = new Array(values.length);
+  for (let i = 0; i < values.length; i++) {
+    const p = packed[i]!;
+    if (p < 0) out[i] = null;
+    else if (p === 0) out[i] = onMiss(values[i]!);
+    else out[i] = onHit(Math.floor(p / 10000), Math.floor(p / 100) % 100, p % 100);
+  }
+  return out;
+}
+
+const _null = (): ColumnValue => null;
+
+/** A UTC `Date` for (y, m, d + dayOffset), exact for years 1..99 too
+ * (`Date.UTC` maps years 0-99 to 1900-1999; `setUTCFullYear` does not). */
+function _utcDate(y: number, m: number, d: number, dayOffset = 0): Date {
+  const dt = new Date(0);
+  dt.setUTCFullYear(y, m - 1, d + dayOffset);
+  return dt;
+}
+
+// ---------------------------------------------------------------------------
 // date_iso8601 / date_parse (series, date, 50/55) — parse -> YYYY-MM-DD
 // ---------------------------------------------------------------------------
 
 function dateIso8601(values: readonly ColumnValue[]): ColumnValue[] {
+  const routed = _kernelStrings(values, "date_iso8601");
+  if (routed !== null) return routed;
   return values.map((v) => {
     if (v === null) return null;
     const s = String(v);
@@ -285,6 +411,8 @@ registerTransform(
 // ---------------------------------------------------------------------------
 
 function dateUs(values: readonly ColumnValue[]): ColumnValue[] {
+  const routed = _kernelStrings(values, "date_us");
+  if (routed !== null) return routed;
   return values.map((v) => {
     if (v === null) return null;
     const s = String(v);
@@ -304,6 +432,8 @@ registerTransform(
 // ---------------------------------------------------------------------------
 
 function dateEu(values: readonly ColumnValue[]): ColumnValue[] {
+  const routed = _kernelStrings(values, "date_eu");
+  if (routed !== null) return routed;
   return values.map((v) => {
     if (v === null) return null;
     const s = String(v);
@@ -326,24 +456,18 @@ function ageFromDob(
   values: readonly ColumnValue[],
   referenceDate: unknown = null,
 ): ColumnValue[] {
-  let ref: Ymd | null;
-  if (referenceDate) {
-    ref = _parseDate(String(referenceDate));
-  } else {
-    const now = new Date();
-    ref = [now.getFullYear(), now.getMonth() + 1, now.getDate()];
-  }
-  if (!ref) return values.slice();
-
-  return values.map((v) => {
-    if (v === null) return null;
-    const dob = _parseDate(String(v));
-    if (!dob) return v;
-    let age = ref[0] - dob[0];
+  // Python: `_parse_date(reference_date) or date.today()` -- an unparseable
+  // reference falls back to today rather than skipping the column.
+  const now = new Date();
+  const today: Ymd = [now.getFullYear(), now.getMonth() + 1, now.getDate()];
+  const ref: Ymd = (referenceDate ? _parseDate(String(referenceDate)) : null) ?? today;
+  // Python `_age_scalar`: a miss is None.
+  return _mapPacked(
+    values,
     // (ref.month, ref.day) < (dob.month, dob.day) -> not had birthday yet.
-    if (ref[1] < dob[1] || (ref[1] === dob[1] && ref[2] < dob[2])) age--;
-    return age;
-  });
+    (y, m, d) => ref[0] - y - (ref[1] < m || (ref[1] === m && ref[2] < d) ? 1 : 0),
+    _null,
+  );
 }
 
 registerTransform(
@@ -356,6 +480,8 @@ registerTransform(
 // ---------------------------------------------------------------------------
 
 function datetimeIso8601(values: readonly ColumnValue[]): ColumnValue[] {
+  const routed = _kernelStrings(values, "datetime_iso8601");
+  if (routed !== null) return routed;
   return values.map((v) => {
     if (v === null) return null;
     const s = String(v);
@@ -372,50 +498,32 @@ registerTransform(
 
 // ---------------------------------------------------------------------------
 // extract_year/month/day/quarter/day_of_week (series, date, 35)
+// A parse miss is null, as in the Python reference (`_extract_*_py`).
 // ---------------------------------------------------------------------------
 
 function extractYear(values: readonly ColumnValue[]): ColumnValue[] {
-  return values.map((v) => {
-    if (v === null) return null;
-    const d = _parseDate(String(v));
-    return d ? d[0] : v;
-  });
+  return _mapPacked(values, (y) => y, _null);
 }
 
 function extractMonth(values: readonly ColumnValue[]): ColumnValue[] {
-  return values.map((v) => {
-    if (v === null) return null;
-    const d = _parseDate(String(v));
-    return d ? d[1] : v;
-  });
+  return _mapPacked(values, (_y, m) => m, _null);
 }
 
 function extractDay(values: readonly ColumnValue[]): ColumnValue[] {
-  return values.map((v) => {
-    if (v === null) return null;
-    const d = _parseDate(String(v));
-    return d ? d[2] : v;
-  });
+  return _mapPacked(values, (_y, _m, d) => d, _null);
 }
 
 function extractQuarter(values: readonly ColumnValue[]): ColumnValue[] {
-  return values.map((v) => {
-    if (v === null) return null;
-    const d = _parseDate(String(v));
-    if (!d) return v;
-    return Math.floor((d[1] - 1) / 3) + 1;
-  });
+  return _mapPacked(values, (_y, m) => Math.floor((m - 1) / 3) + 1, _null);
 }
 
 function extractDayOfWeek(values: readonly ColumnValue[]): ColumnValue[] {
-  return values.map((v) => {
-    if (v === null) return null;
-    const d = _parseDate(String(v));
-    if (!d) return v;
-    // Python `date.weekday()` (Monday = 0). Date.UTC is exact for these ranges.
-    const wd = (new Date(Date.UTC(d[0], d[1] - 1, d[2])).getUTCDay() + 6) % 7;
-    return _DAY_NAMES[wd]!;
-  });
+  // Python `date.weekday()` (Monday = 0).
+  return _mapPacked(
+    values,
+    (y, m, d) => _DAY_NAMES[(_utcDate(y, m, d).getUTCDay() + 6) % 7]!,
+    _null,
+  );
 }
 
 registerTransform({ name: "extract_year", inputTypes: ["date"], priority: 35, mode: "series" }, extractYear);
@@ -433,16 +541,16 @@ function dateShift(
   days: unknown = 0,
 ): ColumnValue[] {
   const shift = typeof days === "number" ? days : Number(days) || 0;
-
-  return values.map((v) => {
-    if (v === null) return null;
-    const d = _parseDate(String(v));
-    if (!d) return v;
-    // Date.UTC normalizes the day arithmetic (leap years, month lengths); mirror
-    // of Python `date + timedelta(days=...)` then `.isoformat()`.
-    const shifted = new Date(Date.UTC(d[0], d[1] - 1, d[2] + shift));
-    return `${pad4(shifted.getUTCFullYear())}-${pad2(shifted.getUTCMonth() + 1)}-${pad2(shifted.getUTCDate())}`;
-  });
+  // Mirror of Python `date + timedelta(days=...)` then `.isoformat()`; a miss
+  // passes the value through.
+  return _mapPacked(
+    values,
+    (y, m, d) => {
+      const dt = _utcDate(y, m, d, shift);
+      return `${pad4(dt.getUTCFullYear())}-${pad2(dt.getUTCMonth() + 1)}-${pad2(dt.getUTCDate())}`;
+    },
+    (v) => v,
+  );
 }
 
 registerTransform(
@@ -455,12 +563,7 @@ registerTransform(
 // ---------------------------------------------------------------------------
 
 function dateValidate(values: readonly ColumnValue[]): ColumnValue[] {
-  return values.map((v) => {
-    if (v === null) return null;
-    const s = String(v).trim();
-    if (!s) return false;
-    return _parseDate(s) !== null;
-  });
+  return _mapPacked(values, () => true, () => false);
 }
 
 registerTransform(

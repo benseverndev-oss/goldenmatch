@@ -278,7 +278,13 @@ wasm_flow:
   - 'packages/rust/extensions/goldenflow-core/**'
   - 'packages/typescript/goldenflow/src/core/wasm/**'
   - 'packages/typescript/goldenflow/src/core/transforms/identifiers.ts'
-  - 'packages/typescript/goldenflow/tests/parity/**'
+  # The kernel-routed date / phone / phonetic transforms and the engine's
+  # fused-run crossing (plan steps 5c/5d), and every test with a wasm leg.
+  - 'packages/typescript/goldenflow/src/core/transforms/dates.ts'
+  - 'packages/typescript/goldenflow/src/core/transforms/phone.ts'
+  - 'packages/typescript/goldenflow/src/core/transforms/phonetic.ts'
+  - 'packages/typescript/goldenflow/src/core/engine/transformer.ts'
+  - 'packages/typescript/goldenflow/tests/**'
   - 'packages/typescript/goldenmatch-wasm-runtime/**'
 goldenpipe_wasm:
   # Opt-in GoldenPipe WASM lane (SP3): the wasm-bindgen wrapper, the
@@ -915,6 +921,10 @@ native_flow:
   - 'packages/python/goldenflow/goldenflow/transforms/_fastpath.py'
   - 'packages/python/goldenflow/tests/transforms/test_native_parity.py'
   - 'packages/python/goldenflow/tests/transforms/test_fastpath_parity.py'
+  - 'packages/python/goldenflow/goldenflow/transforms/dates.py'
+  - 'packages/python/goldenflow/tests/transforms/test_dates_kernel_routing.py'
+  - 'packages/python/goldenflow/tests/transforms/test_dates_parity_corpus.py'
+  - 'packages/python/goldenflow/tests/parity/dates_corpus.jsonl'
   - 'packages/python/goldenflow/scripts/build_native.py'
 goldenflow_nopolars:
   # Phase 4f (Polars eviction) proof lane: builds the native in-memory

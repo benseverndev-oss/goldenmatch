@@ -30,6 +30,17 @@ export function resolveWasmBytes(opts: LoadOptions): Promise<Uint8Array> {
 }
 
 /**
+ * One column as one NUL-joined string, so it crosses the JS<->WASM boundary as a
+ * single UTF-8 encode instead of one marshal per element. `null` when a value
+ * contains NUL itself (it could not be split back apart): the caller falls back
+ * to the per-value path.
+ */
+function joinColumn(values: readonly string[]): string | null {
+  for (const v of values) if (v.includes("\0")) return null;
+  return values.join("\0");
+}
+
+/**
  * Instantiate the goldenflow-wasm module and adapt it to a FlowWasmBackend.
  * Uses the wasm-bindgen `--target web` glue: the default export is the async
  * `init`, which accepts `{ module_or_path: <bytes|url|module> }`.
@@ -76,6 +87,12 @@ export async function instantiateBackend(bytes: Uint8Array): Promise<FlowWasmBac
     ssn_mask: (s: string) => string;
     ein_format: (s: string) => string;
     phone_digits: (s: string) => string;
+    phone_digits_joined: (joined: string) => string;
+    parse_date_joined: (joined: string) => Int32Array;
+    apply_chain_joined: (
+      joined: string,
+      names: string[],
+    ) => { text: string; changed: Uint32Array; free(): void };
     company_normalize: (s: string) => string | undefined;
     company_strip_legal: (s: string) => string | undefined;
     company_extract_legal: (s: string) => string | undefined;
@@ -95,7 +112,8 @@ export async function instantiateBackend(bytes: Uint8Array): Promise<FlowWasmBac
     url_canonical: (s: string) => string | undefined;
     currency_strip: (s: string) => number | undefined;
     percentage_normalize: (s: string) => number | undefined;
-    to_integer: (s: string) => number | undefined;
+    // Rust `Option<i64>` crosses wasm-bindgen as a BigInt (not a number).
+    to_integer: (s: string) => bigint | undefined;
     comma_decimal: (s: string) => number | undefined;
     scientific_to_decimal: (s: string) => number | undefined;
     fraction_to_decimal: (s: string) => number | undefined;
@@ -194,6 +212,27 @@ export async function instantiateBackend(bytes: Uint8Array): Promise<FlowWasmBac
     ssnMask: (s) => glue.ssn_mask(s),
     einFormat: (s) => glue.ein_format(s),
     phoneDigits: (s) => glue.phone_digits(s),
+    phoneDigitsColumn: (values) => {
+      const joined = joinColumn(values);
+      if (joined === null) return null;
+      return values.length === 0 ? [] : glue.phone_digits_joined(joined).split("\0");
+    },
+    parseDateColumn: (values) => {
+      const joined = joinColumn(values);
+      if (joined === null) return null;
+      return values.length === 0 ? new Int32Array(0) : glue.parse_date_joined(joined);
+    },
+    applyChainJoined: (values, names) => {
+      const joined = joinColumn(values);
+      if (joined === null) return null;
+      if (values.length === 0) return { values: [], changed: names.map(() => 0) };
+      const out = glue.apply_chain_joined(joined, names);
+      try {
+        return { values: out.text.split("\0"), changed: Array.from(out.changed) };
+      } finally {
+        out.free();
+      }
+    },
     companyNormalize: (s) => glue.company_normalize(s),
     companyStripLegal: (s) => glue.company_strip_legal(s),
     companyExtractLegal: (s) => glue.company_extract_legal(s),
@@ -213,7 +252,14 @@ export async function instantiateBackend(bytes: Uint8Array): Promise<FlowWasmBac
     urlCanonical: (s) => glue.url_canonical(s),
     currencyStrip: (s) => glue.currency_strip(s),
     percentageNormalize: (s) => glue.percentage_normalize(s),
-    toInteger: (s) => glue.to_integer(s),
+    // i64 -> BigInt over wasm-bindgen; the column holds JS numbers (the pure-TS
+    // `toIntegerTs` contract), so narrow here. Before this the wasm leg returned
+    // `42n` where pure-TS returned `42`, unseen because the wasm parity legs were
+    // always skipped (see tests/_wasm_built.ts).
+    toInteger: (s) => {
+      const r = glue.to_integer(s);
+      return r === undefined ? undefined : Number(r);
+    },
     fractionToDecimal: (s) => glue.fraction_to_decimal(s),
     romanToInt: (s) => glue.roman_to_int(s),
     ordinalToInt: (s) => glue.ordinal_to_int(s),

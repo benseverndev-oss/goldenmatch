@@ -31,6 +31,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { inferTypeByRegex } from "../../src/core/engine/profiler-bridge.js";
 import { enableWasm, disableWasm } from "../../src/core/wasm/index.js";
 import { getFlowWasmBackend } from "../../src/core/wasm/backend.js";
+import { WASM_BUILT } from "../_wasm_built.js";
 
 type RawValue = string | number | boolean | null;
 
@@ -109,7 +110,7 @@ describe("goldenflow profile: wasm matches oracle", () => {
   });
 
   for (const row of rows) {
-    it.skipIf(!wasmAvailable)(
+    it.skipIf(!WASM_BUILT)(
       `[wasm] inferType(${JSON.stringify(row.values)}, ${row.hint}) === ${row.expected_type}`,
       () => {
         const backend = getFlowWasmBackend();
