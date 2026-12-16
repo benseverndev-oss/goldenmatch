@@ -219,11 +219,35 @@ def test_fuzzy_levels_flagged_approximate() -> None:
 
 def test_conversion_is_polars_free() -> None:
     # from_splink must not import polars (the package is arrow-native).
+    #
+    # Every polars module comes out of sys.modules and polars is made
+    # unimportable for the call, then all of it goes back. Popping only
+    # "polars" (as this test once did) leaves the polars.* submodules behind,
+    # and the next `import polars` in the worker builds a fresh package whose
+    # lazy __getattr__ recurses forever: any later polars test on that xdist
+    # worker failed with RecursionError, which made them flaky by ordering.
+    import builtins
     import sys
 
-    sys.modules.pop("polars", None)
-    from_splink(_settings())
-    assert "polars" not in sys.modules
+    saved = {k: v for k, v in sys.modules.items() if k == "polars" or k.startswith("polars.")}
+    for k in saved:
+        del sys.modules[k]
+    real_import = builtins.__import__
+
+    def _blocked(name, *args, **kwargs):
+        if name == "polars" or name.startswith("polars."):
+            raise ModuleNotFoundError("No module named 'polars'")
+        return real_import(name, *args, **kwargs)
+
+    builtins.__import__ = _blocked
+    try:
+        from_splink(_settings())
+        assert "polars" not in sys.modules
+    finally:
+        builtins.__import__ = real_import
+        for k in [k for k in sys.modules if k == "polars" or k.startswith("polars.")]:
+            del sys.modules[k]
+        sys.modules.update(saved)
 
 
 # ── import_em: trained m/u round-trip ────────────────────────────────────────
