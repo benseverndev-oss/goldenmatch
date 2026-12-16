@@ -639,7 +639,7 @@ weaknesses:
     tenet: T1
     severity: medium
     declared: true
-    default_routed: false
+    default_routed: opt-in   # D3: the polars fast path stays default with polars installed (measured; see below)
     title: "Golden-record survivorship semantics live in five places (Python merge_field, polars path, golden_fused, survivorship-core, TS golden.ts)"
     # Step 4 PR 1: a conformance corpus (480 cases from merge_field) now holds all
     # five to one answer. golden_fused and the per-cluster path match every case;
@@ -664,11 +664,28 @@ weaknesses:
     # identical output); whole dedupe() +1.7% at 2k rows, flat at 10k. The kernel's
     # share is decide.rs allocating per call (non_null list + strategy scratch):
     # first item for the Rust perf pass. Left: the polars fast path (D3).
+    # Step 4 D3 (measured, bench.yml suite golden-default-route, 64 GB runner,
+    # the golden stage on the zero-config rules: most_complete, no field rules,
+    # no quality scores): the polars columnar path is KEPT as a classified fast
+    # path when polars is installed, so default_routed is opt-in, not true:
+    # golden_fused took D3_FUSED_RATIO the wall (D3_RSS stage RSS), not within
+    # noise. It is pinned to the corpus exactly (its unique-longest confidence
+    # fixed, 9 cases, KNOWN empty; build_golden_records_df is now a corpus path
+    # too). Every other default path asks the core: golden_fused for configs off
+    # that gate (goldencheck quality scores included), merge_field through
+    # survivorship_decide, TS through survivorship-wasm. Without polars (plain
+    # pip install) the zero-config rules now run through golden_fused instead of
+    # the per-cluster batch (D3_NOPL), and the batch fallback sorts members by
+    # __row_id__ (its length-tie winners followed a multi-threaded join order and
+    # changed run to run). core/survivorship/native.py runs only when the kernel
+    # declines a survivorship config or is absent. Revisit if golden_fused's
+    # Python wrapper (sort, factorize, per-cluster confidence mean, gather) is
+    # trimmed to within noise; the kernel itself is ~20% of its stage wall.
     detail: >-
       three-golden-record-implementations (resolved) made Python's core.golden the single
       Python owner, and the identity rollup delegates to it. Across engines the strategy
-      semantics are still fanned out: core/survivorship/native.py (polars expressions, the
-      common default), native/src/golden.rs golden_fused (its own per-group strategy code),
+      semantics are still fanned out: core/survivorship/native.py (polars expressions, a
+      fallback behind the kernel), native/src/golden.rs golden_fused (its own per-group strategy code),
       survivorship-core (six value-only strategies, linked only by score-jni for Spark), and
       TS golden.ts. No test compares golden_fused with survivorship-core. Closes with plan
       step 4.
