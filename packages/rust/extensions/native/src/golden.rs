@@ -24,15 +24,9 @@ use pyo3::prelude::*;
 
 use crate::score::StrCol;
 
-// Strategy ids — shared with Python `_GOLDEN_STRATEGY_IDS`.
-const STRAT_MOST_COMPLETE: u8 = 0;
-const STRAT_MAJORITY_VOTE: u8 = 1;
-const STRAT_SOURCE_PRIORITY: u8 = 2;
-const STRAT_MOST_RECENT: u8 = 3;
-const STRAT_FIRST_NON_NULL: u8 = 4;
-const STRAT_LONGEST_VALUE: u8 = 5;
-const STRAT_UNANIMOUS_OR_NULL: u8 = 6;
-const STRAT_CONFIDENCE_MAJORITY: u8 = 7;
+// Scalar strategy ids are `survivorship_core::Strategy`'s discriminants, shared
+// with Python `_GOLDEN_STRATEGY_IDS`; the strategies themselves live there.
+use goldenmatch_survivorship_core::decide::{self, ClusterField, Strategy};
 
 // Group strategy ids — shared with Python `_GROUP_STRATEGY_IDS`. A DISTINCT enum
 // from the scalar `STRAT_*` above: group ranking (winner.py::group_winner) is not
@@ -75,24 +69,6 @@ fn span_non_null(code: &[i64], off: usize, size: usize) -> Vec<(usize, i64)> {
     v
 }
 
-/// Universal pre-dispatch decisions (`merge_field:76`/`:82`), on RAW-VALUE
-/// (code) equality — NOT text. Returns `Some((local_idx, conf))` when it
-/// resolves the field on its own: `(-1, 0.0)` for an all-null column, and
-/// `(first_non_null_idx, 1.0)` when every non-null member shares one code
-/// (matches the reference `set(v)` short-circuit and, on mixed-type columns,
-/// stays byte-identical where a `str(v)` short-circuit would diverge). `None`
-/// means "dispatch to the per-strategy branch."
-fn universal_short_circuit(non_null: &[(usize, i64)]) -> Option<(i64, f64)> {
-    if non_null.is_empty() {
-        return Some((-1, 0.0));
-    }
-    let first = non_null[0].1;
-    if non_null.iter().all(|&(_, c)| c == first) {
-        return Some((non_null[0].0 as i64, 1.0));
-    }
-    None
-}
-
 /// Char length of the member at `off + local` (`str(v)` was materialized on the
 /// Python side, so this is Python `len(str(v))` = Unicode code points). A null
 /// text cell should never reach here (callers pass only non-null members), but
@@ -103,349 +79,52 @@ fn char_len(text: &StrCol, off: usize, local: usize) -> usize {
         .unwrap_or(0)
 }
 
-/// The FIRST index in `0..n` whose `key` is maximal. Strict `>` keeps the
-/// earliest maximal element on a tie -- byte-parity with Python `max(...)` (first
-/// max), NOT `max_by_key` (which returns the LAST max and would silently flip a
-/// weight/count tie to the wrong representative). Single-sources every hand-rolled
-/// first-max scan (weighted longest tie-break / majority_vote / first_non_null).
-fn first_max_idx(n: usize, key: impl Fn(usize) -> f64) -> usize {
-    let mut best = 0usize;
-    for i in 1..n {
-        if key(i) > key(best) {
-            best = i;
-        }
-    }
-    best
+/// `v` cut to one cluster's span `[off, off+size)`, so the shared decision sees
+/// cluster-local indices. Clamped rather than indexed: a per-member input shorter
+/// than the frame reads as missing past its end, exactly as the core treats it.
+fn span<T>(v: &[T], off: usize, size: usize) -> &[T] {
+    &v[off.min(v.len())..(off + size).min(v.len())]
 }
 
-/// Weighted length-tie confidence rule -- the ONE behavioral divergence between
-/// `most_complete` and `longest_value` on the QUALITY-WEIGHTED tie path (they
-/// share the pick, NOT the confidence):
-/// - `most_complete` (`golden.py:134`) -> `min(1.0, 0.7 * w_winner)` (`ScaledByWeight`).
-/// - `longest_value` (`golden.py:233`) -> a FLAT `0.7`, ignoring the weight (`Flat`).
-///
-/// Do NOT collapse these into one rule -- conflating them ships a silently-wrong
-/// confidence on the weighted tie (the plan's Stage 3 warning). The unweighted
-/// length-tie confidences ALSO differ (0.7 vs 0.5), carried by `tie_conf`.
-#[derive(Clone, Copy)]
-enum WeightedTieConf {
-    /// most_complete: `min(1.0, 0.7 * w_winner)`.
-    ScaledByWeight,
-    /// longest_value: flat `0.7`.
-    Flat,
+/// Inputs to one (cluster, column) decision, as full-length columns.
+struct CellInputs<'a> {
+    codes: &'a [i64],
+    text: &'a StrCol,
+    /// Empty when quality weighting is off for the column.
+    weights: &'a [f64],
+    sources: &'a [i64],
+    priority: &'a [i64],
+    dates: &'a [i64],
+    date_null: &'a [i64],
+    /// This cluster's edges, already in local indices.
+    edges: &'a [(usize, usize, f64)],
 }
 
-/// Shared "longest `str(v)` wins" pick for `most_complete` / `longest_value`.
-/// Unique longest -> conf 1.0 (weights irrelevant). On a LENGTH tie:
-/// - unweighted (`weights` None) -> first-in-order member at `tie_conf`
-///   (0.7 most_complete, 0.5 longest_value).
-/// - weighted (`weights` Some) -> the highest-`qweight` member among the longest
-///   (first-max on a weight tie, preserving span order, matching Python `max`),
-///   at the confidence dictated by `wtie` (the ONLY most_complete/longest_value
-///   divergence on this path). Missing-index weight falls back to `1.0`
-///   (`x[0] < len(quality_weights)`); with full-length per-column weights this
-///   never fires, but is kept faithful to the reference.
-fn longest_pick(
-    text: &StrCol,
-    non_null: &[(usize, i64)],
-    off: usize,
-    tie_conf: f64,
-    weights: Option<&[f64]>,
-    wtie: WeightedTieConf,
-) -> (i64, f64) {
-    let max_len = non_null
-        .iter()
-        .map(|&(l, _)| char_len(text, off, l))
-        .max()
-        .unwrap();
-    let longest: Vec<usize> = non_null
-        .iter()
-        .filter(|&&(l, _)| char_len(text, off, l) == max_len)
-        .map(|&(l, _)| l)
-        .collect();
-    if longest.len() == 1 {
-        return (longest[0] as i64, 1.0);
-    }
-    match weights {
-        None => (longest[0] as i64, tie_conf),
-        Some(w) => {
-            let wt = |l: usize| w.get(off + l).copied().unwrap_or(1.0);
-            // Highest-weight member among the longest; first-max on a weight tie
-            // (span order preserved, since `longest` is in span order) matches
-            // Python `max(longest, key=...)`.
-            let best = longest[first_max_idx(longest.len(), |i| wt(longest[i]))];
-            let conf = match wtie {
-                WeightedTieConf::ScaledByWeight => (0.7 * wt(best)).min(1.0),
-                WeightedTieConf::Flat => 0.7,
-            };
-            (best as i64, conf)
-        }
-    }
-}
-
-/// `_most_complete` (`golden.py:125`), sans the short-circuit (handled
-/// universally): longest `str(v)`, length tie -> first-in-order at conf 0.7
-/// (unweighted) or the highest-weight longest at `min(1.0, 0.7*w)` (weighted).
-fn most_complete(
-    text: &StrCol,
-    non_null: &[(usize, i64)],
-    off: usize,
-    weights: Option<&[f64]>,
-) -> (i64, f64) {
-    longest_pick(
-        text,
-        non_null,
-        off,
-        0.7,
-        weights,
-        WeightedTieConf::ScaledByWeight,
-    )
-}
-
-/// `_longest_value` (`golden.py:209`): same pick as `most_complete` but a length
-/// tie yields conf 0.5 unweighted, and a FLAT 0.7 on the weighted tie (NOT
-/// `min(1.0, 0.7*w)` -- the most_complete/longest_value divergence).
-fn longest_value(
-    text: &StrCol,
-    non_null: &[(usize, i64)],
-    off: usize,
-    weights: Option<&[f64]>,
-) -> (i64, f64) {
-    longest_pick(text, non_null, off, 0.5, weights, WeightedTieConf::Flat)
-}
-
-/// `_majority_vote` (`golden.py:139`). Unweighted (`weights` None): highest code
-/// COUNT wins; a count tie resolves to the code encountered FIRST in span order
-/// (the `Counter.most_common` stable-order tie-break); `conf = count / n_non_null`.
-/// Weighted (`weights` Some, `golden.py:140`): sum each code's per-member qweight;
-/// highest WEIGHT-SUM wins (first-appearance tie-break); `conf = winner_weight /
-/// total_weight` (0.0 when total is 0). In both, the winner index is the winning
-/// code's first occurrence.
-fn majority_vote(non_null: &[(usize, i64)], off: usize, weights: Option<&[f64]>) -> (i64, f64) {
-    if let Some(w) = weights {
-        let wt = |l: usize| w.get(off + l).copied().unwrap_or(1.0);
-        // (code, first_local_idx, weight_sum) in first-appearance order -- mirrors
-        // the reference's insertion-ordered `value_weights` dict, so both the
-        // winner tie-break (first max) and the per-code summation order match.
-        let mut order: Vec<(i64, usize, f64)> = Vec::new();
-        for &(l, c) in non_null {
-            let wl = wt(l);
-            if let Some(e) = order.iter_mut().find(|e| e.0 == c) {
-                e.2 += wl;
-            } else {
-                order.push((c, l, wl));
-            }
-        }
-        // First-appearance tie-break (see `first_max_idx`): keeps the EARLIEST
-        // code on a weight-sum tie, matching the reference's insertion-ordered
-        // `max(value_weights, key=...)`.
-        let best = first_max_idx(order.len(), |i| order[i].2);
-        let total: f64 = order.iter().map(|e| e.2).sum();
-        let conf = if total > 0.0 {
-            order[best].2 / total
-        } else {
-            0.0
-        };
-        return (order[best].1 as i64, conf);
-    }
-    // (code, first_local_idx, count) in first-appearance order.
-    let mut order: Vec<(i64, usize, usize)> = Vec::new();
-    for &(l, c) in non_null {
-        if let Some(e) = order.iter_mut().find(|e| e.0 == c) {
-            e.2 += 1;
-        } else {
-            order.push((c, l, 1));
-        }
-    }
-    // First-appearance tie-break keeps the EARLIEST-appearing code on a count tie
-    // (matching `Counter.most_common`'s stable order); `first_max_idx`'s strict
-    // `>` encodes it -- NOT `max_by_key` (returns the LAST max, wrong index).
-    let best = first_max_idx(order.len(), |i| order[i].2 as f64);
-    let conf = order[best].2 as f64 / non_null.len() as f64;
-    (order[best].1 as i64, conf)
-}
-
-/// `_unanimous_or_null` (`golden.py:237`). Exactly one distinct non-null code
-/// -> that value, conf 1.0; any disagreement -> null, conf 0.0. (The unanimous
-/// case is already caught by `universal_short_circuit`; kept explicit for a
-/// direct call and defensive completeness.)
-fn unanimous_or_null(non_null: &[(usize, i64)]) -> (i64, f64) {
-    let first = non_null[0].1;
-    if non_null.iter().all(|&(_, c)| c == first) {
-        (non_null[0].0 as i64, 1.0)
-    } else {
-        (-1, 0.0)
-    }
-}
-
-/// `_first_non_null` (`golden.py:198`). Unweighted (`weights` None): first
-/// non-null in span order. Weighted (`weights` Some, `golden.py:199`): the
-/// highest-`qweight` non-null (first-max on a weight tie == span order, matching
-/// Python `max`). Conf is `0.6` either way.
-fn first_non_null(non_null: &[(usize, i64)], off: usize, weights: Option<&[f64]>) -> (i64, f64) {
-    match weights {
-        None => (non_null[0].0 as i64, 0.6),
-        Some(w) => {
-            let wt = |l: usize| w.get(off + l).copied().unwrap_or(1.0);
-            // Highest-weight non-null; first-max on a tie == span order (the
-            // reference's `max(non_null, key=...)`).
-            let best = non_null[first_max_idx(non_null.len(), |i| wt(non_null[i].0))].0;
-            (best as i64, 0.6)
-        }
-    }
-}
-
-/// `_source_priority` (`golden.py:142`). Records the FIRST row per source
-/// (regardless of null value), then walks `priority` (a source-code list); the
-/// first source whose first-occurrence value is non-null wins.
-/// `conf = max(0.1, 1.0 - idx*0.1)`; no match -> `(-1, 0.0)`.
-///
-/// Precise null handling (matches the reference `source_val[src] = val` /
-/// `if val is not None`): the winner value is specifically the FIRST row of the
-/// winning source. If that first row's value is null, the source is skipped even
-/// if a LATER row of the same source has a non-null value — we only ever look at
-/// the first row's `value_code`.
-///
-/// `source_code[i] < 0` (null `__source__`) rows are never a priority target (a
-/// priority list holds strings, never None), and an ABSENT priority source is
-/// encoded as a negative code in Python — so both are excluded by the `< 0`
-/// guard, which also prevents an absent-priority sentinel from colliding with
-/// the null-source group. Winner index is the LOCAL span index.
-fn source_priority(
-    source_code: &[i64],
-    value_code: &[i64],
-    priority: &[i64],
+/// Decide one (cluster, column) cell under strategy id `strat` through
+/// `survivorship-core`, the single owner of strategy semantics:
+/// `(local winner, conf)`, `-1` for none. An unknown id (Python declines before
+/// sending one) is a null.
+fn decide_cell(
+    strat: u8,
+    cell: &CellInputs<'_>,
     off: usize,
     size: usize,
-) -> (i64, f64) {
-    // First-occurrence (source_code >= 0) in span order: (source_code, local).
-    let mut first: Vec<(i64, usize)> = Vec::new();
-    for l in 0..size {
-        let sc = source_code[off + l];
-        if sc < 0 {
-            continue;
-        }
-        if !first.iter().any(|&(s, _)| s == sc) {
-            first.push((sc, l));
-        }
-    }
-    for (idx, &pc) in priority.iter().enumerate() {
-        if pc < 0 {
-            continue; // absent priority source (or reserved sentinel)
-        }
-        if let Some(&(_, first_local)) = first.iter().find(|&&(s, _)| s == pc) {
-            if value_code[off + first_local] != -1 {
-                let conf = (1.0 - idx as f64 * 0.1).max(0.1);
-                return (first_local as i64, conf);
-            }
-        }
-    }
-    (-1, 0.0)
-}
-
-/// `_most_recent` (`golden.py:166`). Eligible rows = value non-null AND date
-/// non-null. Python `sort(key=date, reverse=True)` is STABLE, so among rows tied
-/// on the top date the FIRST-occurring (lowest local index) wins — replicated
-/// here as "first eligible row holding the max date" (NOT a reversed comparator,
-/// which would pick the last). `conf = 0.5` when >=2 eligible rows share the top
-/// date, else `1.0`; none eligible -> `(-1, 0.0)`.
-fn most_recent(
-    value_code: &[i64],
-    date: &[i64],
-    date_null: &[i64],
-    off: usize,
-    size: usize,
-) -> (i64, f64) {
-    let eligible = |l: usize| value_code[off + l] != -1 && date_null[off + l] == 0;
-    let mut max_date: Option<i64> = None;
-    for l in 0..size {
-        if !eligible(l) {
-            continue;
-        }
-        let d = date[off + l];
-        max_date = Some(match max_date {
-            Some(m) if m >= d => m,
-            _ => d,
-        });
-    }
-    let md = match max_date {
-        Some(m) => m,
-        None => return (-1, 0.0),
-    };
-    let mut winner_local: i64 = -1;
-    let mut tie_count = 0usize;
-    for l in 0..size {
-        if eligible(l) && date[off + l] == md {
-            if winner_local < 0 {
-                winner_local = l as i64;
-            }
-            tie_count += 1;
-        }
-    }
-    let conf = if tie_count > 1 { 0.5 } else { 1.0 };
-    (winner_local, conf)
-}
-
-/// `_confidence_majority` (`golden.py:252`), sans the universal short-circuit
-/// (handled before dispatch). For each edge `(a, b, score)` whose BOTH endpoints
-/// hold a non-null code AND those codes AGREE, add `score` to that code's
-/// weight-sum; the max weight-sum code wins; `conf = winner_sum / total_sum`
-/// (`0.5` when total is 0 — unreachable with agreeing edges, kept for parity).
-///
-/// Representative index = the FIRST endpoint `a` of the FIRST agreeing edge for
-/// the winning code — NOT the min/canonical endpoint, and the edge ITERATION
-/// ORDER is load-bearing (Python passes edges in `pair_scores.items()` order; a
-/// different order picks a different representative). The insertion-ordered `order`
-/// Vec mirrors the reference's `value_weights` / `value_idx` dicts, so both the
-/// winner tie-break (first-max over insertion order) and the representative index
-/// match.
-///
-/// Empty `edges` (no pair scores for this cluster) OR no agreeing edge -> fall
-/// back to the (quality-weighted) `majority_vote`, exactly as the reference does
-/// on `if not pair_scores` / `if not value_weights`.
-fn confidence_majority(
-    value_code: &[i64],
     non_null: &[(usize, i64)],
-    edges: &[(usize, usize, f64)],
-    off: usize,
-    weights: Option<&[f64]>,
 ) -> (i64, f64) {
-    if edges.is_empty() {
-        return majority_vote(non_null, off, weights);
-    }
-    // (code, first_representative_local_idx, weight_sum), in first-agreeing-edge
-    // order (== the reference's insertion-ordered value_weights dict).
-    let mut order: Vec<(i64, usize, f64)> = Vec::new();
-    for &(a, b, s) in edges {
-        // `a in idx_to_value and b in idx_to_value`: both endpoints non-null.
-        let va = value_code[off + a];
-        let vb = value_code[off + b];
-        if va == -1 || vb == -1 {
-            continue;
-        }
-        if va == vb {
-            if let Some(e) = order.iter_mut().find(|e| e.0 == va) {
-                e.2 += s;
-            } else {
-                // Representative = first endpoint `a` of this first agreeing edge
-                // (`value_idx[va] = a`), NOT min(a, b).
-                order.push((va, a, s));
-            }
-        }
-    }
-    if order.is_empty() {
-        return majority_vote(non_null, off, weights);
-    }
-    // First-max over insertion order keeps the EARLIEST code on a weight-sum tie,
-    // matching `max(value_weights, key=...)` on an insertion-ordered dict.
-    let best = first_max_idx(order.len(), |i| order[i].2);
-    let total: f64 = order.iter().map(|e| e.2).sum();
-    let conf = if total > 0.0 {
-        order[best].2 / total
-    } else {
-        0.5
+    let Some(strategy) = Strategy::from_id(strat) else {
+        return (-1, 0.0);
     };
-    (order[best].1 as i64, conf)
+    let field = ClusterField {
+        codes: span(cell.codes, off, size),
+        char_len: |l: usize| char_len(cell.text, off, l),
+        weights: (!cell.weights.is_empty()).then(|| span(cell.weights, off, size)),
+        sources: span(cell.sources, off, size),
+        priority: cell.priority,
+        dates: span(cell.dates, off, size),
+        date_null: span(cell.date_null, off, size),
+        edges: cell.edges,
+    };
+    decide::decide_non_null(strategy, &field, non_null)
 }
 
 /// One field_group's owned kernel data, pre-read from Arrow (before `py.detach`).
@@ -970,7 +649,7 @@ pub fn golden_fused(
     }
 
     // ── Stage 2 keys: source_priority + most_recent ─────────────────────────
-    let any_source_priority = strategy_ids.contains(&STRAT_SOURCE_PRIORITY);
+    let any_source_priority = strategy_ids.contains(&(Strategy::SourcePriority as u8));
 
     // Read an Int64 arrow array into an owned Vec. A length-0 array yields an
     // empty Vec (the "column doesn't use this key" placeholder).
@@ -1056,7 +735,7 @@ pub fn golden_fused(
     let mut date_vals: Vec<Vec<i64>> = Vec::with_capacity(n_output_cols);
     for (c, p) in date_cols.into_iter().enumerate() {
         let v = read_i64(p.0, "date col")?;
-        if strategy_ids[c] == STRAT_MOST_RECENT && v.len() != n_rows {
+        if strategy_ids[c] == Strategy::MostRecent as u8 && v.len() != n_rows {
             return Err(PyValueError::new_err(format!(
                 "golden_fused: date col {c} length {} != row count {n_rows}",
                 v.len()
@@ -1067,7 +746,7 @@ pub fn golden_fused(
     let mut date_null_vals: Vec<Vec<i64>> = Vec::with_capacity(n_output_cols);
     for (c, p) in date_null_masks.into_iter().enumerate() {
         let v = read_i64(p.0, "date null mask")?;
-        if strategy_ids[c] == STRAT_MOST_RECENT && v.len() != n_rows {
+        if strategy_ids[c] == Strategy::MostRecent as u8 && v.len() != n_rows {
             return Err(PyValueError::new_err(format!(
                 "golden_fused: date null mask {c} length {} != row count {n_rows}",
                 v.len()
@@ -1251,41 +930,17 @@ pub fn golden_fused(
             // (which supplies the IR-selected strategy). Universal short-circuit
             // first (all-null / all-agree), then per-strategy dispatch.
             let resolve_scalar = |col: usize, strat: u8, non_null: &[(usize, i64)]| -> (i64, f64) {
-                let wcol: Option<&[f64]> = if qweight_vals[col].is_empty() {
-                    None
-                } else {
-                    Some(&qweight_vals[col])
+                let cell = CellInputs {
+                    codes: &code_vals[col],
+                    text: &text[col],
+                    weights: &qweight_vals[col],
+                    sources: &source_vals,
+                    priority: &priority_codes[col],
+                    dates: &date_vals[col],
+                    date_null: &date_null_vals[col],
+                    edges,
                 };
-                if let Some(sc) = universal_short_circuit(non_null) {
-                    return sc;
-                }
-                match strat {
-                    STRAT_MOST_COMPLETE => most_complete(&text[col], non_null, off, wcol),
-                    STRAT_MAJORITY_VOTE => majority_vote(non_null, off, wcol),
-                    STRAT_SOURCE_PRIORITY => source_priority(
-                        &source_vals,
-                        &code_vals[col],
-                        &priority_codes[col],
-                        off,
-                        size,
-                    ),
-                    STRAT_MOST_RECENT => most_recent(
-                        &code_vals[col],
-                        &date_vals[col],
-                        &date_null_vals[col],
-                        off,
-                        size,
-                    ),
-                    STRAT_FIRST_NON_NULL => first_non_null(non_null, off, wcol),
-                    STRAT_LONGEST_VALUE => longest_value(&text[col], non_null, off, wcol),
-                    STRAT_UNANIMOUS_OR_NULL => unanimous_or_null(non_null),
-                    STRAT_CONFIDENCE_MAJORITY => {
-                        confidence_majority(&code_vals[col], non_null, edges, off, wcol)
-                    }
-                    // Unknown strategy id: Python declines before reaching here;
-                    // null sentinel defensively.
-                    _ => (-1i64, 0.0),
-                }
+                decide_cell(strat, &cell, off, size, non_null)
             };
 
             // 1. field_groups first: pin each group's lock-step winner index per
@@ -1375,25 +1030,160 @@ mod tests {
         span_non_null(code, off, size)
     }
 
-    // ── universal short-circuit ──────────────────────────────────────────────
+    // ── adapters: each strategy through the production path ─────────────────
+    //
+    // The strategies live in survivorship-core. These keep the per-strategy
+    // kernel tests below, which pin span offsets, weights and edge handling, but
+    // route every call through `decide_cell` -- the function `golden_fused` uses.
+
+    fn cell<'a>(
+        codes: &'a [i64],
+        text: &'a StrCol,
+        weights: Option<&'a [f64]>,
+        edges: &'a [(usize, usize, f64)],
+    ) -> CellInputs<'a> {
+        CellInputs {
+            codes,
+            text,
+            weights: weights.unwrap_or(&[]),
+            sources: &[],
+            priority: &[],
+            dates: &[],
+            date_null: &[],
+            edges,
+        }
+    }
+
+    /// The span a non-null list covers: through its last member.
+    fn size_of(non_null: &[(usize, i64)]) -> usize {
+        non_null.last().map_or(0, |&(l, _)| l + 1)
+    }
+
+    fn run(
+        strat: Strategy,
+        c: &CellInputs<'_>,
+        off: usize,
+        non_null: &[(usize, i64)],
+    ) -> (i64, f64) {
+        decide_cell(strat as u8, c, off, size_of(non_null), non_null)
+    }
+
+    fn most_complete(t: &StrCol, n: &[(usize, i64)], off: usize, w: Option<&[f64]>) -> (i64, f64) {
+        run(Strategy::MostComplete, &cell(&[], t, w, &[]), off, n)
+    }
+
+    fn longest_value(t: &StrCol, n: &[(usize, i64)], off: usize, w: Option<&[f64]>) -> (i64, f64) {
+        run(Strategy::LongestValue, &cell(&[], t, w, &[]), off, n)
+    }
+
+    fn majority_vote(n: &[(usize, i64)], off: usize, w: Option<&[f64]>) -> (i64, f64) {
+        run(
+            Strategy::MajorityVote,
+            &cell(&[], &strcol(&[]), w, &[]),
+            off,
+            n,
+        )
+    }
+
+    fn first_non_null(n: &[(usize, i64)], off: usize, w: Option<&[f64]>) -> (i64, f64) {
+        run(
+            Strategy::FirstNonNull,
+            &cell(&[], &strcol(&[]), w, &[]),
+            off,
+            n,
+        )
+    }
+
+    fn unanimous_or_null(n: &[(usize, i64)]) -> (i64, f64) {
+        run(
+            Strategy::UnanimousOrNull,
+            &cell(&[], &strcol(&[]), None, &[]),
+            0,
+            n,
+        )
+    }
+
+    fn confidence_majority(
+        code: &[i64],
+        n: &[(usize, i64)],
+        edges: &[(usize, usize, f64)],
+        off: usize,
+        w: Option<&[f64]>,
+    ) -> (i64, f64) {
+        let size = code.len() - off;
+        decide_cell(
+            Strategy::ConfidenceMajority as u8,
+            &cell(code, &strcol(&[]), w, edges),
+            off,
+            size,
+            n,
+        )
+    }
+
+    fn source_priority(
+        src: &[i64],
+        val: &[i64],
+        prio: &[i64],
+        off: usize,
+        size: usize,
+    ) -> (i64, f64) {
+        let t = strcol(&[]);
+        let c = CellInputs {
+            sources: src,
+            priority: prio,
+            ..cell(val, &t, None, &[])
+        };
+        decide_cell(
+            Strategy::SourcePriority as u8,
+            &c,
+            off,
+            size,
+            &span_non_null(val, off, size),
+        )
+    }
+
+    fn most_recent(val: &[i64], date: &[i64], mask: &[i64], off: usize, size: usize) -> (i64, f64) {
+        let t = strcol(&[]);
+        let c = CellInputs {
+            dates: date,
+            date_null: mask,
+            ..cell(val, &t, None, &[])
+        };
+        decide_cell(
+            Strategy::MostRecent as u8,
+            &c,
+            off,
+            size,
+            &span_non_null(val, off, size),
+        )
+    }
+
+    // ── merge_field's early-outs, for every strategy ─────────────────────────
 
     #[test]
-    fn short_circuit_all_null_is_sentinel() {
-        assert_eq!(
-            universal_short_circuit(&nn(&[-1, -1], 0, 2)),
-            Some((-1, 0.0))
-        );
+    fn all_null_and_all_agree_short_circuit_every_strategy() {
+        let t = strcol(&[Some("a"), Some("a")]);
+        for s in Strategy::ALL {
+            let c = cell(&[-1, -1], &t, None, &[]);
+            assert_eq!(
+                decide_cell(s as u8, &c, 0, 2, &nn(&[-1, -1], 0, 2)),
+                (-1, 0.0),
+                "{s:?}"
+            );
+            let c = cell(&[7, 7], &t, None, &[]);
+            assert_eq!(
+                decide_cell(s as u8, &c, 0, 2, &nn(&[7, 7], 0, 2)),
+                (0, 1.0),
+                "{s:?}"
+            );
+        }
     }
 
     #[test]
-    fn short_circuit_all_agree_is_first_conf_1() {
-        // codes [7,7] (raw-equal) -> first non-null local idx 0, conf 1.0.
-        assert_eq!(universal_short_circuit(&nn(&[7, 7], 0, 2)), Some((0, 1.0)));
-    }
-
-    #[test]
-    fn short_circuit_disagree_declines_to_dispatch() {
-        assert_eq!(universal_short_circuit(&nn(&[0, 1], 0, 2)), None);
+    fn unknown_strategy_id_is_null() {
+        let t = strcol(&[Some("a"), Some("b")]);
+        let c = cell(&[0, 1], &t, None, &[]);
+        assert_eq!(decide_cell(99, &c, 0, 2, &nn(&[0, 1], 0, 2)), (-1, 0.0));
     }
 
     // ── most_complete ────────────────────────────────────────────────────────
@@ -1597,11 +1387,13 @@ mod tests {
     #[test]
     fn source_priority_null_top_source_falls_through() {
         // First row of the TOP-priority source has a null value -> skip it, next
-        // priority wins. sources [A=0, B=1]; values [null, 20]; priority [A, B]:
-        // A's first value is null -> B wins at local 1, idx 1 -> conf 0.9.
-        let src = [0i64, 1];
-        let val = [-1i64, 20];
-        assert_eq!(source_priority(&src, &val, &[0, 1], 0, 2), (1, 0.9));
+        // priority wins. sources [A=0, B=1, B=1]; values [null, 20, 30]; priority
+        // [A, B]: A's first value is null -> B's FIRST row wins at local 1 -> conf
+        // 0.9. (Two distinct values, so merge_field's one-value early-out does
+        // not answer it first.)
+        let src = [0i64, 1, 1];
+        let val = [-1i64, 20, 30];
+        assert_eq!(source_priority(&src, &val, &[0, 1], 0, 3), (1, 0.9));
     }
 
     #[test]
@@ -1632,10 +1424,11 @@ mod tests {
     #[test]
     fn source_priority_conf_floor_01() {
         // 11th priority position -> 1.0 - 10*0.1 = 0.0, floored to 0.1.
-        let src = [0i64];
-        let val = [10i64];
+        // A second, unlisted source keeps the early-out from answering it.
+        let src = [1i64, 0];
+        let val = [20i64, 10];
         let prio: Vec<i64> = (0..10).map(|_| -1).chain(std::iter::once(0)).collect();
-        assert_eq!(source_priority(&src, &val, &prio, 0, 1), (0, 0.1));
+        assert_eq!(source_priority(&src, &val, &prio, 0, 2), (1, 0.1));
     }
 
     // ── most_recent ──────────────────────────────────────────────────────────

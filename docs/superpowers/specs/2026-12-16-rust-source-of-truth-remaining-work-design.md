@@ -210,6 +210,16 @@ So `golden_fused` already carries `merge_field`'s semantics exactly. PR 2 can mo
 per-group strategy code into `survivorship-core` and have both call that, with the
 corpus as the gate.
 
+**Done (PR 2, one owner in Rust).** `survivorship-core/src/decide.rs` holds all eight
+strategies with every input they read (sources, dates, quality weights, pair scores),
+over interned value codes. `merge_field_full` exposes it over strings and matches all
+480 corpus cases exactly (value, confidence, winning member). `golden_fused` now calls
+`decide` for every (cluster, column) and its own strategy code is gone; a mutation in
+`decide.rs` fails the fused corpus case, so the kernel provably answers from the core.
+The Spark `merge_field` keeps its refusals, now on top of the same code. Left for step
+4: route Python `merge_field` to the core, give TS the core through wasm, and decide
+the polars fast path (D3).
+
 ## 7. Step 5: wire the Rust code nothing calls
 
 **Goal.** Every capability that already has a Rust kernel and a parity test reaches it by
