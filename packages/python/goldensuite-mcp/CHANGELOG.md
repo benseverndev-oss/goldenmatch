@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## [0.8.0](https://github.com/benseverndev-oss/goldenmatch/compare/goldensuite-mcp-v0.7.0...goldensuite-mcp-v0.8.0) (2026-12-16)
+
+
+### ⚠ BREAKING CHANGES
+
+* **goldenmatch-js:** from `goldenmatch/core`, resolveClusters throws IdentityWasmRequiredError until enableIdentityWasm() from `goldenmatch/core/identity-wasm` has been called. The `goldenmatch` entry is unaffected.
+
+### Features
+
+* **goldenmatch-js:** decide identity resolution in the shared Rust core via identity-wasm ([#3419](https://github.com/benseverndev-oss/goldenmatch/issues/3419)) ([8d0f9c2](https://github.com/benseverndev-oss/goldenmatch/commit/8d0f9c2891bdf3e8cb6f9af89f247b87b3aba7a3))
+* **identity:** decide resolve clusters in a shared Rust identity core ([#3415](https://github.com/benseverndev-oss/goldenmatch/issues/3415)) ([a6a2712](https://github.com/benseverndev-oss/goldenmatch/commit/a6a27127e291488b1571cc548907b3847f514087))
+
 ## [0.7.0](https://github.com/benseverndev-oss/goldenmatch/compare/goldensuite-mcp-v0.6.1...goldensuite-mcp-v0.7.0) (2026-12-15)
 
 
