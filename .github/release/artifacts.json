@@ -409,7 +409,8 @@
         "js"
       ],
       "build": {
-        "build_deps": true
+        "build_deps": true,
+        "build_wasm": true
       }
     },
     "infermap-native": {

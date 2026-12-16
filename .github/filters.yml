@@ -269,6 +269,9 @@ infermap_wasm:
   - 'packages/typescript/infermap/tests/parity/infermap-wasm.parity.test.ts'
   - 'packages/typescript/infermap/scripts/copy_wasm_artifact.mjs'
   - 'packages/typescript/infermap/tsup.config.ts'
+  - 'packages/typescript/infermap/package.json'
+  - 'packages/typescript/infermap/tests/built/**'
+  - 'packages/typescript/infermap/scripts/build_wasm.sh'
 wasm_flow:
   # Opt-in GoldenFlow WASM lane (Wave 0c): the wasm-bindgen wrapper,
   # the shared -core kernel it wraps, the TS wasm/loader + identifier

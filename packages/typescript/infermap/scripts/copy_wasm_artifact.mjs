@@ -1,11 +1,13 @@
-// Copy the built WASM artifact from src into the dist locations the bundled
-// loader might resolve `new URL('./artifacts/infermap_wasm_bg.wasm', import.meta.url)`
-// to. tsup bundling can land the loader code at dist/core/index.js, a
-// dist/core/wasm/ module, or a hoisted chunk — and `import.meta.url` then points
-// at whichever, so `./artifacts/` resolves to a DIFFERENT parent in each case.
-// Copying to every plausible `./artifacts/` parent (a few KB, harmless) makes
-// enableInfermapWasm() resolve the artifact in the published package regardless
-// of how tsup bundles. No-op (warns) when the artifact is absent.
+// Copy the built WASM artifact from src into every dist directory whose bundle
+// resolves `new URL('./artifacts/infermap_wasm_bg.wasm', import.meta.url)`.
+// tsup builds each entry as its own bundle (`splitting: false`), so the loader is
+// inlined into every entry that reaches enableInfermapWasm(), and `./artifacts/`
+// resolves next to THAT bundle:
+//   dist/core/wasm/index.{js,cjs}   the public `infermap/core/wasm` subpath
+//   dist/node/mcp/server.{js,cjs}   the `infermap-mcp` bin
+//   dist/cli.{js,cjs}               `infermap mcp` (the server is inlined)
+// tests/built/wasm-subpath.built.mjs fails if a bundle references the artifact
+// with no copy beside it. No-op (warns) when the artifact is absent.
 import { cp, mkdir, access } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,7 +17,7 @@ const src = join(here, "..", "src", "core", "wasm", "artifacts");
 const files = ["infermap_wasm_bg.wasm", "infermap_wasm.js"];
 const dsts = [
   join(here, "..", "dist", "core", "wasm", "artifacts"),
-  join(here, "..", "dist", "core", "artifacts"),
+  join(here, "..", "dist", "node", "mcp", "artifacts"),
   join(here, "..", "dist", "artifacts"),
 ];
 
