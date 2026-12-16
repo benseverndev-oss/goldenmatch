@@ -274,14 +274,14 @@ def _date_us_py(val: str | None) -> str | None:
     if val is None:
         return None
     d = _parse_date(val)
-    return d.strftime("%m/%d/%Y") if d else val
+    return f"{d.month:02d}/{d.day:02d}/{d.year:04d}" if d else val
 
 
 def _date_eu_py(val: str | None) -> str | None:
     if val is None:
         return None
     d = _parse_date(val)
-    return d.strftime("%d/%m/%Y") if d else val
+    return f"{d.day:02d}/{d.month:02d}/{d.year:04d}" if d else val
 
 
 def _datetime_iso8601_py(val: str | None) -> str | None:
@@ -292,7 +292,10 @@ def _datetime_iso8601_py(val: str | None) -> str | None:
         return val
     y, m, d, hh, mm, ss = r
     try:
-        return datetime(y, m, d, hh, mm, ss).strftime("%Y-%m-%dT%H:%M:%S")
+        # Validate through datetime, format by hand: strftime's %Y pads years
+        # below 1000 on macOS but not on glibc, so it is not portable.
+        datetime(y, m, d, hh, mm, ss)
+        return f"{y:04d}-{m:02d}-{d:02d}T{hh:02d}:{mm:02d}:{ss:02d}"
     except ValueError:
         return val
 
