@@ -2,22 +2,24 @@
 ``golden_fused`` on the config zero-config produces (``most_complete``, no field
 rules, no quality scores, no provenance).
 
-What the default pipeline runs today for that config (frames-out golden stage,
-``pipeline._run_dedupe_pipeline``): ``_polars_native_eligible`` is True, so the
-fused kernel is never tried and ``build_golden_records_from_frames`` builds the
-golden frame through the polars columnar path (``build_golden_records_df``) when
-polars is installed, or through the per-cluster ``build_golden_records_batch``
-when it is not (a plain ``pip install goldenmatch`` has no polars). The arms
-below reproduce exactly those calls on identical inputs:
+What the default pipeline ran for that config before D3 (frames-out golden
+stage, ``pipeline._run_dedupe_pipeline``): ``_polars_native_eligible`` is True, so
+the fused kernel was never tried and ``build_golden_records_from_frames`` built
+the golden frame through the polars columnar path (``build_golden_records_df``)
+when polars is installed, or through the per-cluster ``build_golden_records_batch``
+when it is not (a plain ``pip install goldenmatch`` has no polars). With
+goldencheck installed and any penalized cell, quality scores take the config off
+that gate and golden_fused already ran. The arms reproduce those calls on
+identical inputs:
 
 - ``polars``: ``build_golden_records_from_frames(source, frames, rules)`` with
-  polars present (today's route on ``goldenmatch[polars]`` / ``[all]``).
-- ``fused``: ``_multi_df_from_frames`` + ``pipeline._try_fused_golden`` (what the
-  stage would run if the fast-path gate went away; the join is part of the
-  stage, as it is in the pipeline's non-fast branch).
+  polars present (the route on ``goldenmatch[polars]`` / ``[all]``).
+- ``fused``: ``_multi_df_from_frames`` + ``pipeline._try_fused_golden`` (the
+  join is part of the stage, as in the pipeline's non-fast branch). After D3
+  this is the polars-free default.
 - ``nopolars``: the same ``build_golden_records_from_frames`` call with
   ``_polars_importable`` forced False, plus the ``_golden_records_to_df``
-  rebuild (today's route on a polars-free install).
+  rebuild (the polars-free route before D3; after it, the no-kernel fallback).
 
 Each (n, arm, repeat) runs in a FRESH child process. The child generates the
 data, collects garbage, resets the kernel's peak-RSS counter (Linux

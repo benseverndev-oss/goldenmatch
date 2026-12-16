@@ -609,6 +609,12 @@ def _stable_rid_expr(
     return rid.first()
 
 
+def _n_longest_expr(len_alias: str) -> pl.Expr:
+    """Members of a cluster whose value has the cluster's maximum length
+    (nulls have a null length and are not counted)."""
+    return (pl.col(len_alias) == pl.col(len_alias).max()).sum()
+
+
 def _build_golden_records_polars_native(
     multi_df: pl.DataFrame,
     rules: GoldenRulesConfig,
@@ -622,18 +628,13 @@ def _build_golden_records_polars_native(
     every cluster's winner value + confidence via Polars group_by aggregates
     -- no per-cluster Python merge_field call.
 
-    Confidence simplification vs ``merge_field``:
-      - all non-null values identical: 1.0 (preserved)
-      - else most_complete: 0.7 (approximation -- the original gives 1.0
-        when the longest value is unique among non-nulls. The
-        approximation always returns 0.7 when there's more than one
-        distinct non-null value, regardless of length uniqueness. For
-        the typo-variant workloads this rarely matters; for callers that
-        need exact confidence semantics, set field_rules so the slow
-        path triggers.)
-      - first_non_null: 0.6 (matches merge_field's _first_non_null when
-        no quality_weights)
-      - all values null: skipped (matches merge_field)
+    Confidence, exactly as ``merge_field`` (pinned by the survivorship
+    conformance corpus):
+      - all non-null values identical: 1.0
+      - most_complete: 1.0 when exactly one non-null member holds the
+        longest value, else 0.7 (a length tie)
+      - first_non_null: 0.6 (``_first_non_null`` with no quality weights)
+      - all values null: 0.0
     """
     strategy = rules.default_strategy
     # #870: break survivorship value ties by the stable __row_id__ so the
@@ -657,6 +658,7 @@ def _build_golden_records_polars_native(
             agg_exprs.append(
                 pl.col(col).drop_nulls().n_unique().alias(f"__nuniq_{col}__")
             )
+            agg_exprs.append(_n_longest_expr(len_col_aliases[col]).alias(f"__nlong_{col}__"))
             if provenance:
                 # __row_id__ of the winning value -- IDENTICAL sort key, so the
                 # same physical row wins both (row-aligned provenance).
@@ -708,6 +710,10 @@ def _build_golden_records_polars_native(
         cluster_ids = batch["__cluster_id__"].to_list()
         val_arrays = {col: batch[f"__val_{col}__"].to_list() for col in user_cols}
         nuniq_arrays = {col: batch[f"__nuniq_{col}__"].to_list() for col in user_cols}
+        nlong_arrays = (
+            {col: batch[f"__nlong_{col}__"].to_list() for col in user_cols}
+            if strategy == "most_complete" else None
+        )
         rid_arrays = (
             {col: batch[f"__rid_{col}__"].to_list() for col in user_cols}
             if provenance else None
@@ -721,6 +727,9 @@ def _build_golden_records_polars_native(
                 if val is None:
                     conf = 0.0
                 elif nuniq <= 1:
+                    conf = same_strategy_conf
+                elif nlong_arrays is not None and nlong_arrays[col][i] == 1:
+                    # merge_field's _most_complete: a unique longest is 1.0.
                     conf = same_strategy_conf
                 else:
                     conf = diff_strategy_conf
@@ -815,6 +824,7 @@ def build_golden_records_df(
             agg_exprs.append(
                 pl.col(col).drop_nulls().n_unique().alias(f"__nuniq_{col}__")
             )
+            agg_exprs.append(_n_longest_expr(len_col_aliases[col]).alias(f"__nlong_{col}__"))
     else:  # first_non_null
         agg_input = multi_df
         for col in user_cols:
@@ -833,14 +843,18 @@ def build_golden_records_df(
     # when every non-null value in the cluster agreed (nuniq<=1); otherwise
     # diff_strategy_conf. Vectorized as Polars when/then/otherwise -- no
     # Python loop over clusters.
-    conf_exprs = [
-        pl.when(pl.col(col).is_null()).then(pl.lit(0.0))
-        .when(pl.col(f"__nuniq_{col}__") <= 1).then(pl.lit(same_strategy_conf))
-        .otherwise(pl.lit(diff_strategy_conf))
-        .alias(f"__conf_{col}__")
-        for col in user_cols
-    ]
-    agg = agg.with_columns(conf_exprs)
+    # most_complete adds merge_field's unique-longest rule: exactly one member
+    # holding the longest value is 1.0, a length tie is 0.7.
+    def _conf_expr(col: str) -> pl.Expr:
+        e = (
+            pl.when(pl.col(col).is_null()).then(pl.lit(0.0))
+            .when(pl.col(f"__nuniq_{col}__") <= 1).then(pl.lit(same_strategy_conf))
+        )
+        if strategy == "most_complete":
+            e = e.when(pl.col(f"__nlong_{col}__") == 1).then(pl.lit(same_strategy_conf))
+        return e.otherwise(pl.lit(diff_strategy_conf)).alias(f"__conf_{col}__")
+
+    agg = agg.with_columns([_conf_expr(col) for col in user_cols])
 
     # Overall confidence = mean of per-field confidences. Polars handles the
     # division so 2M clusters never enter a Python loop.
@@ -854,6 +868,7 @@ def build_golden_records_df(
     drop_cols = (
         [f"__nuniq_{col}__" for col in user_cols]
         + [f"__conf_{col}__" for col in user_cols]
+        + ([f"__nlong_{col}__" for col in user_cols] if strategy == "most_complete" else [])
     )
     agg = agg.drop(drop_cols)
 
@@ -1149,7 +1164,16 @@ def build_golden_records_batch(
     # (a deterministic refinement of the old plain sort -- the D5d-accepted
     # delta); run_lengths on the key-sorted frame == the old maintain_order
     # agg; per-run cluster ids come from the run offsets.
-    sorted_frame = _mf.sort(["__cluster_id__"])
+    # Step 4 D3: sort members by __row_id__ within a cluster, as the polars
+    # columnar path (#870) and golden_fused (spec 4.3) do. Sorting on the cluster
+    # alone left merge_field's first-occurrence tie-breaks to the input order,
+    # which on the arrow lane comes from a multi-threaded join: measured at 1M /
+    # 5M, a polars-free run picked different length-tied winners on every run.
+    sorted_frame = (
+        _mf.sort(["__cluster_id__", "__row_id__"])
+        if "__row_id__" in _mf.columns
+        else _mf.sort(["__cluster_id__"])
+    )
     size_list = sorted_frame.run_lengths("__cluster_id__")
     _cid_all = sorted_frame.column("__cluster_id__").to_list()
     cluster_ids = []

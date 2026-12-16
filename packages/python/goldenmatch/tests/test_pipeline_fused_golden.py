@@ -179,3 +179,83 @@ def test_file_path_nonstring_golden_byte_identical(tmp_path, monkeypatch):
     assert b["age"].dtype == pl.Utf8
     assert a["age"].dtype == pl.Utf8
     assert_frame_equal(a, b, check_column_order=False, check_row_order=False)
+
+
+
+def _zero_config_rules_config() -> GoldenMatchConfig:
+    # The golden rules zero-config produces: a bare most_complete default, no
+    # field rules. Quality weighting off, the state a run without goldencheck
+    # (or on clean data) reaches.
+    cfg = _slow_path_config()
+    cfg.golden_rules = GoldenRulesConfig(
+        default_strategy="most_complete", quality_weighting=False
+    )
+    return cfg
+
+
+def _counting(monkeypatch, name):
+    import goldenmatch.core.golden as golden_mod
+
+    calls = [0]
+    real = getattr(golden_mod, name)
+
+    def counted(*a, **k):
+        calls[0] += 1
+        return real(*a, **k)
+
+    monkeypatch.setattr(golden_mod, name, counted)
+    return calls
+
+
+def test_zero_config_rules_keep_the_polars_columnar_path(monkeypatch):
+    """With polars installed, the zero-config rules stay on the polars columnar
+    path: measured 2-3x faster than golden_fused at 1M / 5M (step 4 D3), and
+    pinned to merge_field by the survivorship conformance corpus."""
+    columnar = _counting(monkeypatch, "build_golden_records_df")
+    monkeypatch.delenv("GOLDENMATCH_GOLDEN_FUSED", raising=False)
+    res = run_dedupe_df(_string_dupes_df(), _zero_config_rules_config())
+    assert res["golden_fused_used"] is False
+    assert columnar[0] == 1
+
+
+@requires_kernel
+@pytest.mark.parametrize("source", ["df", "file"])
+def test_zero_config_rules_without_polars_route_to_fused(tmp_path, monkeypatch, source):
+    """Without polars (a plain `pip install goldenmatch`), the zero-config rules
+    used to fall to the per-cluster batch builder. They now run through
+    golden_fused (which decides through survivorship-core), and the golden frame
+    equals the batch builder's (the kill-switch fallback): values, confidence
+    and the all-string dtypes, including the file entry point's Int `age`."""
+    import goldenmatch.core.golden as golden_mod
+
+    monkeypatch.setattr(golden_mod, "_polars_importable", lambda: False)
+    cfg = _zero_config_rules_config()
+    if source == "df":
+        def run(c):
+            return run_dedupe_df(_string_dupes_df(), c)
+    else:
+        csv_path = tmp_path / "people.csv"
+        _write_nonstring_csv(csv_path)
+
+        def run(c):
+            return run_dedupe([(str(csv_path), "people")], c)
+
+    batch = _counting(monkeypatch, "build_golden_records_batch")
+    monkeypatch.delenv("GOLDENMATCH_GOLDEN_FUSED", raising=False)
+    fused = run(cfg.model_copy(deep=True))
+    assert fused["golden_fused_used"] is True
+    assert batch[0] == 0, "the per-cluster batch builder ran instead of the kernel"
+
+    monkeypatch.setenv("GOLDENMATCH_GOLDEN_FUSED", "0")
+    classic = run(cfg.model_copy(deep=True))
+    assert classic["golden_fused_used"] is False
+    assert batch[0] == 1, "the kill-switch run did not take the batch fallback"
+
+    a = pl.from_arrow(fused["golden"]).sort("__cluster_id__")
+    b = pl.from_arrow(classic["golden"]).sort("__cluster_id__")
+    if source == "file":
+        assert a["age"].dtype == b["age"].dtype == pl.Utf8
+    # Names differ in length within a cluster ("Person 3" vs "Person 3."), so a
+    # unique longest value scores 1.0 on both paths.
+    assert_frame_equal(a, b, check_column_order=False, check_row_order=False)
+    assert all(a[c].dtype == pl.Utf8 for c in a.columns if not c.startswith("__"))

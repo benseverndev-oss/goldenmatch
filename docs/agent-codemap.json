@@ -3497,6 +3497,7 @@
             "_most_complete",
             "_most_recent",
             "_multi_df_from_frames",
+            "_n_longest_expr",
             "_native_survivorship",
             "_polars_importable",
             "_polars_native_eligible",

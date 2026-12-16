@@ -4906,9 +4906,17 @@ def _run_dedupe_pipeline(
             # of degrading to count-majority (the frames-out cluster dict carries
             # pair_scores={}). The fast builder ignores it; only built once here
             # if the slow path needs it.
+            # The polars columnar path is the fast path for the zero-config
+            # rules only when polars is installed. Without it (a plain
+            # `pip install goldenmatch`), the fallback is the per-cluster batch
+            # builder, which the fused kernel beats ~5x on wall and ~1/3 on
+            # stage RSS at 5M (step 4 D3) -- so try the kernel first there.
+            from goldenmatch.core.golden import _polars_importable
+
             _frames_fast_eligible = (
                 not _provenance_on
                 and _polars_native_eligible(golden_rules, quality_scores=quality_scores)
+                and _polars_importable()
             )
             _frames_pair_scores: dict[int, dict[tuple[int, int], float]] | None = None
             # Only confidence_majority survivorship consumes pair scores; on any
