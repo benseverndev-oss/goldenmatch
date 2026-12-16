@@ -33,6 +33,19 @@ export function train_em_from_counts(
   max_iterations: number,
   convergence: number,
 ): string;
+export function em_iterate(
+  levels: Int32Array,
+  conditioned: Uint8Array,
+  weights: Float64Array,
+  n_levels: Uint32Array,
+  is_ne: Uint8Array,
+  fixed: Uint8Array,
+  u_flat: Float64Array,
+  clamp_rows: Uint32Array,
+  clamp_values: Float64Array,
+  max_iterations: number,
+  convergence: number,
+): string;
 export type SyncInitInput = BufferSource | WebAssembly.Module;
 export function initSync(
   module: { module: SyncInitInput } | SyncInitInput,

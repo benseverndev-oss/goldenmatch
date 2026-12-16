@@ -199,13 +199,10 @@ verified no leak into `dist/core/index.js`).
   `docs/superpowers/specs/2026-08-13-fs-em-rust-single-source-design.md`).** The EM
   loop exists three times in this repo -- Python, this package's `trainEM`, and
   Rust `score-core::em_core` -- and `trainFsFromCounts` is TS reaching the Rust
-  one. It exposes the COUNTED shape ONLY and deliberately does NOT reroute
-  `trainEM`: `trainEM` supports negative-evidence dims and `em_core` explicitly
-  does not yet, so routing it through the kernel today would silently drop NE and
-  return a model the config never asked for. Same posture as the scoring kernel
-  before the TS scorer was rerouted onto it -- ship the kernel + parity as an
-  alternative surface first. **The row-shaped duplicate stays until `em_core`
-  covers NE.** Parity: `tests/parity/fs-em-counts.parity.test.ts` pins the SAME
+  one for the COUNTED shape. **`trainEM`'s own loop runs in the kernel too**
+  (`em_core::em_iterate`, NE included, via `emIterateFs` on the `fsScore`
+  backend) whenever the batteries entry has registered it; the pure-TS loop is the
+  lean-core fallback, pinned by `tests/parity/fs-em-iterate.parity.test.ts`. Parity: `tests/parity/fs-em-counts.parity.test.ts` pins the SAME
   anchors as `score-core/tests/fixtures/em_counts_parity.json` (emitted from the
   Python reference by `scripts/gen_fs_em_parity_fixture.py`), so the three
   surfaces cannot each agree with their own hand-copied numbers and nothing else.

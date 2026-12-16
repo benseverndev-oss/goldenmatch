@@ -602,15 +602,17 @@ weaknesses:
       - packages/python/goldenmatch/tests/identity/test_deterministic_merge_plan.py
 
   - id: fs-em-training-default-bypasses-kernel
+    status: resolved
     tenet: T1
     severity: medium
     declared: true
-    default_routed: false
+    default_routed: true
     title: "Fellegi-Sunter EM training: score-core owns it, but the default trainers in Python and TS run their own copies"
-    # Python half done (plan step 3a): _em_iterate runs score-core em_iterate via
-    # em_iterate_native whenever the wheel has it; the numpy loop is the fallback,
-    # pinned to it by tests/test_fs_em_kernel_equivalence.py. Stays default_routed:
-    # false until TS pipeline.ts trains through fs-wasm (step 3b).
+    # Resolved by plan step 3: score-core em_core::em_iterate is the one loop.
+    # Python _em_iterate reaches it via em_iterate_native (numpy fallback,
+    # tests/test_fs_em_kernel_equivalence.py); TS trainEM via fs-wasm em_iterate
+    # on the batteries-registered fsScore backend (pure-TS fallback,
+    # fs-em-iterate.parity.test.ts). EM variants stay in classified-no-rust-owner-parked.
     detail: >-
       score-core em_core::train_em_core trains from the same level matrices the default
       sampled trainer builds, but no binding exposes it. Python train_em runs _em_iterate;
@@ -626,6 +628,8 @@ weaknesses:
       - packages/python/goldenmatch/tests/test_fs_em_kernel_equivalence.py
       - packages/typescript/goldenmatch/src/core/probabilistic.ts
       - packages/typescript/goldenmatch/src/core/pipeline.ts
+      - packages/rust/extensions/fs-wasm/src/lib.rs
+      - packages/typescript/goldenmatch/tests/parity/fs-em-iterate.parity.test.ts
 
   - id: survivorship-strategy-semantics-fanned-out
     tenet: T1
