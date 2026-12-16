@@ -31,7 +31,7 @@ import {
   type PipeProfile,
   type PlannerInput,
 } from "../autoconfigPlanner.js";
-import { buildRepairPlan, type Finding, type ColumnInput } from "../repair.js";
+import { buildRepairPlanPure, type Finding, type ColumnInput } from "../repair.js";
 
 interface StubStage {
   info: StageInfo;
@@ -266,5 +266,5 @@ export function bandOfJsonPure(inputStr: string): string {
 
 export function buildRepairPlanJsonPure(inputStr: string): string {
   const arg = JSON.parse(inputStr) as { findings?: Finding[]; columns?: ColumnInput[] };
-  return JSON.stringify(buildRepairPlan(arg.findings ?? [], arg.columns ?? []));
+  return JSON.stringify(buildRepairPlanPure(arg.findings ?? [], arg.columns ?? []));
 }

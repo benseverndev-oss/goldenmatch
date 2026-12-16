@@ -2358,6 +2358,7 @@ jobs:
             tests/parity/planner-parity.test.ts \
             tests/parity/planner-wasm-parity.test.ts \
             tests/parity/reroute-agreement.test.ts \
+            tests/parity/repair-wasm-routing.test.ts \
             tests/unit/wasm-backend.test.ts
 
   web_ui_e2e:
