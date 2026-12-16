@@ -1,4 +1,7 @@
-"""Pure repair-plan kernel — the SP2 mirror of goldenpipe-core/src/repair.rs.
+"""Repair-plan kernel — routed to goldenpipe-core/src/repair.rs, with this pure
+mirror as the fallback (no binding, ``GOLDENPIPE_NATIVE=0``, an input that cannot
+cross). ``_planner_json.build_repair_plan_json`` runs it under ``pure_python()`` so
+the parity gate measures the mirror, not the kernel.
 
 Deterministic, no I/O, no polars. Hand-rolled ASCII matchers (no regex) so the
 three surfaces are byte-identical by construction. See the design spec for the
@@ -148,7 +151,54 @@ def _lookup(check: str, tag: str | None) -> list[str] | None:
     return None
 
 
+def _kernel_payload(findings: list[dict], columns: list[dict]) -> dict | None:
+    """The fields the kernel reads, or ``None`` when an input cannot cross as-is.
+
+    goldenpipe-core's ``Finding`` / ``ColumnInput`` are typed (``column`` a string or
+    null, ``check`` and ``coarse_type`` strings, ``samples`` a list of strings), while
+    the Python mirror tolerates any value there. An input of another type would make
+    the kernel answer a parse error, so it plans in Python instead. ``message`` is
+    sent as ``str(message)``: the plan's ``reason`` is that string cut to 80 code
+    points on both sides, so the conversion is the Python mirror's own.
+    """
+    fs = []
+    for f in findings:
+        col = f.get("column")
+        check = f.get("check", "")
+        if not (col is None or isinstance(col, str)) or not isinstance(check, str):
+            return None
+        fs.append({"column": col, "check": check, "message": str(f.get("message", ""))})
+    cs = []
+    for c in columns:
+        name, coarse, samples = c["name"], c.get("coarse_type", ""), c.get("samples", [])
+        if not (isinstance(name, str) and isinstance(coarse, str)
+                and isinstance(samples, list) and all(isinstance(x, str) for x in samples)):
+            return None
+        cs.append({"name": name, "coarse_type": coarse, "samples": samples})
+    return {"findings": fs, "columns": cs}
+
+
+def _kernel_plan(findings: list[dict], columns: list[dict]) -> dict | None:
+    """goldenpipe-core's plan, or ``None`` to run the Python mirror below."""
+    from goldenpipe.core._planner_kernel import UNAVAILABLE, call, kernel
+
+    if kernel("build_repair_plan_json") is None:
+        return None
+    payload = _kernel_payload(findings, columns)
+    if payload is None:
+        return None
+    out = call("build_repair_plan_json", payload)
+    if out is UNAVAILABLE or "err" in out:  # e.g. a lone surrogate serde rejects
+        return None
+    return out
+
+
 def build_repair_plan(findings: list[dict], columns: list[dict]) -> dict:
+    """Suggest transforms per finding. goldenpipe-core decides when the native
+    binding is present; this module is the conformance-tested fallback."""
+    routed = _kernel_plan(findings, columns)
+    if routed is not None:
+        return routed
     tags: dict[str, str | None] = {}
     for c in columns:
         tags[c["name"]] = resolve_tag(c["name"], c.get("coarse_type", ""), c.get("samples", []))
