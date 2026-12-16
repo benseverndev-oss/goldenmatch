@@ -34,8 +34,8 @@ import {
   chiSquaredTest,
   benfordExpected,
   pearson,
-  cramersV,
 } from "../stats.js";
+import { cramersVEntry } from "../baseline/correlation.js";
 import { induceColumnGrammars } from "../baseline/patterns.js";
 // Lean registry only (a getter + type-erased import) — zero wasm bytes in the
 // default bundle. Populated via `enableGoldencheckWasm()` from the opt-in
@@ -754,24 +754,9 @@ function computeCorrelation(
   }
 
   if (method === "cramers_v") {
-    const contingency = new Map<string, Map<string, number>>();
-    let validCount = 0;
-    for (const row of data.rows) {
-      const a = row[colA];
-      const b = row[colB];
-      if (a === null || a === undefined || b === null || b === undefined) continue;
-      const aStr = String(a);
-      const bStr = String(b);
-      let bMap = contingency.get(aStr);
-      if (!bMap) {
-        bMap = new Map<string, number>();
-        contingency.set(aStr, bMap);
-      }
-      bMap.set(bStr, (bMap.get(bStr) ?? 0) + 1);
-      validCount++;
-    }
-    if (validCount < MIN_ROWS) return null;
-    return cramersV(contingency);
+    // Python's drift `_compute_correlation` returns `_cramers_v(...).value`:
+    // the analyzer's own entry (bias-corrected, rounded, null when weak).
+    return cramersVEntry(data, colA, colB)?.value ?? null;
   }
 
   return null;
