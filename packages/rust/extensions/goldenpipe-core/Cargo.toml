@@ -20,4 +20,7 @@ serde = { version = "1", features = ["derive"] }
 # preserve_order => serde_json::Map is an insertion-ordered IndexMap, so passthrough
 # `config` maps echo in the SAME order Python json.dumps / JS JSON.stringify emit
 # (the cross-surface byte-parity requirement).
-serde_json = { version = "1", features = ["preserve_order"] }
+# float_roundtrip => a float parses back to the exact f64 the host sent. Without it
+# serde_json's fast parser can land one ulp off, so a plan's evidence came back
+# different from the input it echoed (found by the planner routing test).
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }

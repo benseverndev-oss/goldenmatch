@@ -43,6 +43,10 @@ match = ["goldenmatch>=1.2.0"]
 analysis = ["goldenanalysis>=0.1.0"]
 golden-suite = ["goldencheck>=0.5.0", "goldenflow>=0.1.0", "goldenmatch>=1.2.0", "goldenanalysis>=0.1.0"]
 tui = ["textual>=1.0"]
+# The planner's reference kernel (goldenpipe-core): with it installed, ordering,
+# routing, the built-in decisions and auto-config planning run in Rust; without it
+# the pure-Python planner (held to the same answers) runs.
+native = ["goldenpipe-native>=0.1.0"]
 api = ["fastapi>=0.110", "uvicorn>=0.30"]
 mcp = ["mcp>=1.28.1,<2"]
 agent = ["aiohttp>=3.14.3"]

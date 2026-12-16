@@ -2,9 +2,9 @@
 
 Mirrors ``goldenflow.core._native_loader``. The binding (Rust/PyO3, built from
 ``packages/rust/extensions/goldenpipe-native``) exposes ``goldenpipe-core`` — the
-REFERENCE planner kernel — to Python. It is NOT a runtime accelerator: the
-pure-Python planner stays the runtime; this loader exists so the parity gate can
-reach the kernel (and so a future reference-mode flip has the seam ready).
+REFERENCE planner kernel — to Python. The planner's runtime path reaches it through
+``core/_planner_kernel.py`` when it is present; the pure-Python planner is the
+fallback, held to the kernel's answers by the parity gate in ``tests/core/``.
 
 ``GOLDENPIPE_NATIVE`` env:
 - ``"0"``   -> force pure (never use native).

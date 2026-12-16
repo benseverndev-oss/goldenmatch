@@ -9,7 +9,8 @@ plan, RuntimeProfile + ComplexityProfile, traffic-light confidence) so the later
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+from typing import Any
 
 
 @dataclass(frozen=True)
@@ -67,8 +68,38 @@ GREEN_THRESHOLD = 0.7
 AMBER_THRESHOLD = 0.4
 
 
+def _kernel(symbol: str, payload: Any) -> Any:
+    """goldenpipe-core's answer, or ``UNAVAILABLE`` to run the Python body."""
+    from goldenpipe.core._planner_kernel import call
+
+    return call(symbol, payload)
+
+
+def _unavailable(out: Any) -> bool:
+    from goldenpipe.core._planner_kernel import UNAVAILABLE
+
+    return out is UNAVAILABLE
+
+
+def _plan_from_kernel(d: dict) -> PipePlan:
+    return PipePlan(
+        stages=tuple(PlannedStage(s["name"], s["config"]) for s in d["stages"]),
+        rule_name=d["rule_name"], confidence=d["confidence"], evidence=d["evidence"],
+    )
+
+
+def _plan_to_kernel(plan: PipePlan) -> dict:
+    return {
+        "stages": [{"name": s.name, "config": s.config} for s in plan.stages],
+        "rule_name": plan.rule_name, "confidence": plan.confidence, "evidence": plan.evidence,
+    }
+
+
 def band_of(confidence: float) -> str:
     """Map a confidence float to a traffic-light band (Rust-portable strings)."""
+    out = _kernel("band_of_json", confidence)
+    if not _unavailable(out):
+        return out
     if confidence >= GREEN_THRESHOLD:
         return "green"
     if confidence >= AMBER_THRESHOLD:
@@ -106,8 +137,16 @@ def plan_pipeline(
     inp: PlannerInput,
     rules: Sequence[PipePlannerRule] | None = None,
 ) -> PipePlan:
-    """First matching rule's action builds the plan; else the default shape."""
+    """First matching rule's action builds the plan; else the default shape.
+
+    With the default rules, goldenpipe-core decides (the rule table below is its
+    Python fallback). Caller-supplied ``rules`` always run here.
+    """
     if rules is None:
+        out = _kernel("plan_pipeline_json",
+                      {"runtime": asdict(inp.runtime), "complexity": asdict(inp.complexity)})
+        if not _unavailable(out):
+            return _plan_from_kernel(out)
         from goldenpipe.autoconfig_planner_rules import DEFAULT_RULES
         rules = DEFAULT_RULES
     for rule in rules:
@@ -131,6 +170,11 @@ def apply_scale_hints(plan: PipePlan, runtime: PipeProfile) -> PipePlan:
     ``dedupe_df(throughput=...)`` (auto-config + hint) rather than treating it as
     a full-config override.
     """
+    out = _kernel("apply_scale_hints_json",
+                  {"plan": _plan_to_kernel(plan), "runtime": asdict(runtime)})
+    if not _unavailable(out):
+        hinted = _plan_from_kernel(out)
+        return plan if hinted == plan else hinted  # a no-op hands back the input itself
     if runtime.n_rows < SCALE_ROUTE_MIN_ROWS:
         return plan
     if not any(s.name == "goldenmatch.dedupe" for s in plan.stages):

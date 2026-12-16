@@ -2,8 +2,9 @@
 
 Each ``*_json`` fn CALLS the real Resolver/Router/decisions/_auto_config and serializes
 to goldenpipe-core's exact JSON shapes, so the parity gate tests the actual planner
-(not a re-implementation). It does NOT run at pipeline runtime; ordering/validation/
-routing stay in the engine modules. Mirrors goldenpipe-core/src/json.rs.
+(not a re-implementation). Each runs under ``pure_python()``: the engine modules now
+reach the kernel first at runtime (``_planner_kernel``), and this face must keep
+measuring their Python fallback. Mirrors goldenpipe-core/src/json.rs.
 """
 from __future__ import annotations
 
@@ -25,6 +26,7 @@ from goldenpipe.autoconfig_planner import (
     PlannedStage as PlanStage,
 )
 from goldenpipe.compiler import ir as _ir
+from goldenpipe.core._planner_kernel import pure_python
 from goldenpipe.engine.resolver import (
     AmbiguousProducerError,
     CycleError,
@@ -76,6 +78,7 @@ def _planned_to_dict(p: Any) -> dict:
     return out
 
 
+@pure_python()
 def resolve_json(input_str: str) -> str:
     arg = json.loads(input_str)
     reg = _StubRegistry()
@@ -101,6 +104,7 @@ def resolve_json(input_str: str) -> str:
     return json.dumps({"ok": {"stages": [_planned_to_dict(p) for p in plan.stages]}})
 
 
+@pure_python()
 def apply_decision_json(input_str: str) -> str:
     arg = json.loads(input_str)
     d = arg["decision"]
@@ -138,6 +142,7 @@ _BUILTINS = {
 }
 
 
+@pure_python()
 def evaluate_builtin_json(input_str: str) -> str:
     arg = json.loads(input_str)
     fn = _BUILTINS.get(arg["name"])
@@ -151,6 +156,7 @@ def evaluate_builtin_json(input_str: str) -> str:
     return json.dumps({"skip": d.skip, "abort": d.abort, "insert": d.insert, "reason": d.reason})
 
 
+@pure_python()
 def auto_config_json(input_str: str) -> str:
     from goldenpipe.pipeline import Pipeline
 
@@ -166,6 +172,7 @@ def auto_config_json(input_str: str) -> str:
     return json.dumps({"pipeline": cfg.pipeline, "stages": stages, "decisions": cfg.decisions})
 
 
+@pure_python()
 def skip_if_falsy_json(input_str: str) -> str:
     return json.dumps(not json.loads(input_str))
 
@@ -194,6 +201,7 @@ def _plan_from_dict(d: dict) -> PipePlan:
     )
 
 
+@pure_python()
 def plan_pipeline_json(input_str: str) -> str:
     arg = json.loads(input_str)
     inp = PlannerInput(
@@ -203,6 +211,7 @@ def plan_pipeline_json(input_str: str) -> str:
     return json.dumps(_plan_to_dict(plan_pipeline(inp)))
 
 
+@pure_python()
 def apply_scale_hints_json(input_str: str) -> str:
     arg = json.loads(input_str)
     plan = _plan_from_dict(arg["plan"])
@@ -210,16 +219,19 @@ def apply_scale_hints_json(input_str: str) -> str:
     return json.dumps(_plan_to_dict(apply_scale_hints(plan, runtime)))
 
 
+@pure_python()
 def band_of_json(input_str: str) -> str:
     return json.dumps(band_of(json.loads(input_str)))
 
 
+@pure_python()
 def build_repair_plan_json(s: str) -> str:
     arg = json.loads(s)
     out = _repair.build_repair_plan(arg.get("findings", []), arg.get("columns", []))
     return json.dumps(out)
 
 
+@pure_python()
 def lower_json(s: str) -> str:
     a = json.loads(s)
     nodes, nid = _ir.lower(
@@ -228,6 +240,7 @@ def lower_json(s: str) -> str:
     return json.dumps({"nodes": nodes, "next_id": nid})
 
 
+@pure_python()
 def provenance_json(s: str) -> str:
     from goldenpipe.compiler.provenance import provenance
     return json.dumps(provenance(json.loads(s)))

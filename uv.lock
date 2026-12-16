@@ -1582,6 +1582,9 @@ match = [
 mcp = [
     { name = "mcp" },
 ]
+native = [
+    { name = "goldenpipe-native" },
+]
 tui = [
     { name = "textual" },
 ]
@@ -1600,6 +1603,7 @@ requires-dist = [
     { name = "goldenmatch", marker = "extra == 'golden-suite'", editable = "packages/python/goldenmatch" },
     { name = "goldenmatch", marker = "extra == 'match'", editable = "packages/python/goldenmatch" },
     { name = "goldenpipe", extras = ["golden-suite", "tui", "api", "mcp", "agent"], marker = "extra == 'all'", editable = "packages/python/goldenpipe" },
+    { name = "goldenpipe-native", marker = "extra == 'native'", specifier = ">=0.1.0" },
     { name = "httpx", marker = "extra == 'dev'", specifier = ">=0.27" },
     { name = "infermap", editable = "packages/python/infermap" },
     { name = "mcp", marker = "extra == 'mcp'", specifier = ">=1.28.1,<2" },
@@ -1616,7 +1620,20 @@ requires-dist = [
     { name = "typer", specifier = ">=0.12" },
     { name = "uvicorn", marker = "extra == 'api'", specifier = ">=0.30" },
 ]
-provides-extras = ["check", "flow", "match", "analysis", "golden-suite", "tui", "api", "mcp", "agent", "all", "dev"]
+provides-extras = ["check", "flow", "match", "analysis", "golden-suite", "tui", "native", "api", "mcp", "agent", "all", "dev"]
+
+[[package]]
+name = "goldenpipe-native"
+version = "0.1.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/42/d3/614a059a8e79dc8154711d1aaa5c20b64fbd8db25f48f3bb8b8af201db70/goldenpipe_native-0.1.0.tar.gz", hash = "sha256:28328288a076194b03dc30de508afbdcda4f02a129eca7bc128629c2cfbcfa86", size = 29713, upload-time = "2026-08-16T00:20:48.331Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/d8/5a/97e2229d4e30a74b63e960a9a4816845755959b0de5a3f2d79a97e7c5af0/goldenpipe_native-0.1.0-cp311-abi3-macosx_10_12_x86_64.whl", hash = "sha256:cf8868b8f74521c5cd7e2cfd5f96bddfac8b6ca23c1ca4d2e5aa5e6eba8e12f1", size = 414425, upload-time = "2026-08-16T00:20:42.467Z" },
+    { url = "https://files.pythonhosted.org/packages/e4/eb/31035cf3318630e29c313e317789e991a044d94e9b425ed4838a9db55495/goldenpipe_native-0.1.0-cp311-abi3-macosx_11_0_arm64.whl", hash = "sha256:301bce55b354f8413b070b4d52610df7fe7a3e9cac51779bedbad1d5a0e02e2f", size = 401587, upload-time = "2026-08-16T00:20:44.106Z" },
+    { url = "https://files.pythonhosted.org/packages/35/7e/6e38ec34f6a59c6a4696e4148451824197955e84b3a075334b9951826db3/goldenpipe_native-0.1.0-cp311-abi3-manylinux_2_28_aarch64.whl", hash = "sha256:8fe36ca74fcd6039530f7e50ea96b244f7d6de28bbb90cec7f7059221ba517d9", size = 440270, upload-time = "2026-08-16T00:20:45.325Z" },
+    { url = "https://files.pythonhosted.org/packages/55/78/a06278ff76fe7f8719e21f0b23948a1a4135cb289bf3de0e4b8d7f68b47c/goldenpipe_native-0.1.0-cp311-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:392f0d084e9251400681bc30c59b66cfccf8db59f08fb53358a877372a7d1471", size = 451067, upload-time = "2026-08-16T00:20:46.381Z" },
+    { url = "https://files.pythonhosted.org/packages/e9/b5/711acc8e65c0bd4a18d5b70834133c3e8bdbbf1ae4ee24e6cb2cdb872593/goldenpipe_native-0.1.0-cp311-abi3-win_amd64.whl", hash = "sha256:6a2b3ce21d4d446d5aab53fe3750fc209bcaba5ca371792efb7a9515b8fa20f7", size = 315356, upload-time = "2026-08-16T00:20:47.402Z" },
+]
 
 [[package]]
 name = "goldensuite-mcp"
