@@ -555,7 +555,10 @@ jobs:
     timeout-minutes: 60
     services:
       postgres:
-        image: postgres:16
+        # Docker's official image via its AWS ECR Public mirror: anonymous Docker Hub
+        # pulls are rate limited (429), which failed this service twice in a row
+        # in the merge queue on 2026-12-16.
+        image: public.ecr.aws/docker/library/postgres:16
         env:
           POSTGRES_PASSWORD: bench
           POSTGRES_DB: postgres
@@ -637,7 +640,10 @@ jobs:
     timeout-minutes: 60
     services:
       postgres:
-        image: postgres:16
+        # Docker's official image via its AWS ECR Public mirror: anonymous Docker Hub
+        # pulls are rate limited (429), which failed this service twice in a row
+        # in the merge queue on 2026-12-16.
+        image: public.ecr.aws/docker/library/postgres:16
         env:
           POSTGRES_PASSWORD: bench
           POSTGRES_DB: postgres
