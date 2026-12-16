@@ -147,6 +147,187 @@ pub fn estimate_u_from_counts(
         .collect()
 }
 
+/// What one column of an EM level matrix is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EmColumnKind {
+    /// A comparison field: `m` starts at the exponential prior `2^k`, normalised.
+    Comparison,
+    /// A negative-evidence dimension, levels `[fired, not_fired]`: a true match
+    /// rarely fires it, so `m` starts at `[0.05, 0.95]`.
+    NegativeEvidence,
+}
+
+/// One column of the EM iteration.
+#[derive(Debug, Clone, Copy)]
+pub struct EmColumn {
+    pub n_levels: usize,
+    pub kind: EmColumnKind,
+    /// Conditioned out of every pair (a blocking field): `m` keeps its prior and
+    /// the column is left out of the M-step and the convergence check.
+    pub fixed: bool,
+}
+
+/// Inputs to [`em_iterate`]. The matrices are row-major, `n_rows x columns.len()`.
+pub struct EmIterInput<'a> {
+    pub columns: &'a [EmColumn],
+    /// Fixed `u` per column (EM updates `m` only).
+    pub u_probs: &'a [Vec<f64>],
+    /// Levels; `-1` is unobserved and carries no evidence (#1819).
+    pub levels: &'a [i32],
+    /// `true` where the pair's blocking pass conditioned this column out (#1835).
+    pub conditioned: &'a [bool],
+    /// Per-row weight: 1 for a sampled pair, the count for a collapsed row.
+    /// `None` is all ones.
+    pub weights: Option<&'a [f64]>,
+    /// The sum of the weights.
+    pub total_weight: f64,
+    /// Semi-supervised anchors: `(row, posterior)` pins that row's posterior
+    /// every iteration. Later entries win.
+    pub clamp: &'a [(usize, f64)],
+    pub params: &'a EmParams,
+}
+
+/// What [`em_iterate`] learns.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EmIterOutput {
+    pub m_probs: Vec<Vec<f64>>,
+    pub p_match: f64,
+    pub converged: bool,
+    pub iterations: usize,
+}
+
+fn m_prior(c: &EmColumn) -> Vec<f64> {
+    match c.kind {
+        EmColumnKind::Comparison => {
+            let raw: Vec<f64> = (0..c.n_levels).map(|k| (1u64 << k) as f64).collect();
+            let s: f64 = raw.iter().sum();
+            raw.iter().map(|r| r / s).collect()
+        }
+        EmColumnKind::NegativeEvidence => vec![0.05, 0.95],
+    }
+}
+
+/// The Fellegi-Sunter EM iteration: seed `m`, then alternate E and M steps with
+/// `u` fixed until the largest change in a learnable `m` falls under
+/// `params.convergence`. The one implementation every trainer calls: the
+/// sampled trainer (one row per pair), the counted trainer (one row per distinct
+/// vector, weighted by its count) and the Python fallback in
+/// `goldenmatch.core.probabilistic._em_iterate`, which must agree with it.
+///
+/// Sums run over rows in order, so the result is deterministic. It agrees with
+/// the numpy fallback to rounding (numpy sums pairwise), not bit for bit.
+pub fn em_iterate(inp: &EmIterInput) -> EmIterOutput {
+    let cols = inp.columns;
+    let nc = cols.len();
+    let nrows = inp.levels.len().checked_div(nc).unwrap_or(0);
+    let at = |i: usize, j: usize| i * nc + j;
+    let eligible = |i: usize, j: usize| inp.levels[at(i, j)] >= 0 && !inp.conditioned[at(i, j)];
+
+    let mut m_probs: Vec<Vec<f64>> = cols.iter().map(m_prior).collect();
+    let log_u: Vec<Vec<f64>> = inp
+        .u_probs
+        .iter()
+        .map(|u| u.iter().map(|x| x.max(FLOOR).ln()).collect())
+        .collect();
+    let mut p_match = P_MATCH_INIT;
+    let mut converged = false;
+    let mut iterations = 0usize;
+    let mut wp = vec![0.0f64; nrows];
+
+    for it in 0..inp.params.max_iterations {
+        iterations = it + 1;
+        let old_m = m_probs.clone();
+        let log_m: Vec<Vec<f64>> = m_probs
+            .iter()
+            .map(|m| m.iter().map(|x| x.max(FLOOR).ln()).collect())
+            .collect();
+        let log_p = p_match.max(FLOOR).ln();
+        let log_q = (1.0 - p_match).max(FLOOR).ln();
+
+        // E-step: posterior P(match | row), fields summed left to right.
+        for (i, slot) in wp.iter_mut().enumerate() {
+            let mut lm = 0.0f64;
+            let mut lu = 0.0f64;
+            for j in 0..nc {
+                if eligible(i, j) {
+                    let l = inp.levels[at(i, j)] as usize;
+                    lm += log_m[j][l];
+                    lu += log_u[j][l];
+                }
+            }
+            let a = log_p + lm;
+            let b = log_q + lu;
+            let mx = a.max(b);
+            let (ea, eb) = ((a - mx).exp(), (b - mx).exp());
+            *slot = ea / (ea + eb);
+        }
+        for &(i, v) in inp.clamp {
+            if i < nrows {
+                wp[i] = v;
+            }
+        }
+        if let Some(w) = inp.weights {
+            for (slot, wi) in wp.iter_mut().zip(w) {
+                *slot *= wi;
+            }
+        }
+
+        // M-step: p_match and every learnable m (u stays fixed).
+        let total_match: f64 = wp.iter().sum();
+        p_match = (total_match / inp.total_weight).max(SMOOTH);
+        for (j, c) in cols.iter().enumerate() {
+            if c.fixed {
+                continue;
+            }
+            let nl = c.n_levels;
+            let mut elig_match = 0.0f64;
+            let mut sums = vec![0.0f64; nl];
+            for (i, w) in wp.iter().enumerate() {
+                if eligible(i, j) {
+                    elig_match += w;
+                    sums[inp.levels[at(i, j)] as usize] += w;
+                }
+            }
+            m_probs[j] = sums
+                .iter()
+                .map(|s| (s + SMOOTH) / (elig_match + nl as f64 * SMOOTH))
+                .collect();
+        }
+
+        let mut max_delta = 0.0f64;
+        for (j, c) in cols.iter().enumerate() {
+            if c.fixed {
+                continue;
+            }
+            for k in 0..c.n_levels {
+                max_delta = max_delta.max((m_probs[j][k] - old_m[j][k]).abs());
+            }
+        }
+        if max_delta < inp.params.convergence {
+            converged = true;
+            break;
+        }
+    }
+    EmIterOutput {
+        m_probs,
+        p_match,
+        converged,
+        iterations,
+    }
+}
+
+fn comparison_columns(fields: &[EmField], always: &[bool]) -> Vec<EmColumn> {
+    fields
+        .iter()
+        .zip(always)
+        .map(|(f, &fixed)| EmColumn {
+            n_levels: f.n_levels,
+            kind: EmColumnKind::Comparison,
+            fixed,
+        })
+        .collect()
+}
+
 /// Train from COUNTED comparison vectors -- the distributed shape.
 ///
 /// The E-step reads only the comparison vector, so pairs sharing one are
@@ -183,85 +364,26 @@ pub fn train_em_from_counts(
         }
     }
 
-    let mut m_probs: Vec<Vec<f64>> = fields
-        .iter()
-        .map(|f| {
-            let raw: Vec<f64> = (0..f.n_levels).map(|k| (1u64 << k) as f64).collect();
-            let s: f64 = raw.iter().sum();
-            raw.iter().map(|r| r / s).collect()
-        })
+    let levels: Vec<i32> = patterns.iter().flatten().copied().collect();
+    let cond: Vec<bool> = (0..nrows)
+        .flat_map(|_| conditioned.iter().copied())
         .collect();
-
-    let mut p_match = P_MATCH_INIT;
-    let mut converged = false;
-    let mut iterations = 0usize;
-
-    for it in 0..params.max_iterations {
-        iterations = it + 1;
-        let old_m = m_probs.clone();
-
-        // E-step, then weight each row's posterior by its count.
-        let mut wp = vec![0.0f64; nrows];
-        for i in 0..nrows {
-            let mut log_m = 0.0f64;
-            let mut log_u = 0.0f64;
-            for j in 0..nf {
-                let lvl = patterns[i][j];
-                if lvl >= 0 && !conditioned[j] {
-                    let l = lvl as usize;
-                    log_m += m_probs[j][l].max(FLOOR).ln();
-                    log_u += u_probs[j][l].max(FLOOR).ln();
-                }
-            }
-            let log_match = p_match.max(FLOOR).ln() + log_m;
-            let log_non = (1.0 - p_match).max(FLOOR).ln() + log_u;
-            let mx = log_match.max(log_non);
-            let e_m = (log_match - mx).exp();
-            let e_n = (log_non - mx).exp();
-            wp[i] = (e_m / (e_m + e_n)) * counts[i];
-        }
-
-        let total_match: f64 = wp.iter().sum();
-        p_match = (total_match / total_weight).max(SMOOTH);
-
-        for j in 0..nf {
-            if always[j] {
-                continue;
-            }
-            let nl = fields[j].n_levels;
-            let mut elig_match = 0.0f64;
-            for i in 0..nrows {
-                if patterns[i][j] >= 0 {
-                    elig_match += wp[i];
-                }
-            }
-            let mut new_m = vec![0.0f64; nl];
-            for (lvl, slot) in new_m.iter_mut().enumerate() {
-                let mut s = 0.0f64;
-                for i in 0..nrows {
-                    if patterns[i][j] >= 0 && patterns[i][j] as usize == lvl {
-                        s += wp[i];
-                    }
-                }
-                *slot = (s + SMOOTH) / (elig_match + nl as f64 * SMOOTH);
-            }
-            m_probs[j] = new_m;
-        }
-
-        let mut max_delta = 0.0f64;
-        for j in 0..nf {
-            if always[j] {
-                continue;
-            }
-            for k in 0..fields[j].n_levels {
-                max_delta = max_delta.max((m_probs[j][k] - old_m[j][k]).abs());
-            }
-        }
-        if max_delta < params.convergence {
-            converged = true;
-            break;
-        }
-    }
+    let columns = comparison_columns(fields, &always);
+    let EmIterOutput {
+        m_probs,
+        p_match,
+        converged,
+        iterations,
+    } = em_iterate(&EmIterInput {
+        columns: &columns,
+        u_probs: &u_probs,
+        levels: &levels,
+        conditioned: &cond,
+        weights: Some(counts),
+        total_weight,
+        clamp: &[],
+        params,
+    });
 
     let match_weights = weights_from(fields, &always, &m_probs, &u_probs);
     EmOutput {
@@ -426,92 +548,24 @@ pub fn train_em_core(
         }
     }
 
-    // ── m init: exponential prior 2^k, normalised ──
-    let mut m_probs: Vec<Vec<f64>> = fields
-        .iter()
-        .map(|f| {
-            let raw: Vec<f64> = (0..f.n_levels).map(|k| (1u64 << k) as f64).collect();
-            let s: f64 = raw.iter().sum();
-            raw.iter().map(|r| r / s).collect()
-        })
-        .collect();
-
-    let mut p_match = P_MATCH_INIT;
-    let mut converged = false;
-    let mut iterations = 0usize;
-
-    // ── Step 2: EM iterations (update m only; u fixed) ──
-    for it in 0..params.max_iterations {
-        iterations = it + 1;
-        let old_m = m_probs.clone();
-
-        // E-step: posterior P(match | comparison vector), per pair.
-        let mut post = vec![0.0f64; npairs];
-        for i in 0..npairs {
-            let mut log_m = 0.0f64;
-            let mut log_u = 0.0f64;
-            for j in 0..nf {
-                let lvl = blocked_levels[i][j];
-                if lvl >= 0 && !conditioned[i][j] {
-                    let l = lvl as usize;
-                    log_m += m_probs[j][l].max(FLOOR).ln();
-                    log_u += u_probs[j][l].max(FLOOR).ln();
-                }
-            }
-            let log_match = p_match.max(FLOOR).ln() + log_m;
-            let log_non = (1.0 - p_match).max(FLOOR).ln() + log_u;
-            let mx = log_match.max(log_non);
-            let e_m = (log_match - mx).exp();
-            let e_n = (log_non - mx).exp();
-            post[i] = e_m / (e_m + e_n);
-        }
-
-        // M-step: update p_match and m (u stays fixed).
-        let total_match: f64 = post.iter().sum();
-        p_match = (total_match / npairs as f64).max(SMOOTH);
-
-        for j in 0..nf {
-            if always[j] {
-                continue; // fixed field: no m update
-            }
-            let nl = fields[j].n_levels;
-            let mut elig_match = 0.0f64;
-            for i in 0..npairs {
-                if blocked_levels[i][j] >= 0 && !conditioned[i][j] {
-                    elig_match += post[i];
-                }
-            }
-            let mut new_m = vec![0.0f64; nl];
-            for (lvl, slot) in new_m.iter_mut().enumerate() {
-                let mut s = 0.0f64;
-                for i in 0..npairs {
-                    if blocked_levels[i][j] >= 0
-                        && !conditioned[i][j]
-                        && blocked_levels[i][j] as usize == lvl
-                    {
-                        s += post[i];
-                    }
-                }
-                *slot = (s + SMOOTH) / (elig_match + nl as f64 * SMOOTH);
-            }
-            m_probs[j] = new_m;
-        }
-
-        // Convergence: max |Δm| over learnable fields only.
-        let mut max_delta = 0.0f64;
-        for j in 0..nf {
-            if always[j] {
-                continue;
-            }
-            for k in 0..fields[j].n_levels {
-                max_delta = max_delta.max((m_probs[j][k] - old_m[j][k]).abs());
-            }
-        }
-        if max_delta < params.convergence {
-            converged = true;
-            break;
-        }
-    }
+    let levels: Vec<i32> = blocked_levels.iter().flatten().copied().collect();
+    let cond: Vec<bool> = conditioned.iter().flatten().copied().collect();
+    let columns = comparison_columns(fields, &always);
+    let EmIterOutput {
+        m_probs,
+        p_match,
+        converged,
+        iterations,
+    } = em_iterate(&EmIterInput {
+        columns: &columns,
+        u_probs: &u_probs,
+        levels: &levels,
+        conditioned: &cond,
+        weights: None,
+        total_weight: npairs as f64,
+        clamp: &[],
+        params,
+    });
 
     // ── Match weights: log2(m/u) for learnable fields; the fixed ramp otherwise ──
     let match_weights = weights_from(fields, &always, &m_probs, &u_probs);
@@ -708,5 +762,86 @@ mod tests {
         assert_eq!(out.match_weights[1], vec![-3.0, 3.0]);
         // field0 is learnable -> real log2(m/u) weights (not the linear prior).
         assert_ne!(out.match_weights[0], vec![-3.0, 3.0]);
+    }
+
+    #[test]
+    fn em_iterate_weights_equal_repeated_rows() {
+        // Two rows with weight 3 and 1 train the same model as four unweighted rows.
+        let cols = [
+            EmColumn {
+                n_levels: 3,
+                kind: EmColumnKind::Comparison,
+                fixed: false,
+            },
+            EmColumn {
+                n_levels: 2,
+                kind: EmColumnKind::NegativeEvidence,
+                fixed: false,
+            },
+        ];
+        let u = vec![vec![0.7, 0.2, 0.1], vec![0.2, 0.8]];
+        let params = EmParams::default();
+        let run = |levels: &[i32], w: Option<&[f64]>, total: f64| {
+            em_iterate(&EmIterInput {
+                columns: &cols,
+                u_probs: &u,
+                levels,
+                conditioned: &vec![false; levels.len()],
+                weights: w,
+                total_weight: total,
+                clamp: &[],
+                params: &params,
+            })
+        };
+        let weighted = run(&[2, 1, 0, 0], Some(&[3.0, 1.0]), 4.0);
+        let repeated = run(&[2, 1, 2, 1, 2, 1, 0, 0], None, 4.0);
+        assert_eq!(weighted.iterations, repeated.iterations);
+        for (a, b) in weighted
+            .m_probs
+            .iter()
+            .flatten()
+            .zip(repeated.m_probs.iter().flatten())
+        {
+            assert!((a - b).abs() < 1e-12, "{a} vs {b}");
+        }
+    }
+
+    #[test]
+    fn em_iterate_priors_fixed_columns_and_clamp() {
+        let cols = [
+            EmColumn {
+                n_levels: 2,
+                kind: EmColumnKind::Comparison,
+                fixed: true,
+            },
+            EmColumn {
+                n_levels: 2,
+                kind: EmColumnKind::NegativeEvidence,
+                fixed: true,
+            },
+        ];
+        let u = vec![vec![0.5, 0.5], vec![0.5, 0.5]];
+        let params = EmParams {
+            max_iterations: 3,
+            convergence: 0.0,
+        };
+        let out = em_iterate(&EmIterInput {
+            columns: &cols,
+            u_probs: &u,
+            levels: &[1, 0, 0, 1],
+            conditioned: &[false; 4],
+            weights: None,
+            total_weight: 2.0,
+            clamp: &[(0, 1.0), (1, 0.0)],
+            params: &params,
+        });
+        // Fixed columns keep their priors; the clamp sets p_match to 1/2.
+        assert_eq!(
+            out.m_probs,
+            vec![vec![1.0 / 3.0, 2.0 / 3.0], vec![0.05, 0.95]]
+        );
+        assert_eq!(out.p_match, 0.5);
+        assert_eq!(out.iterations, 3);
+        assert!(!out.converged);
     }
 }

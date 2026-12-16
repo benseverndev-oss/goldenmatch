@@ -136,6 +136,24 @@ match the fixture tolerance, since EM output feeds every probabilistic score.
 
 **Decision needed.** D2 below.
 
+**Done (step 3a, Python).** Three changes from the design above, each found in the code:
+- `_em_iterate` reads more than `train_em_core` takes: negative-evidence dimensions,
+  row weights and label-anchor clamps, with `u` passed in. So the kernel gained one
+  general `em_core::em_iterate` that covers all of it. `train_em_core` and
+  `train_em_from_counts` now delegate to it, which takes the kernel from two copies
+  of the loop to one, and the native binding is `em_iterate_native`.
+- The matrices cross as numpy arrays, not Arrow. They are already `int8` / `bool`
+  numpy at that point, and the binding reads them in place; building Arrow arrays
+  would add a conversion for nothing.
+- Measured: the iteration including its conversions runs 4.6 to 4.8 times faster
+  (median of 5: 18 to 4 ms at the default 10,000 sampled pairs, 1.9 to 0.4 s at
+  1,000,000), with identical iteration counts. The default trainer's sample does not
+  grow with the dataset, so a 100k/1M/5M row run would measure the same ~14 ms; it was
+  not dispatched. Kernel and numpy agree to 1.9e-15 on 60 random inputs covering every
+  input the loop reads, so F1 cannot move except on a pair tied exactly at a threshold.
+
+Step 3b (TS through `fs-wasm`) remains, and F2 stays open until it lands.
+
 ## 6. Step 4: one survivorship implementation
 
 **Goal.** Per-field survivorship semantics are owned by `survivorship-core`. Python

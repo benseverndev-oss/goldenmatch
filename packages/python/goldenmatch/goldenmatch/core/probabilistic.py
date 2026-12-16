@@ -23,7 +23,7 @@ import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 from itertools import combinations
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 
@@ -2199,7 +2199,21 @@ def _em_iterate(
     counted somewhere else (a cluster) and passed in as ``w``.
 
     Returns ``(m_probs, m_probs_ne, p_match, converged, iterations)``.
+
+    The kernel owns this loop (``score-core`` ``em_core::em_iterate``) and runs
+    it whenever the loaded wheel has ``em_iterate_native``; the numpy loop below
+    is the fallback and must agree with it to rounding. ``GOLDENMATCH_NATIVE=0``
+    forces the fallback.
     """
+    from goldenmatch.core._native_loader import native_enabled
+
+    if native_enabled("fs_em", "em_iterate_native"):
+        return _em_iterate_native(
+            mk, comp_matrix, ne_matrix, conditioned_mask, ne_conditioned_mask,
+            w, total_weight, ne_fields_em, u_probs, u_probs_ne,
+            always_conditioned, always_conditioned_ne,
+            label_clamp_idx, label_clamp_val, max_iterations, convergence,
+        )
     n_pairs = comp_matrix.shape[0]
     # Initialize m with strong priors (matches mostly agree at highest level)
     p_match = 0.02  # conservative prior
@@ -2358,6 +2372,72 @@ def _em_iterate(
 
     return m_probs, m_probs_ne, p_match, converged, iteration + 1
 
+
+
+def _em_iterate_native(
+    mk: MatchkeyConfig,
+    comp_matrix: Any,
+    ne_matrix: Any,
+    conditioned_mask: Any,
+    ne_conditioned_mask: Any,
+    w: Any,
+    total_weight: float,
+    ne_fields_em: list,
+    u_probs: dict[str, list[float]],
+    u_probs_ne: dict[str, list[float]],
+    always_conditioned: set,
+    always_conditioned_ne: set,
+    label_clamp_idx: Any,
+    label_clamp_val: Any,
+    max_iterations: int,
+    convergence: float,
+) -> tuple[dict, dict, float, bool, int]:
+    """:func:`_em_iterate` through the kernel: the comparison fields and the
+    negative-evidence dimensions go as one level matrix, fields first, which is
+    the order the numpy loop sums them in."""
+    from goldenmatch.core._native_loader import native_module
+
+    n_pairs = comp_matrix.shape[0]
+    n_ne = len(ne_fields_em)
+    levels = np.ascontiguousarray(
+        np.hstack([comp_matrix, ne_matrix[:, :n_ne]]) if n_ne else comp_matrix,
+        dtype=np.int8,
+    )
+    conditioned = np.ascontiguousarray(
+        np.hstack([conditioned_mask, ne_conditioned_mask[:, :n_ne]])
+        if n_ne else conditioned_mask,
+        dtype=np.bool_,
+    )
+    # FS fields always carry a name; cast rather than coerce, so the keys are
+    # exactly the ones the numpy loop uses.
+    names = cast("list[str]", [f.field for f in mk.fields])
+    clamp_rows: list[int] = []
+    clamp_values: list[float] = []
+    if label_clamp_idx is not None:
+        clamp_rows = [int(i) for i in label_clamp_idx]
+        clamp_values = [float(v) for v in label_clamp_val]
+    m_all, p_match, converged, iterations = native_module().em_iterate_native(
+        levels.reshape(n_pairs, -1),
+        conditioned.reshape(n_pairs, -1),
+        np.ascontiguousarray(w, dtype=np.float64),
+        float(total_weight),
+        [f.levels for f in mk.fields] + [2] * n_ne,
+        [False] * len(names) + [True] * n_ne,
+        [n in always_conditioned for n in names]
+        + [ne.field in always_conditioned_ne for ne in ne_fields_em],
+        [list(u_probs[n]) for n in names] + [list(u_probs_ne[ne.field]) for ne in ne_fields_em],
+        clamp_rows,
+        clamp_values,
+        int(max_iterations),
+        float(convergence),
+    )
+    m_probs = dict(zip(names, m_all[: len(names)]))
+    m_probs_ne = {ne.field: m for ne, m in zip(ne_fields_em, m_all[len(names):])}
+    if converged:
+        logger.info("EM converged after %d iterations (native)", iterations)
+    else:
+        logger.warning("EM did not converge after %d iterations (native)", iterations)
+    return m_probs, m_probs_ne, p_match, converged, iterations
 
 
 def _fs_em_counted_budget() -> int | None:
