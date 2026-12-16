@@ -1014,6 +1014,16 @@ export function ensembleScore(a: string, b: string): number {
 /**
  * Score two field values using the specified scorer.
  * Returns null if either value is null.
+ *
+ * The shared kernel owns every scorer it covers (score-core via score-wasm; the
+ * batteries `goldenmatch` entry registers it). One pair crosses the boundary
+ * here; callers with many pairs batch through `backend.scorePairs` instead (see
+ * `matchOne`). Measured 2026-12-16 (5 fresh processes, kernel already compiled):
+ * 1000 lone `scoreStrings` calls are neutral (0.96x), trainEM is 1.3x faster and
+ * zero-config dedupe 1.5-1.7x faster. The first kernel call in a process pays the
+ * one-time wasm compile (~18 ms) if nothing compiled it yet. Without a backend (the lean
+ * `goldenmatch/core` default) or for an uncovered scorer, `scoreFieldTs`
+ * answers, as the classified fallback.
  */
 export function scoreField(
   valA: string | null,
@@ -1021,7 +1031,19 @@ export function scoreField(
   scorer: string,
 ): number | null {
   if (valA === null || valB === null) return null;
+  const backend = getScorerBackend();
+  if (backend?.scorePairs !== undefined && WASM_COVERED_SCORERS.has(scorer)) {
+    return backend.scorePairs([valA], [valB], scorer)[0]!;
+  }
+  return scoreFieldTs(valA, valB, scorer);
+}
 
+/**
+ * The pure-TS scorers: the fallback `scoreField` takes without a kernel, and
+ * the reference the kernel parity tests compare against. Never consults the
+ * backend. Not part of the public API.
+ */
+export function scoreFieldTs(valA: string, valB: string, scorer: string): number | null {
   // Parameterized scorer: the mode rides the name (`array_intersect:overlap`),
   // so match by prefix before the exact-name switch (mirrors Python scoreField).
   if (scorer === "array_intersect" || scorer.startsWith("array_intersect:")) {

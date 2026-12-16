@@ -46,5 +46,9 @@ export async function instantiateBackend(bytes: Uint8Array): Promise<ScorerBacke
   // A second enableWasm() after disableWasm() re-instantiates a fresh module, so
   // the per-module injection runs against clean first-wins OnceLocks each time.
   injectScoreReferenceData(glue);
-  return scorerBackendFrom((v, sep, id) => glue.score_matrix(v, sep, id));
+  const pairs = glue.score_pairs;
+  return scorerBackendFrom(
+    (v, sep, id) => glue.score_matrix(v, sep, id),
+    typeof pairs === "function" ? (l, r, sep, id) => pairs(l, r, sep, id) : undefined,
+  );
 }

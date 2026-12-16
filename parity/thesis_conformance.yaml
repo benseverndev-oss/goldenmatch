@@ -723,12 +723,15 @@ weaknesses:
       although it exports dates, soundex, metaphone and phone_digits. goldencheck-core has
       freshness, sequence, age, correlation and denial-constraint checks that
       goldencheck-wasm does not export, so TS runs its own. infermap-core's Hungarian solver
-      is not exported to TS. TS per-pair scoreField / scorePair (match-one, explain, FS
-      comparison vectors) never use score-wasm, and blockingUnion.ts calls autoconfig-wasm
-      only in tests. Closes with plan step 5 (5c-5h).
+      is not exported to TS. blockingUnion.ts calls autoconfig-wasm only in tests. Closes
+      with plan step 5 (5c-5g). DONE (5h): TS scoreField routes every covered scorer to
+      score-wasm (score_pairs) when the batteries entry registers it, and matchOne scores
+      each covered field as one batch; tests/parity/score-pairs-routing.test.ts counts the
+      kernel calls.
     evidence:
       - packages/python/goldenflow/goldenflow/transforms/dates.py
       - packages/typescript/goldenmatch/src/core/scorer.ts
+      - packages/typescript/goldenmatch/tests/parity/score-pairs-routing.test.ts
       - packages/typescript/goldenmatch/src/core/blockingUnion.ts
 
   - id: autoconfig-matchkey-decisions-no-owner

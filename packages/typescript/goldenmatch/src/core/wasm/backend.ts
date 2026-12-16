@@ -159,6 +159,18 @@ export interface ScorerBackend {
    * nulls — `values` is already non-null strings).
    */
   scoreMatrix(values: readonly string[], scorerName: string): Float64Array;
+  /**
+   * Aligned pairs: `out[k] = score(left[k], right[k])`, one boundary crossing
+   * for the whole batch. Optional so a stub backend (tests) or an artifact built
+   * before it existed keeps working: without it, `scoreField` / `matchOne` stay
+   * on the pure-TS scorers. CONTRACT: `left.length === right.length >= 1`, no
+   * nulls (the caller filters them).
+   */
+  scorePairs?(
+    left: readonly string[],
+    right: readonly string[],
+    scorerName: string,
+  ): Float64Array;
 }
 
 import { kernelSlot } from "../kernelSlot.js";

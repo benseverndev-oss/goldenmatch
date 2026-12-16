@@ -67,8 +67,9 @@ whole reason the runtime takes `fallbackUrl` as a parameter.
 | `analysis-core` → goldenanalysis `histogram` / `quantile` | `histogram` / `quantile` | numeric arrays cross as **zero-copy `Float64Array`** + real Rust compute (quantile sorts); the Python native path measured 5.8–9.9x |
 
 The boundary is **batch-first**: a single crossing per NxN block / per array,
-never per-pair — per the perf-audit lesson that boundary cost dwarfs a single
-scorer. The swap is per-scorer: only covered ops route to WASM; everything else
+and `score_pairs` for aligned pairs (matchOne batches one call per field). A lone
+per-pair `scoreField` call also crosses, measured neutral against pure-TS on
+2026-12-16 (plan step 5h), so the kernel owns every covered scorer call. The swap is per-scorer: only covered ops route to WASM; everything else
 stays pure-TS even when enabled.
 
 ## The two gates
