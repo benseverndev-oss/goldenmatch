@@ -1,9 +1,9 @@
 {
-  "version": "3.25.0",
-  "commit": "88b8520f7",
-  "date": "2026-12-15",
-  "previous_swept_version": "3.24.0",
+  "version": "3.25.1",
+  "commit": "528a92914",
+  "date": "2026-12-16",
+  "previous_swept_version": "3.25.0",
   "note": "Set by the rollout-docs-sweep skill when a docs sweep completes for a release. The check_docs_sweep.py gate asserts version == current packages/python/goldenmatch version; bump this marker at the END of a docs sweep.",
-  "sweep_scope": "3.25.0 = the identity transition core (#3409-#3422): identity decisions and the steward-operation checks move to the Rust identity-core (Python via goldenmatch-native 0.3.0 with a pure-Python fallback, TS via identity-wasm), the deterministic-merge survivor fix (#3412) and the unknown-resolution rule for open conflicts. Prose: identity-graph.mdx gains the precise merge-winner rule, a 'one engine decides' paragraph, the unknown-verdict rule and the deterministic-merge survivor rule; typescript.mdx gains the goldenmatch-js 2.0.0 note that goldenmatch/core needs enableIdentityWasm() for identity. No CLI, MCP, REST or config surface changed, so generated references need nothing.",
+  "sweep_scope": "3.25.1 = one packaging change: goldenmatch requires goldenmatch-native >= 0.3.0 (#3429), so a plain install gets the Rust identity core. No prose surface changes; identity-graph.mdx already names native 0.3.0 as the version with the core (3.25.0 sweep).",
   "backlog_note": "NO FULL PROSE SWEEP HAS BEEN PERFORMED FOR 3.4.0..3.16.0. The gate script existed but was wired into no workflow, so the marker sat at 3.3.1 across 13 minor releases while nothing enforced it. It is now wired into ci.yml's docs_sweep job on goldenmatch release PRs. The marker was advanced to 3.16.0 to arm the gate rather than to claim those releases were swept, and 3.17.0's scoped sweep (above) does not discharge that backlog either. Delete this key at the first full sweep."
 }
