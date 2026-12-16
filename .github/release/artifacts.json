@@ -342,7 +342,8 @@
         "js"
       ],
       "build": {
-        "build_deps": true
+        "build_deps": true,
+        "build_wasm": true
       }
     },
     "goldenpipe-native": {

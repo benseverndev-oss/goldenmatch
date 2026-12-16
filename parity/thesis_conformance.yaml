@@ -699,15 +699,20 @@ weaknesses:
     # wheel. TS half (5b): repair.ts buildRepairPlan asks the wasm
     # build_repair_plan_json whenever a backend is registered, pure-TS as
     # fallback (tests/parity/repair-wasm-routing.test.ts counts kernel calls).
-    # Stays default_routed: false: goldenpipe TS wasm is opt-in (enableWasm();
-    # the artifact is built in CI, not shipped), and Python repair_host.py still
-    # calls the pure build_repair_plan. Flips when both route by default.
+    # Python repair (5x): repair.build_repair_plan (so repair_host and the scan
+    # stage) asks goldenpipe-core first, Python as fallback
+    # (tests/core/test_repair_kernel_routing.py counts kernel calls; kernel ~25%
+    # faster, pipeline wall unchanged). The npm package now ships the wasm
+    # (scripts/build_wasm.sh + build_wasm: true for goldenpipe-js; every tarball
+    # <=0.5.6 had none). Every Python default path routes to the core. Stays
+    # default_routed: false only because TS wasm is opt-in: enableWasm() is not
+    # called by default (~14 ms one-time cost; Ben's call). Flips when TS defaults on.
     detail: >-
-      goldenpipe-core implements the planner, resolver and decisions, and
-      tests/core/test_planner_parity.py holds it to Python through _planner_json.py. That
-      JSON face exists only for the gate ("does NOT run at pipeline runtime"), so the
-      Python planner is the only one that runs; TS repair.ts likewise never calls the
-      wasm build_repair_plan_json. Closes with plan step 5 (5a, 5b).
+      goldenpipe-core implements the planner, resolver, decisions and repair plan. Python
+      calls it on every default path when the native binding is present (pure Python is
+      the conformance-tested fallback). TS calls the wasm only after enableWasm(), which
+      is opt-in, so the TS default still plans in pure TS. Closes when TS defaults the
+      wasm on.
     evidence:
       - packages/python/goldenpipe/goldenpipe/core/_planner_json.py
       - packages/python/goldenpipe/goldenpipe/core/_native_loader.py
@@ -715,6 +720,9 @@ weaknesses:
       - packages/python/goldenpipe/tests/core/test_planner_kernel_routing.py
       - packages/typescript/goldenpipe/src/core/repair.ts
       - packages/typescript/goldenpipe/tests/parity/repair-wasm-routing.test.ts
+      - packages/python/goldenpipe/goldenpipe/repair.py
+      - packages/python/goldenpipe/tests/core/test_repair_kernel_routing.py
+      - packages/typescript/goldenpipe/scripts/build_wasm.sh
 
   - id: rust-kernels-with-no-caller
     tenet: T1

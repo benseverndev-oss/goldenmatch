@@ -16,6 +16,17 @@ Reads the edge-safe cores of the three siblings (confirm exported shapes in thei
 - `src/node/**` — Node-only: `csv.ts` (hand-rolled CSV reader), `run.ts` (`run(source)` file path), `loadConfig.ts` (YAML via optional `yaml` peer dep), `mcp/server.ts` (hand-rolled JSON-RPC 2.0 stdio MCP server, `goldenpipe-mcp` bin), `a2a/server.ts` (node:http A2A agent, port 8250), `api/server.ts` (node:http REST API, port 8000).
 - `src/cli.ts` — commander CLI (`run`, `stages`, `validate`, `init`, `mcp-serve`, `agent-serve`, `serve`).
 
+## WASM ships in the npm package (from the release after 0.5.6)
+
+The `goldenpipe-wasm` artifact is gitignored (CI-built), and the release build never
+built it, so **every tarball through 0.5.6 carries zero `.wasm`**: `enableWasm()`
+returns false for every npm user. Fixed the way goldenflow fixed it:
+`scripts/build_wasm.sh` (also the `goldenpipe_wasm` CI lane's build step) +
+`build_wasm: true` for `goldenpipe-js` in `.github/release/artifacts.json`, so
+`_build-js.yml` builds it before tsup, `scripts/copy_wasm_artifact.mjs` lands it in
+`dist/`, and the "WASM is in the tarball" step fails loud if it is dropped. The
+default stays pure-TS; `enableWasm()` costs ~15 ms once (Node 22, M-series).
+
 ## Static registry, not entry points
 
 Python discovers stages via importlib entry points. The TS port uses a STATIC registry: `buildDefaultRegistry()` in `adapters/index.ts` registers `load` + the three suite stages. Custom stages: `registry.register(stage(...))`.

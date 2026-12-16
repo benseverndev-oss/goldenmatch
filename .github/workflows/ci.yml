@@ -2317,8 +2317,8 @@ jobs:
     # home and the cross-surface planner drift gate; goldenpipe-core is the
     # single reference (fmt/clippy/test here too).
     #
-    # goldenpipe-wasm has no build_wasm.sh (like goldenflow-wasm): the build is
-    # inlined mirroring wasm_flow — cargo build wasm32 + wasm-bindgen-cli pinned
+    # The build is packages/typescript/goldenpipe/scripts/build_wasm.sh (also run
+    # by the npm release build): cargo build wasm32 + wasm-bindgen-cli pinned
     # to the version in the crate's Cargo.lock (a CLI/crate skew silently
     # produces broken JS glue). wasm-pack is avoided because the crate declares
     # wasm-bindgen under a cfg(target_arch="wasm32") table wasm-pack can't see.
@@ -2348,24 +2348,12 @@ jobs:
             cargo test   --manifest-path "packages/rust/extensions/$C/Cargo.toml"
           done
       - name: Build goldenpipe WASM artifact into the loader's artifacts/ dir
-        # Mirrors wasm_flow: cargo build wasm32 + wasm-bindgen-cli pinned from
-        # Cargo.lock, emitting goldenpipe_wasm_bg.wasm + .js where the loader
-        # resolves `./artifacts/goldenpipe_wasm_bg.wasm`.
-        run: |
-          set -euo pipefail
-          CRATE_DIR=packages/rust/extensions/goldenpipe-wasm
-          OUT_DIR=packages/typescript/goldenpipe/src/core/wasm/artifacts
-          cargo build --manifest-path "$CRATE_DIR/Cargo.toml" \
-            --target wasm32-unknown-unknown --release
-          WB_VER="$(grep -A1 '^name = "wasm-bindgen"$' "$CRATE_DIR/Cargo.lock" | grep '^version = ' | head -1 | sed -E 's/version = "([^"]+)"/\1/')"
-          if [ -z "$WB_VER" ]; then echo "could not resolve wasm-bindgen version from Cargo.lock" >&2; exit 1; fi
-          echo "Using wasm-bindgen $WB_VER"
-          if ! wasm-bindgen --version 2>/dev/null | grep -q "$WB_VER"; then
-            cargo install wasm-bindgen-cli --version "=$WB_VER" --locked
-          fi
-          wasm-bindgen \
-            "$CRATE_DIR/target/wasm32-unknown-unknown/release/goldenpipe_wasm.wasm" \
-            --target web --out-dir "$OUT_DIR" --out-name goldenpipe_wasm
+        # The same script the npm release build runs (build_wasm: true for
+        # goldenpipe-js), so this lane proves the shipped build: cargo build
+        # wasm32 + wasm-bindgen-cli pinned from Cargo.lock, emitting
+        # goldenpipe_wasm_bg.wasm + .js where the loader resolves
+        # `./artifacts/goldenpipe_wasm_bg.wasm`.
+        run: bash packages/typescript/goldenpipe/scripts/build_wasm.sh
       - name: Build shared wasm-runtime (the loader imports goldenmatch-wasm-runtime)
         run: pnpm --filter goldenmatch-wasm-runtime build
       - name: Build goldenpipe's sibling deps (adapters import goldencheck/goldenflow/goldenmatch)
