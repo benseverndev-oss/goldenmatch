@@ -12,7 +12,7 @@ import { dirname, resolve } from "node:path";
 const dist = resolve(dirname(fileURLToPath(import.meta.url)), "../../dist");
 const require = createRequire(import.meta.url);
 // Must match the key in src/core/goldencheckWasmBackend.ts.
-const SLOT = Symbol.for("goldenmatch-wasm-runtime:goldencheck.profiling.v1");
+const SLOT = Symbol.for("goldenmatch-wasm-runtime:goldencheck.profiling.v2");
 
 // Columns with a clean functional dependency (city -> state) so the FD
 // profiler has work to hand the kernel.

@@ -1,12 +1,14 @@
 /**
  * Correlation analyzer — Pearson (numeric-numeric) and Cramer's V (categorical-categorical).
  * TypeScript port of goldencheck/baseline/correlation.py.
- * Edge-safe: uses only stats.ts utilities, no external dependencies.
+ * The statistics are the goldencheck-core `pearson_r` / `chi2_contingency_stat`
+ * kernels (`checkKernels`): wasm when enabled, the pure-TS mirror otherwise.
+ * Edge-safe: no external dependencies.
  */
 
 import type { TabularData } from "../data.js";
 import type { CorrelationEntry } from "./models.js";
-import { pearson, cramersV } from "../stats.js";
+import { pearsonR, chi2ContingencyStat } from "../checkKernels.js";
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -38,30 +40,85 @@ function strength(value: number): "strong" | "moderate" | "weak" {
   return "weak";
 }
 
+function isConstant(values: Float64Array): boolean {
+  for (let i = 1; i < values.length; i++) if (values[i] !== values[0]) return false;
+  return true;
+}
+
+/**
+ * Bias-corrected Cramer's V (Bergsma & Wicher 2013) over a contingency table,
+ * exactly as Python's `_cramers_v`: chi2 from the `chi2_contingency_stat`
+ * kernel (Yates for 2x2), then the bias correction. Null when undefined.
+ */
+function cramersV(
+  contingency: ReadonlyMap<string, ReadonlyMap<string, number>>,
+  n: number,
+): number | null {
+  const rowKeys = [...contingency.keys()];
+  const colKeys: string[] = [];
+  const colIndex = new Map<string, number>();
+  for (const row of contingency.values()) {
+    for (const ck of row.keys()) {
+      if (!colIndex.has(ck)) {
+        colIndex.set(ck, colKeys.length);
+        colKeys.push(ck);
+      }
+    }
+  }
+  const r = rowKeys.length;
+  const k = colKeys.length;
+  if (r < 2 || k < 2) return null;
+
+  const matrix = new Float64Array(r * k);
+  rowKeys.forEach((rk, i) => {
+    for (const [ck, cnt] of contingency.get(rk)!) matrix[i * k + colIndex.get(ck)!] = cnt;
+  });
+  const chi2 = chi2ContingencyStat(matrix, r, k);
+  if (!Number.isFinite(chi2) || n === 0) return null;
+
+  const phi2 = chi2 / n;
+  const phi2Corr = Math.max(0, phi2 - ((k - 1) * (r - 1)) / (n - 1));
+  const rCorr = r - (r - 1) ** 2 / (n - 1);
+  const kCorr = k - (k - 1) ** 2 / (n - 1);
+  const denom = Math.min(kCorr - 1, rCorr - 1);
+  if (denom <= 0) return null;
+  const v = Math.sqrt(phi2Corr / denom);
+  return Number.isFinite(v) ? v : null;
+}
+
 function pearsonEntry(
   data: TabularData,
   colA: string,
   colB: string,
 ): CorrelationEntry | null {
-  // Get paired non-null numeric values
-  const aValues: number[] = [];
-  const bValues: number[] = [];
-
-  for (const row of data.rows) {
+  // Paired non-null numeric values, written straight into the typed arrays the
+  // kernel takes (no intermediate number[] copy).
+  const rows = data.rows;
+  const aBuf = new Float64Array(rows.length);
+  const bBuf = new Float64Array(rows.length);
+  let k = 0;
+  for (const row of rows) {
     const aRaw = row[colA];
     const bRaw = row[colB];
     if (aRaw === null || aRaw === undefined || bRaw === null || bRaw === undefined) continue;
     const a = Number(aRaw);
     const b = Number(bRaw);
     if (!Number.isFinite(a) || !Number.isFinite(b)) continue;
-    aValues.push(a);
-    bValues.push(b);
+    aBuf[k] = a;
+    bBuf[k] = b;
+    k++;
   }
 
-  if (aValues.length < MIN_ROWS) return null;
+  if (k < MIN_ROWS) return null;
+  const aValues = aBuf.subarray(0, k);
+  const bValues = bBuf.subarray(0, k);
 
-  const corr = pearson(aValues, bValues);
-  if (corr === null) return null;
+  // Zero-variance guard (Python: `np.std(...) == 0.0 -> None`): the kernel
+  // clamps an undefined r to -1, so a constant column must not reach it.
+  if (isConstant(aValues) || isConstant(bValues)) return null;
+
+  const corr = pearsonR(aValues, bValues);
+  if (!Number.isFinite(corr)) return null;
 
   const s = strength(corr);
   if (s === "weak") return null;
@@ -102,7 +159,7 @@ function cramersVEntry(
 
   if (validCount < MIN_ROWS) return null;
 
-  const v = cramersV(contingency);
+  const v = cramersV(contingency, validCount);
   if (v === null) return null;
 
   const s = strength(v);

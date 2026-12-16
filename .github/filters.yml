@@ -155,6 +155,9 @@ throughput:
   - '.github/workflows/ci.yml'
 python_goldencheck:
   - 'packages/python/goldencheck/**'
+  # The TS check-kernel vectors are Python-reference output; their freshness
+  # test (tests/core/test_check_kernel_vectors_fresh.py) lives in this leg.
+  - 'packages/typescript/goldencheck/tests/parity/fixtures/check_kernel_vectors.json'
 python_goldenflow:
   - 'packages/python/goldenflow/**'
   # Reference mode: the goldenflow matrix leg builds the native ext

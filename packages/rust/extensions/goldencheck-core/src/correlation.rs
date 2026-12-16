@@ -33,6 +33,12 @@ pub fn pearson_r(x: &dyn Array, y: &dyn Array) -> f64 {
         .as_any()
         .downcast_ref::<Float64Array>()
         .expect("pearson_r expects a Float64 y array");
+    pearson_r_slice(xa.values(), ya.values())
+}
+
+/// Slice twin of [`pearson_r`] for non-Arrow surfaces (`goldencheck-wasm`).
+/// Same arithmetic, same clamp, `NaN` for empty or length-mismatched input.
+pub fn pearson_r_slice(xa: &[f64], ya: &[f64]) -> f64 {
     let n = xa.len();
     if n == 0 || n != ya.len() {
         return f64::NAN;
@@ -42,8 +48,8 @@ pub fn pearson_r(x: &dyn Array, y: &dyn Array) -> f64 {
     let mut mean_x = 0.0f64;
     let mut mean_y = 0.0f64;
     for i in 0..n {
-        mean_x += xa.value(i);
-        mean_y += ya.value(i);
+        mean_x += xa[i];
+        mean_y += ya[i];
     }
     mean_x /= nf;
     mean_y /= nf;
@@ -52,8 +58,8 @@ pub fn pearson_r(x: &dyn Array, y: &dyn Array) -> f64 {
     let mut sxx = 0.0f64;
     let mut syy = 0.0f64;
     for i in 0..n {
-        let dx = xa.value(i) - mean_x;
-        let dy = ya.value(i) - mean_y;
+        let dx = xa[i] - mean_x;
+        let dy = ya[i] - mean_y;
         sxy += dx * dy;
         sxx += dx * dx;
         syy += dy * dy;
@@ -171,7 +177,10 @@ mod tests {
         // [[10,20],[30,40]]: expected 12,18,28,42; every |obs-exp| = 2 =>
         // Yates residual 1.5 => chi2 = 2.25*(1/12+1/18+1/28+1/42) = 0.446428...
         let m = [10.0, 20.0, 30.0, 40.0];
-        assert!(approx(chi2_contingency_stat(&m, 2, 2), 0.446_428_571_428_571_4));
+        assert!(approx(
+            chi2_contingency_stat(&m, 2, 2),
+            0.446_428_571_428_571_4
+        ));
     }
 
     #[test]

@@ -85,16 +85,55 @@ pub fn age_mismatch(
         ));
     }
 
+    Ok(scan(
+        n_rows,
+        |i| actual.is_null(i) || dob.is_null(i),
+        |i| actual.value(i),
+        |i| dob.value(i),
+        ref_epoch_days,
+    ))
+}
+
+/// Slice twin of [`age_mismatch`] for non-Arrow surfaces (`goldencheck-wasm`).
+/// `actual[i]` / `dob_epoch_days[i]` are `None` for null. Errors if the two
+/// differ in length.
+pub fn age_mismatch_slice(
+    actual: &[Option<f64>],
+    dob_epoch_days: &[Option<i32>],
+    ref_epoch_days: i64,
+) -> Result<AgeStats, ArrowError> {
+    if actual.len() != dob_epoch_days.len() {
+        return Err(ArrowError::InvalidArgumentError(
+            "age_mismatch: `actual` and `dob_epoch_days` differ in length".into(),
+        ));
+    }
+    Ok(scan(
+        actual.len(),
+        |i| actual[i].is_none() || dob_epoch_days[i].is_none(),
+        |i| actual[i].unwrap_or(0.0),
+        |i| dob_epoch_days[i].unwrap_or(0),
+        ref_epoch_days,
+    ))
+}
+
+/// The one per-row mismatch scan both entry points share.
+fn scan(
+    n_rows: usize,
+    is_null: impl Fn(usize) -> bool,
+    actual: impl Fn(usize) -> f64,
+    dob: impl Fn(usize) -> i32,
+    ref_epoch_days: i64,
+) -> AgeStats {
     let mut mismatch_count = 0usize;
     let mut sample_indices: Vec<usize> = Vec::new();
     for i in 0..n_rows {
-        if actual.is_null(i) || dob.is_null(i) {
+        if is_null(i) {
             continue;
         }
-        let expected = (ref_epoch_days - dob.value(i) as i64) as f64 / 365.25;
+        let expected = (ref_epoch_days - dob(i) as i64) as f64 / 365.25;
         // Polars orders NaN greater than everything, so `NaN > 2.0` is TRUE there;
         // Rust's native `NaN > 2.0` is false. Replicate Polars: NaN diff -> match.
-        let diff = (actual.value(i) - expected).abs();
+        let diff = (actual(i) - expected).abs();
         if diff.is_nan() || diff > 2.0 {
             mismatch_count += 1;
             if sample_indices.len() < 5 {
@@ -103,10 +142,10 @@ pub fn age_mismatch(
         }
     }
 
-    Ok(AgeStats {
+    AgeStats {
         mismatch_count,
         sample_indices,
-    })
+    }
 }
 
 #[cfg(test)]

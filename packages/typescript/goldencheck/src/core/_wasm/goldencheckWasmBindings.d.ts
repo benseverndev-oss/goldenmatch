@@ -6,6 +6,13 @@ export function gc_fd_violation_rows(det_json: string, dep_json: string): string
 export function gc_composite_key_search(columns_json: string, max_size: number, single_unique_json: string): string;
 export function gc_benford_leading_digits(values_json: string): string;
 export function gc_near_duplicate_clusters(values_json: string, min_similarity: number): string;
+export function gc_date_freshness(epoch_ms: Float64Array, now_ms: number): Float64Array;
+export function gc_sequence_analysis(values: Float64Array): Float64Array;
+export function gc_age_mismatch(actual: Float64Array, dob_days: Int32Array, valid: Uint8Array, ref_epoch_days: number): Float64Array;
+export function gc_pearson_r(x: Float64Array, y: Float64Array): number;
+export function gc_chi2_contingency_stat(values: Float64Array, nrows: number, ncols: number): number;
+export function gc_dc_row_evidence(cols: Uint32Array, nulls: Uint8Array, preds: Uint32Array, n_cols: number, n_rows: number, n: number): BigUint64Array;
+export function gc_dc_pair_evidence(cols: Uint32Array, nulls: Uint8Array, preds: Uint32Array, n_cols: number, n_rows: number, sample_idx: Uint32Array): BigUint64Array;
 export type SyncInitInput = BufferSource | WebAssembly.Module;
 export function initSync(
   module: { module: SyncInitInput } | SyncInitInput,

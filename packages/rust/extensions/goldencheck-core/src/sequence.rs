@@ -100,6 +100,13 @@ fn collect_i64(array: &dyn Array) -> Option<Vec<i64>> {
 /// `dtype`-gate + `total < 2: return`).
 pub fn sequence_analysis(array: &dyn Array) -> Option<SeqStats> {
     let vals = collect_i64(array)?;
+    sequence_analysis_slice(&vals)
+}
+
+/// Slice twin of [`sequence_analysis`] for non-Arrow surfaces
+/// (`goldencheck-wasm`): `vals` are the column's non-null integer values in row
+/// order. Returns `None` when there are fewer than two values.
+pub fn sequence_analysis_slice(vals: &[i64]) -> Option<SeqStats> {
     let count_nonnull = vals.len();
     if count_nonnull < 2 {
         return None;
