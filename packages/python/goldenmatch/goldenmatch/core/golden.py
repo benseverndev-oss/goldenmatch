@@ -609,10 +609,15 @@ def _stable_rid_expr(
     return rid.first()
 
 
-def _n_longest_expr(len_alias: str) -> pl.Expr:
-    """Members of a cluster whose value has the cluster's maximum length
-    (nulls have a null length and are not counted)."""
-    return (pl.col(len_alias) == pl.col(len_alias).max()).sum()
+def _unique_longest_expr(len_alias: str) -> pl.Expr:
+    """True when exactly one non-null member holds the cluster's longest value
+    (merge_field's ``_most_complete`` scores that 1.0, a length tie 0.7): the
+    second-longest length is absent or shorter than the longest. Measured
+    cheaper than counting ``len == max`` per group (one small per-group sort of
+    the lengths instead of a broadcast compare)."""
+    lens = pl.col(len_alias).drop_nulls().sort(descending=True)
+    second = lens.slice(1, 1).first()
+    return second.is_null() | (second < lens.first())
 
 
 def _build_golden_records_polars_native(
@@ -658,7 +663,9 @@ def _build_golden_records_polars_native(
             agg_exprs.append(
                 pl.col(col).drop_nulls().n_unique().alias(f"__nuniq_{col}__")
             )
-            agg_exprs.append(_n_longest_expr(len_col_aliases[col]).alias(f"__nlong_{col}__"))
+            agg_exprs.append(
+                _unique_longest_expr(len_col_aliases[col]).alias(f"__ulong_{col}__")
+            )
             if provenance:
                 # __row_id__ of the winning value -- IDENTICAL sort key, so the
                 # same physical row wins both (row-aligned provenance).
@@ -710,8 +717,8 @@ def _build_golden_records_polars_native(
         cluster_ids = batch["__cluster_id__"].to_list()
         val_arrays = {col: batch[f"__val_{col}__"].to_list() for col in user_cols}
         nuniq_arrays = {col: batch[f"__nuniq_{col}__"].to_list() for col in user_cols}
-        nlong_arrays = (
-            {col: batch[f"__nlong_{col}__"].to_list() for col in user_cols}
+        ulong_arrays = (
+            {col: batch[f"__ulong_{col}__"].to_list() for col in user_cols}
             if strategy == "most_complete" else None
         )
         rid_arrays = (
@@ -728,7 +735,7 @@ def _build_golden_records_polars_native(
                     conf = 0.0
                 elif nuniq <= 1:
                     conf = same_strategy_conf
-                elif nlong_arrays is not None and nlong_arrays[col][i] == 1:
+                elif ulong_arrays is not None and ulong_arrays[col][i]:
                     # merge_field's _most_complete: a unique longest is 1.0.
                     conf = same_strategy_conf
                 else:
@@ -824,7 +831,9 @@ def build_golden_records_df(
             agg_exprs.append(
                 pl.col(col).drop_nulls().n_unique().alias(f"__nuniq_{col}__")
             )
-            agg_exprs.append(_n_longest_expr(len_col_aliases[col]).alias(f"__nlong_{col}__"))
+            agg_exprs.append(
+                _unique_longest_expr(len_col_aliases[col]).alias(f"__ulong_{col}__")
+            )
     else:  # first_non_null
         agg_input = multi_df
         for col in user_cols:
@@ -851,7 +860,7 @@ def build_golden_records_df(
             .when(pl.col(f"__nuniq_{col}__") <= 1).then(pl.lit(same_strategy_conf))
         )
         if strategy == "most_complete":
-            e = e.when(pl.col(f"__nlong_{col}__") == 1).then(pl.lit(same_strategy_conf))
+            e = e.when(pl.col(f"__ulong_{col}__")).then(pl.lit(same_strategy_conf))
         return e.otherwise(pl.lit(diff_strategy_conf)).alias(f"__conf_{col}__")
 
     agg = agg.with_columns([_conf_expr(col) for col in user_cols])
@@ -868,7 +877,7 @@ def build_golden_records_df(
     drop_cols = (
         [f"__nuniq_{col}__" for col in user_cols]
         + [f"__conf_{col}__" for col in user_cols]
-        + ([f"__nlong_{col}__" for col in user_cols] if strategy == "most_complete" else [])
+        + ([f"__ulong_{col}__" for col in user_cols] if strategy == "most_complete" else [])
     )
     agg = agg.drop(drop_cols)
 
