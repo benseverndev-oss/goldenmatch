@@ -1,14 +1,19 @@
 /**
- * repair.ts — pure-TS repair-plan kernel. The SP2 TS mirror of
- * goldenpipe-core/src/repair.rs and goldenpipe/repair.py. Deterministic, no I/O,
- * no regex; hand-rolled ASCII matchers so the three surfaces are byte-identical
- * by construction.
+ * repair.ts — repair-plan kernel entry. `buildRepairPlan` is the guarded public
+ * entry: when a goldenpipe WASM backend is registered (`enableWasm()`), it asks
+ * goldenpipe-core's `build_repair_plan_json` (the single semantic owner);
+ * otherwise it runs `buildRepairPlanPure`, the classified pure-TS fallback (the
+ * SP2 TS mirror of goldenpipe-core/src/repair.rs and goldenpipe/repair.py).
+ * Deterministic, no I/O, no regex; hand-rolled ASCII matchers so the three
+ * surfaces are byte-identical by construction.
  *
  * BYTE-PARITY NOTE: JS strings are UTF-16, so `s.length`/`s[i]` count code
  * UNITS. Python `len`/indexing and Rust `.chars()` count code POINTS. Every
  * predicate here first spreads to a code-point array (`const cs = [...s]`) and
  * indexes/slices THAT — never the raw string.
  */
+
+import { getPipeWasmBackend } from "./wasm/backend.js";
 
 // coarse tags the host may supply
 const COARSE = new Set(["date", "email", "name", "phone", "zip"]);
@@ -225,7 +230,43 @@ export interface RepairPlan {
   repairs: Repair[];
 }
 
+/**
+ * Guarded public entry. Routes through goldenpipe-core (wasm) when a backend is
+ * registered, else the pure-TS fallback. Inputs are projected to the kernel's
+ * serde shape first (string `check` / `message`, absent `column` stays absent)
+ * so a loosely typed host finding cannot turn into a kernel parse error; the
+ * projection is exactly what the pure body reads (`?? ""`, `String(...)`).
+ */
 export function buildRepairPlan(findings: Finding[], columns: ColumnInput[]): RepairPlan {
+  const b = getPipeWasmBackend();
+  if (b === null) return buildRepairPlanPure(findings, columns);
+  const payload = {
+    findings: findings.map((f) => ({
+      column: typeof f.column === "string" ? f.column : null,
+      check: String(f.check ?? ""),
+      message: String(f.message ?? ""),
+    })),
+    columns: columns.map((c) => ({
+      name: c.name,
+      coarse_type: c.coarse_type ?? "",
+      samples: c.samples ?? [],
+    })),
+  };
+  const out = JSON.parse(b.buildRepairPlanJson(JSON.stringify(payload))) as
+    | RepairPlan
+    | { err: { kind: string; [k: string]: unknown } };
+  if ("err" in out) {
+    // A `parse` error means the payload holds something serde_json rejects that
+    // JS strings allow (a lone UTF-16 surrogate). The pure body handles it, so
+    // answer from the fallback rather than dropping the advisory plan.
+    if (out.err.kind === "parse") return buildRepairPlanPure(findings, columns);
+    throw new Error(`goldenpipe-wasm build_repair_plan error: ${JSON.stringify(out.err)}`);
+  }
+  return out;
+}
+
+/** The classified pure-TS fallback (no backend consulted). */
+export function buildRepairPlanPure(findings: Finding[], columns: ColumnInput[]): RepairPlan {
   const tags = new Map<string, string | null>();
   for (const c of columns) {
     tags.set(c.name, resolveTag(c.name, c.coarse_type ?? "", c.samples ?? []));
