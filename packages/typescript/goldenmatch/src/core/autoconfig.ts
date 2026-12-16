@@ -147,7 +147,7 @@ function nameMatches(name: string, patterns: readonly RegExp[]): boolean {
 // Column classification (authoritative: date > geo > name heuristics)
 // ---------------------------------------------------------------------------
 
-type ClassifiedKind =
+export type ClassifiedKind =
   | "email"
   | "phone"
   | "zip"
@@ -161,7 +161,8 @@ type ClassifiedKind =
   | "numeric"
   | "text";
 
-function classifyColumn(profile: ColumnProfile): ClassifiedKind {
+/** Exported for the cross-engine auto-config conformance test only. */
+export function classifyColumn(profile: ColumnProfile): ClassifiedKind {
   const name = profile.name;
 
   // Cardinality guard (spec §5.2) — a column where virtually every value is

@@ -92,6 +92,11 @@ $PY "$GM/scripts/emit_pprl_fixture.py"
 $PY "$GM/scripts/emit_resolve_fixture.py"
 $PY "$GM/scripts/emit_identity_conformance.py"
 
+echo "== goldenmatch: auto-config cross-engine conformance (decisions + controller verdict) =="
+# Pins its own env (GOLDENMATCH_NATIVE=0, memory off, wall budget lifted), so the
+# output is reproducible here without the native wheel.
+$PY "$GM/scripts/emit_autoconfig_conformance.py"
+
 echo "== goldenmatch: autoconfig-verify (allowlisted; regenerated for completeness) =="
 $PY "$GM/tests/parity/export_ts_fixtures.py"
 
