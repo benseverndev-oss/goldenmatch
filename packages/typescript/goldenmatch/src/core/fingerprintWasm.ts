@@ -11,7 +11,7 @@
  * onto this one core (for JSON-primitive-safe records; see that file).
  *
  * Edge-safe: no `node:*`. The wasm is inlined as base64 and instantiated
- * synchronously via `initSync`. The record crosses as a JSON object string and
+ * synchronously via `initSync` on first use. The record crosses as a JSON object string and
  * the 64-hex digest crosses back as a string — no typed-array marshaling.
  */
 import { initSync, fingerprint_json } from "./_wasm/fingerprintWasmBindings.js";
@@ -50,11 +50,13 @@ export function fingerprintJson(recordJson: string): string {
 /**
  * Route `record-fingerprint.ts::recordFingerprint` off its hand-written
  * canonicalizer onto the shared fingerprint-core kernel (for JSON-primitive-safe
- * records). Idempotent. Call `disableFingerprintWasm()` to revert (test
+ * records). Idempotent; the wasm compiles on the first fingerprint, not here, so
+ * the batteries `goldenmatch` entry can register it at import for free. If the
+ * wasm fails to load, `recordFingerprint` catches the throw and uses its
+ * pure-TS canonicalizer. Call `disableFingerprintWasm()` to revert (test
  * isolation / opt-out).
  */
 export function enableFingerprintWasm(): void {
-  ensureInit();
   setFingerprintWasmBackend({ fingerprintJson });
 }
 

@@ -67,7 +67,7 @@ test("batteries entry: importing `goldenmatch` registers exactly the default ker
   // A cache-busting query forces the batteries module body (the registration
   // side effect) to run again even if an earlier test imported it.
   await import(`${dist}/index.js?fresh=${Date.now()}`);
-  const DEFAULT_ON = new Set(["fsScore", "cluster", "scorer", "identity", "survivorship"]);
+  const DEFAULT_ON = new Set(["fsScore", "cluster", "scorer", "identity", "survivorship", "graph", "fingerprint", "suggest"]);
   for (const [name] of KERNELS) {
     if (DEFAULT_ON.has(name)) assert.notEqual(slot(name), null, `${name} should be on by default`);
     else assert.equal(slot(name), null, `${name} should stay opt-in`);
@@ -97,7 +97,7 @@ test("the batteries entry imports its sibling bundles instead of inlining a seco
   ]) {
     const src = readFileSync(`${dist}/${bundle}`, "utf8");
     const siblings = new Set([...src.matchAll(re)].map((m) => m[1]));
-    for (const name of ["index", "fsScore", "clusterWasm", "scoreWasm", "identityWasm", "survivorshipWasm"]) {
+    for (const name of ["index", "fsScore", "clusterWasm", "scoreWasm", "identityWasm", "survivorshipWasm", "graphWasm", "fingerprintWasm", "suggestWasm"]) {
       assert.ok(siblings.has(name), `${bundle} does not import ./core/${name}.${ext}`);
     }
     assert.ok(src.length < 16_384, `${bundle} is ${src.length} bytes: core got inlined again`);
