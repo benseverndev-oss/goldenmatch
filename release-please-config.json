@@ -214,7 +214,6 @@
     "packages/python/goldensuite-mcp": {
       "component": "goldensuite-mcp",
       "release-type": "python",
-      "release-as": "0.8.0",
       "extra-files": [
         {
           "type": "generic",
