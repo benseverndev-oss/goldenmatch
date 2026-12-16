@@ -19,6 +19,7 @@ export async function instantiateBackend(bytes: Uint8Array): Promise<InfermapBac
       srcValCount: number, tgtValCount: number, srcAvgLen: number, tgtAvgLen: number,
     ) => number;
     pattern_match_types: (samples: string[]) => Uint32Array;
+    linear_sum_assignment_flat: (cost: Float64Array, rows: number, cols: number) => Uint32Array;
   };
   await glue.default({ module_or_path: bytes });
   return {
@@ -42,5 +43,6 @@ export async function instantiateBackend(bytes: Uint8Array): Promise<InfermapBac
     profileScore: (sd, td, sn, tn, su, tu, sv, tv, sl, tl) =>
       glue.profile_score(sd, td, sn, tn, su, tu, sv, tv, sl, tl),
     patternMatchTypes: (samples) => Array.from(glue.pattern_match_types(samples)),
+    linearSumAssignment: (cost, rows, cols) => glue.linear_sum_assignment_flat(cost, rows, cols),
   };
 }

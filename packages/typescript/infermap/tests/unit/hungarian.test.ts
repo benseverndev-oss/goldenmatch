@@ -1,8 +1,13 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, afterEach } from "vitest";
 import {
   linearSumAssignment,
   optimalAssign,
 } from "../../src/core/assignment/hungarian.js";
+import { linearSumAssignmentPure } from "../../src/core/assignment/hungarian-pure.js";
+import {
+  setInfermapBackend,
+  type InfermapBackend,
+} from "../../src/core/wasm/backend.js";
 
 const totalCost = (
   matrix: number[][],
@@ -114,5 +119,59 @@ describe("optimalAssign (score-matrix wrapper)", () => {
     expect(out).toHaveLength(2);
     const sum = out.reduce((s, p) => s + p.score, 0);
     expect(sum).toBeCloseTo(1.85, 4);
+  });
+});
+
+// Routing seam (no wasm artifact needed): a stub backend that unpacks the flat
+// matrix and answers with the pure port proves linearSumAssignment packs the
+// matrix row-major, sends NaN for ragged holes, and maps the flat pair buffer
+// back, and that it crosses exactly once per non-empty call.
+describe("linearSumAssignment backend routing", () => {
+  afterEach(() => setInfermapBackend(null));
+
+  function stub(): { calls: Array<{ flat: number[]; rows: number; cols: number }> } {
+    const calls: Array<{ flat: number[]; rows: number; cols: number }> = [];
+    const be = {
+      linearSumAssignment(cost: Float64Array, rows: number, cols: number): Uint32Array {
+        const flat = Array.from(cost);
+        calls.push({ flat, rows, cols });
+        const m = Array.from({ length: rows }, (_, i) => flat.slice(i * cols, (i + 1) * cols));
+        const ps = linearSumAssignmentPure(m);
+        return Uint32Array.from(ps.flatMap((p) => [p.row, p.col]));
+      },
+    } as unknown as InfermapBackend;
+    setInfermapBackend(be);
+    return { calls };
+  }
+
+  it("routes through the backend and matches the pure answer", () => {
+    const { calls } = stub();
+    const cost = [
+      [10, 19, 8],
+      [10, 18, 7],
+      [13, 16, 9],
+    ];
+    const got = linearSumAssignment(cost);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ rows: 3, cols: 3, flat: cost.flat() });
+    setInfermapBackend(null);
+    expect(got).toEqual(linearSumAssignment(cost));
+  });
+
+  it("packs ragged rows as NaN and keeps the pure result", () => {
+    const { calls } = stub();
+    const cost = [[0.1, 0.5], [0.3], [0.2, 0.2]];
+    const got = linearSumAssignment(cost);
+    expect(calls[0]!.flat.slice(2, 4)).toEqual([0.3, Number.NaN]);
+    expect(got).toEqual(linearSumAssignmentPure(cost));
+  });
+
+  it("does not cross for empty input, and optimalAssign crosses once", () => {
+    const { calls } = stub();
+    expect(linearSumAssignment([])).toEqual([]);
+    expect(linearSumAssignment([[]])).toEqual([]);
+    expect(calls).toHaveLength(0);
+    optimalAssign([[0.9, 0.1], [0.1, 0.9]]);
+    expect(calls).toHaveLength(1);
   });
 });

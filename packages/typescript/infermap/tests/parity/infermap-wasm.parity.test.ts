@@ -10,14 +10,24 @@
  * logic, tie order) — WASM is the reference; surface it, don't skip it.
  */
 import { describe, it, expect, afterAll } from "vitest";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { scoreDomains } from "../../src/core/detect.js";
 import {
   enableInfermapWasm,
   disableInfermapWasm,
 } from "../../src/core/wasm/index.js";
-import { getInfermapBackend } from "../../src/core/wasm/backend.js";
+import {
+  getInfermapBackend,
+  setInfermapBackend,
+  type InfermapBackend,
+} from "../../src/core/wasm/backend.js";
+import {
+  linearSumAssignment,
+  optimalAssign,
+} from "../../src/core/assignment/hungarian.js";
+import { linearSumAssignmentPure } from "../../src/core/assignment/hungarian-pure.js";
+import { map } from "../../src/core/map.js";
 import { jaroWinklerSimilarity } from "../../src/core/util/string-distance.js";
 import { scorePair } from "../../src/core/scorers/initialism.js";
 import { _profileScorePure } from "../../src/core/scorers/profile.js";
@@ -183,4 +193,133 @@ d("infermap pattern-type-scorer WASM-vs-pure parity", () => {
       disableInfermapWasm();
     });
   }
+});
+
+// ---------------------------------------------------------------------------
+// Plan step 5f: Hungarian assignment routes to infermap-core::linear_sum_assignment
+// ---------------------------------------------------------------------------
+
+// The SAME oracle the Python pure port and the Rust kernel are pinned to
+// (packages/python/infermap/tests/test_assignment.py + test_native_parity.py).
+const ASSIGN_CASES: Array<{ cost: number[][]; pairs: number[][] }> = JSON.parse(
+  readFileSync(
+    fileURLToPath(
+      new URL("../../../../python/infermap/tests/fixtures/assignment_parity.json", import.meta.url),
+    ),
+    "utf-8",
+  ),
+);
+
+// Seeded mulberry32: deterministic tie-heavy matrices (costs drawn from a
+// handful of levels, so most matrices have several equally-optimal answers and
+// the tie-break is what's under test).
+function rng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function tieMatrix(r: () => number, rows: number, cols: number, levels: number, holes: boolean): number[][] {
+  return Array.from({ length: rows }, () =>
+    Array.from({ length: cols }, () => {
+      if (holes && r() < 0.05) return r() < 0.5 ? Number.NaN : Number.POSITIVE_INFINITY;
+      return Math.floor(r() * levels) / levels;
+    }),
+  );
+}
+
+const pairsOf = (ps: Array<{ row: number; col: number }>) => ps.map((p) => [p.row, p.col]);
+
+/** Wrap the real wasm backend so every linearSumAssignment crossing is counted:
+ *  a routed path that silently fell back to pure TS would leave this at 0. */
+function countingBackend(real: InfermapBackend): { be: InfermapBackend; calls: () => number } {
+  let n = 0;
+  const be: InfermapBackend = {
+    ...real,
+    linearSumAssignment(cost, rows, cols) {
+      n++;
+      return real.linearSumAssignment(cost, rows, cols);
+    },
+  };
+  return { be, calls: () => n };
+}
+
+d("infermap Hungarian WASM-vs-pure parity (kernel is reached)", () => {
+  afterAll(() => disableInfermapWasm());
+
+  it("every oracle case: routed linearSumAssignment == oracle, via the kernel", async () => {
+    expect(ASSIGN_CASES.length).toBeGreaterThan(0);
+    await enableInfermapWasm({ require: true });
+    const { be, calls } = countingBackend(getInfermapBackend()!);
+    setInfermapBackend(be);
+    for (const c of ASSIGN_CASES) {
+      expect(pairsOf(linearSumAssignment(c.cost))).toEqual(c.pairs);
+      expect(pairsOf(linearSumAssignmentPure(c.cost))).toEqual(c.pairs);
+    }
+    // Every non-empty case crossed into the kernel exactly once.
+    const nonEmpty = ASSIGN_CASES.filter((c) => c.cost.length > 0 && c.cost[0]!.length > 0);
+    expect(calls()).toBe(nonEmpty.length);
+    disableInfermapWasm();
+  });
+
+  it("tie-heavy random matrices: kernel picks the same assignment as pure TS", async () => {
+    await enableInfermapWasm({ require: true });
+    const { be, calls } = countingBackend(getInfermapBackend()!);
+    setInfermapBackend(be);
+    const r = rng(0x5f);
+    let n = 0;
+    for (let trial = 0; trial < 300; trial++) {
+      const rows = 1 + Math.floor(r() * 24);
+      const cols = 1 + Math.floor(r() * 24);
+      const levels = 2 + Math.floor(r() * 4); // 2..5 distinct costs -> many ties
+      const m = tieMatrix(r, rows, cols, levels, trial % 3 === 0);
+      const got = linearSumAssignment(m);
+      const want = linearSumAssignmentPure(m);
+      expect(got).toEqual(want); // pairs AND the cost each pair carries
+      n++;
+    }
+    expect(calls()).toBe(n);
+    disableInfermapWasm();
+  });
+
+  it("ragged rows pack as forbidden cells, like the pure port", async () => {
+    await enableInfermapWasm({ require: true });
+    const m = [[0.1, 0.5, 0.2], [0.3], [0.2, 0.2, 0.2]];
+    expect(linearSumAssignment(m)).toEqual(linearSumAssignmentPure(m));
+    disableInfermapWasm();
+  });
+
+  it("optimalAssign and map() reach the kernel when the backend is enabled", async () => {
+    await enableInfermapWasm({ require: true });
+    const { be, calls } = countingBackend(getInfermapBackend()!);
+    setInfermapBackend(be);
+    const scores = [
+      [0.9, 0.9, 0.1],
+      [0.9, 0.9, 0.1],
+      [0.1, 0.1, 0.8],
+    ];
+    const routed = optimalAssign(scores, 0.2);
+    expect(calls()).toBe(1);
+    const res = map(
+      { records: [{ email: "a@b.co", first_name: "Ann", zip: "12345" }] },
+      { records: [{ email_address: "c@d.co", fname: "Bo", postal_code: "54321" }] },
+    );
+    expect(calls()).toBe(2);
+    setInfermapBackend(null);
+    expect(optimalAssign(scores, 0.2)).toEqual(routed);
+    const pure = map(
+      { records: [{ email: "a@b.co", first_name: "Ann", zip: "12345" }] },
+      { records: [{ email_address: "c@d.co", fname: "Bo", postal_code: "54321" }] },
+    );
+    expect(calls()).toBe(2); // backend off: no crossing
+    expect(pure.mappings.map((m) => [m.source, m.target])).toEqual(
+      res.mappings.map((m) => [m.source, m.target]),
+    );
+    disableInfermapWasm();
+  });
 });
