@@ -24,13 +24,22 @@ import {
   gc_fd_violation_rows,
   gc_benford_leading_digits,
   gc_near_duplicate_clusters,
+  gc_date_freshness,
+  gc_sequence_analysis,
+  gc_age_mismatch,
+  gc_pearson_r,
+  gc_chi2_contingency_stat,
+  gc_dc_row_evidence,
+  gc_dc_pair_evidence,
 } from "./_wasm/goldencheckWasmBindings.js";
 import { GOLDENCHECK_WASM_BASE64 } from "./_wasm/goldencheckWasmBytes.js";
 import {
   setGoldencheckWasmBackend,
   disableGoldencheckWasm,
   type WasmColumn,
+  type DcKernelArgs,
 } from "./goldencheckWasmBackend.js";
+import type { AgeStats, FreshStats, SeqStats } from "./checkKernels.js";
 
 // ── one-time synchronous wasm init (edge-safe: atob, no fs/fetch) ────────────
 
@@ -112,6 +121,89 @@ export function nearDuplicateClusters(
   );
 }
 
+// ── per-column check kernels (typed arrays, one call per column) ────────────
+
+/** `date_freshness`: `epochMs` NaN = null; null when no non-null value. */
+export function dateFreshness(epochMs: Float64Array, nowMs: number): FreshStats | null {
+  ensureInit();
+  const out = gc_date_freshness(epochMs, nowMs);
+  return out.length === 0 ? null : { futureCount: out[0]!, maxEpoch: out[1]! };
+}
+
+/** `sequence_analysis` over non-null integers in row order; null when < 2. */
+export function sequenceAnalysis(values: Float64Array): SeqStats | null {
+  ensureInit();
+  const o = gc_sequence_analysis(values);
+  if (o.length === 0) return null;
+  return {
+    nDiffs: o[0]!,
+    unitDiffCount: o[1]!,
+    positiveDiffCount: o[2]!,
+    isSorted: o[3]! === 1,
+    min: o[4]!,
+    max: o[5]!,
+    presentSize: o[6]!,
+    gapCount: o[7]!,
+    gapSample: Array.from(o.subarray(8)),
+  };
+}
+
+/** `age_mismatch` over one (age, dob) pair; `valid[i]` = both present. */
+export function ageMismatch(
+  actual: Float64Array,
+  dobDays: Int32Array,
+  valid: Uint8Array,
+  refEpochDays: number,
+): AgeStats {
+  ensureInit();
+  const o = gc_age_mismatch(actual, dobDays, valid, refEpochDays);
+  return { mismatchCount: o[0]!, sampleIndices: Array.from(o.subarray(1)) };
+}
+
+/** `pearson_r` (scipy `pearsonr[0]`, clamped) of a null-free column pair. */
+export function pearsonR(x: Float64Array, y: Float64Array): number {
+  ensureInit();
+  return gc_pearson_r(x, y);
+}
+
+/** `chi2_contingency_stat` of a row-major `nrows x ncols` table. */
+export function chi2ContingencyStat(values: Float64Array, nrows: number, ncols: number): number {
+  ensureInit();
+  return gc_chi2_contingency_stat(values, nrows, ncols);
+}
+
+function histFromFlat(flat: BigUint64Array): Map<bigint, number> {
+  const hist = new Map<bigint, number>();
+  for (let i = 0; i < flat.length; i += 2) hist.set(flat[i]!, Number(flat[i + 1]!));
+  return hist;
+}
+
+/** Denial-constraint Pass 1 evidence (`mask -> row count`). */
+export function dcRowEvidence(args: DcKernelArgs, n: number): Map<bigint, number> {
+  ensureInit();
+  return histFromFlat(
+    gc_dc_row_evidence(args.cols, args.nulls, args.preds, args.nCols, args.nRows, n),
+  );
+}
+
+/** Denial-constraint Pass 2 evidence (`mask -> ordered-pair count`). */
+export function dcPairEvidence(
+  args: DcKernelArgs,
+  sampleIdx: readonly number[],
+): Map<bigint, number> {
+  ensureInit();
+  return histFromFlat(
+    gc_dc_pair_evidence(
+      args.cols,
+      args.nulls,
+      args.preds,
+      args.nCols,
+      args.nRows,
+      Uint32Array.from(sampleIdx),
+    ),
+  );
+}
+
 // ── opt-in enable / disable ──────────────────────────────────────────────────
 
 /**
@@ -128,6 +220,13 @@ export function enableGoldencheckWasm(): void {
     fdViolationRows,
     nearDuplicateClusters,
     benfordLeadingDigits,
+    dateFreshness,
+    sequenceAnalysis,
+    ageMismatch,
+    pearsonR,
+    chi2ContingencyStat,
+    dcRowEvidence,
+    dcPairEvidence,
   });
 }
 

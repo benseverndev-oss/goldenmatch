@@ -15,7 +15,7 @@ npm install goldencheck
 | --- | --- |
 | `goldencheck` | The core API (edge-safe; same as `goldencheck/core`) |
 | `goldencheck/core` | The engine: scanning, fixes, diffs, referential checks, config validation, reporters |
-| `goldencheck/core/wasm` | Opt-in WebAssembly deep-profiling kernels (functional dependencies, composite keys, Benford, near-duplicates); `enableGoldencheckWasm()` routes the profilers onto them |
+| `goldencheck/core/wasm` | Opt-in WebAssembly kernels from goldencheck-core (functional dependencies, composite keys, Benford, near-duplicates, freshness, sequence gaps, age vs DOB, correlation, denial-constraint evidence); `enableGoldencheckWasm()` routes the checks onto them |
 | `goldencheck/node` | The core plus Node-only pieces: file and database readers, directory watcher, scan history, MCP and A2A servers, TUI |
 
 Binaries: `goldencheck-js` (CLI) and `goldencheck-mcp` (MCP server).

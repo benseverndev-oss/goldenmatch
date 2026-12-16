@@ -11,14 +11,15 @@
  * `autoconfigWasmBackend` split and the Python default-OFF native gate.
  */
 import { createBackendRegistry } from "goldenmatch-wasm-runtime";
+import type { AgeStats, FreshStats, SeqStats } from "./checkKernels.js";
 
 /** Nullable-string column (JSON null -> null), as the kernels consume it. */
 export type WasmColumn = readonly (string | null)[];
 
 /**
- * The shared deep-profiling surface the wasm core implements. Surface 1 wires
- * the two flagship combinatorial kernels; the others are available on the heavy
- * module for future reroutes.
+ * The shared deep-profiling surface the wasm core implements: the relation
+ * kernels (keys, FDs, near-duplicates, Benford) and the per-column check
+ * kernels (freshness, sequence, age, correlation, denial-constraint evidence).
  */
 export interface GoldencheckWasmBackend {
   /** Minimal composite keys among `columns` (subsets of column indices). */
@@ -40,10 +41,42 @@ export interface GoldencheckWasmBackend {
   nearDuplicateClusters(values: readonly string[], minSimilarity: number): number[][];
   /** Benford leading-digit histogram (9 bins, digits 1..9) over finite positives. */
   benfordLeadingDigits(values: readonly (number | null)[]): number[];
+  /** `date_freshness` over one column of epoch-ms values (NaN = null). */
+  dateFreshness(epochMs: Float64Array, nowMs: number): FreshStats | null;
+  /** `sequence_analysis` over one column's non-null integers, in row order. */
+  sequenceAnalysis(values: Float64Array): SeqStats | null;
+  /** `age_mismatch` over one (age, dob) column pair. */
+  ageMismatch(
+    actual: Float64Array,
+    dobDays: Int32Array,
+    valid: Uint8Array,
+    refEpochDays: number,
+  ): AgeStats;
+  /** `pearson_r` over one null-free numeric column pair. */
+  pearsonR(x: Float64Array, y: Float64Array): number;
+  /** `chi2_contingency_stat` over one row-major contingency table. */
+  chi2ContingencyStat(values: Float64Array, nrows: number, ncols: number): number;
+  /** Denial-constraint Pass 1 evidence (`mask -> row count`). */
+  dcRowEvidence(args: DcKernelArgs, n: number): Map<bigint, number>;
+  /** Denial-constraint Pass 2 evidence (`mask -> ordered-pair count`). */
+  dcPairEvidence(args: DcKernelArgs, sampleIdx: readonly number[]): Map<bigint, number>;
+}
+
+/**
+ * Denial-constraint kernel inputs, flat: `cols` holds `nCols` blocks of `nRows`
+ * rank ids, `nulls` the matching 0/1 flags, `preds` five ints per predicate
+ * `(kind, colA, op, colB, literalId)`.
+ */
+export interface DcKernelArgs {
+  cols: Uint32Array;
+  nulls: Uint8Array;
+  preds: Uint32Array;
+  nCols: number;
+  nRows: number;
 }
 
 // Process-wide slot, not a module variable: see createBackendRegistry.
-const _registry = createBackendRegistry<GoldencheckWasmBackend>("goldencheck.profiling.v1");
+const _registry = createBackendRegistry<GoldencheckWasmBackend>("goldencheck.profiling.v2");
 
 /** Register the wasm backend (called by the opt-in subpath's enable fn). */
 export function setGoldencheckWasmBackend(backend: GoldencheckWasmBackend): void {

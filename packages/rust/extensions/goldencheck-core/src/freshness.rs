@@ -118,6 +118,18 @@ pub fn date_freshness(array: &dyn Array, now_epoch: i64) -> Option<FreshStats> {
     }
 }
 
+/// Slice twin of [`date_freshness`] for non-Arrow surfaces (`goldencheck-wasm`):
+/// `values[i]` is the raw temporal value in the caller's unit, `None` for null.
+/// Same scan, same `None` on an empty / all-null column.
+pub fn date_freshness_slice(values: &[Option<i64>], now_epoch: i64) -> Option<FreshStats> {
+    scan(
+        values.len(),
+        |i| values[i].is_none(),
+        |i| values[i].unwrap_or(0),
+        now_epoch,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

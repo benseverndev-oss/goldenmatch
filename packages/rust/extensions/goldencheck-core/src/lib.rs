@@ -46,16 +46,16 @@ mod sequence;
 mod stats;
 mod string_digest;
 
-pub use age::{age_mismatch, AgeStats};
+pub use age::{age_mismatch, age_mismatch_slice, AgeStats};
 pub use aggregate::{column_aggregate, dtype_category, ColumnAgg, DtypeCat};
 pub use arrow_support::intern_column;
 pub use benford::{benford_leading_digits, benford_leading_digits_slice};
-pub use correlation::{chi2_contingency_stat, pearson_r};
+pub use correlation::{chi2_contingency_stat, pearson_r, pearson_r_slice};
 pub use csv_infer::{infer_and_type, read_csv_bytes, read_csv_owned_bytes, TypedColumn};
 pub use date::str_to_date;
 pub use dc::{dc_pair_evidence, dc_row_evidence, Pred};
 pub use duplicate::{duplicate_signatures, DupStats};
-pub use freshness::{date_freshness, FreshStats};
+pub use freshness::{date_freshness, date_freshness_slice, FreshStats};
 pub use fuzzy::{near_duplicate_clusters, near_duplicate_clusters_slice};
 pub use gof::chi2_gof;
 pub use keys::{
@@ -65,6 +65,6 @@ pub use keys::{
     functional_dependency_holds, functional_dependency_holds_slice, tuple_distinct_count,
 };
 pub use regex::{str_contains_count, str_filter_mask, str_replace_all};
-pub use sequence::{sequence_analysis, SeqStats};
+pub use sequence::{sequence_analysis, sequence_analysis_slice, SeqStats};
 pub use stats::{column_numeric_stats, count_outside, NumStats};
 pub use string_digest::{string_column_digest, StringDigest};

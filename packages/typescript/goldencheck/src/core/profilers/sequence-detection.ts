@@ -1,11 +1,13 @@
 /**
  * Sequence gap detection profiler — detects gaps in sequential integer columns.
- * Port of goldencheck/profilers/sequence_detection.py.
+ * Port of goldencheck/profilers/sequence_detection.py. The gap signals come
+ * from the goldencheck-core `sequence_analysis` kernel (`checkKernels`).
  */
 
 import type { TabularData } from "../data.js";
 import { type Finding, Severity, makeFinding } from "../types.js";
 import type { Profiler } from "./base.js";
+import { sequenceAnalysis } from "../checkKernels.js";
 
 const SEQUENTIAL_THRESHOLD = 0.9;
 
@@ -17,54 +19,32 @@ export class SequenceDetectionProfiler implements Profiler {
     if (dt !== "integer") return findings;
 
     const nums = data.numericValues(column).filter(Number.isInteger);
-    if (nums.length < 2) return findings;
+    // One kernel call for the column (goldencheck-core `sequence_analysis`):
+    // wasm when enabled, the pure-TS mirror otherwise.
+    const st = sequenceAnalysis(Float64Array.from(nums));
+    if (st === null || st.nDiffs === 0) return findings;
 
-    // Compute consecutive differences
-    const diffs: number[] = [];
-    for (let i = 1; i < nums.length; i++) {
-      diffs.push(nums[i]! - nums[i - 1]!);
-    }
-
-    if (diffs.length === 0) return findings;
-
-    const unitDiffs = diffs.filter((d) => d === 1).length;
-    const positiveDiffs = diffs.filter((d) => d > 0).length;
-    const sequentialRatio = unitDiffs / diffs.length;
-    const positiveRatio = positiveDiffs / diffs.length;
-
-    // Check if sorted ascending
-    const isSorted = nums.every((v, i) => i === 0 || v >= nums[i - 1]!);
+    const sequentialRatio = st.unitDiffCount / st.nDiffs;
+    const positiveRatio = st.positiveDiffCount / st.nDiffs;
 
     const isTightSequential = sequentialRatio >= SEQUENTIAL_THRESHOLD;
-    const isSortedSequential = positiveRatio >= SEQUENTIAL_THRESHOLD && isSorted;
+    const isSortedSequential = positiveRatio >= SEQUENTIAL_THRESHOLD && st.isSorted;
 
     if (!isTightSequential && !isSortedSequential) return findings;
 
-    // Find gaps
-    let colMin = nums[0]!;
-    let colMax = nums[0]!;
-    for (let i = 1; i < nums.length; i++) {
-      if (nums[i]! < colMin) colMin = nums[i]!;
-      if (nums[i]! > colMax) colMax = nums[i]!;
-    }
-    const expectedCount = colMax - colMin + 1;
+    const colMin = st.min;
+    const colMax = st.max;
+    // gapCount is 0 when max - min + 1 <= count (no gaps to report).
+    if (st.gapCount === 0) return findings;
 
-    if (expectedCount <= nums.length) return findings;
-
-    const present = new Set(nums);
-    const gaps: number[] = [];
-    for (let v = colMin; v <= colMax; v++) {
-      if (!present.has(v)) gaps.push(v);
-    }
-
-    const sampleGaps = gaps.slice(0, 10);
+    const sampleGaps = st.gapSample;
     findings.push(
       makeFinding({
         severity: Severity.WARNING,
         column,
         check: "sequence_detection",
-        message: `Sequence gap detected in column '${column}': ${gaps.length} missing value(s) in range [${colMin}, ${colMax}]. Gap positions (sample): ${JSON.stringify(sampleGaps)}`,
-        affectedRows: gaps.length,
+        message: `Sequence gap detected in column '${column}': ${st.gapCount} missing value(s) in range [${colMin}, ${colMax}]. Gap positions (sample): ${JSON.stringify(sampleGaps)}`,
+        affectedRows: st.gapCount,
         sampleValues: sampleGaps.map(String),
         suggestion: "Investigate whether the missing sequence numbers indicate deleted or skipped records",
         confidence: 0.7,

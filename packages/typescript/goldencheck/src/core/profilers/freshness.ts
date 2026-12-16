@@ -1,6 +1,8 @@
 /**
  * Freshness / staleness profiler for date & datetime columns.
- * Port of goldencheck/profilers/freshness.py (pure-JS; no native kernel).
+ * Port of goldencheck/profilers/freshness.py. The count/max scan is the
+ * goldencheck-core `date_freshness` kernel (via `checkKernels.dateFreshness`):
+ * wasm when enabled, the pure-TS mirror otherwise.
  *
  * - future_dated (WARNING, always on): values after "now" — clock skew / typos.
  * - stale_data (INFO, name-gated): newest value on an update/event column is
@@ -12,6 +14,7 @@
 import type { TabularData } from "../data.js";
 import { type Finding, Severity, makeFinding } from "../types.js";
 import type { Profiler } from "./base.js";
+import { dateFreshness } from "../checkKernels.js";
 
 const STALE_DAYS = 365;
 const MS_PER_DAY = 86_400_000;
@@ -37,19 +40,16 @@ export class FreshnessProfiler implements Profiler {
     if (nonNull.length === 0) return [];
 
     const now = Date.now();
-    let futureCount = 0;
-    let newestMs = -Infinity;
-    let newestRaw: string | null = null;
-    for (const v of nonNull) {
-      const ms = Date.parse(String(v));
-      if (!Number.isFinite(ms)) continue;
-      if (ms > now) futureCount++;
-      if (ms > newestMs) {
-        newestMs = ms;
-        newestRaw = String(v);
-      }
-    }
-    if (newestRaw === null) return [];
+    // One parse pass to epoch ms (NaN = unparseable, skipped by the kernel),
+    // then one kernel call for the whole column.
+    const epochMs = new Float64Array(nonNull.length);
+    for (let i = 0; i < nonNull.length; i++) epochMs[i] = Date.parse(String(nonNull[i]));
+    const stats = dateFreshness(epochMs, now);
+    if (stats === null) return [];
+    const futureCount = stats.futureCount;
+    const newestMs = stats.maxEpoch;
+    // The first value holding the max (the scan keeps the first on ties).
+    const newestRaw = String(nonNull[epochMs.indexOf(newestMs)]);
 
     const findings: Finding[] = [];
 

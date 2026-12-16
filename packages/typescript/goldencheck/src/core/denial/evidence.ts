@@ -3,13 +3,13 @@
  * the pure-Python fallback `_evidence_python` in
  * `packages/python/goldencheck/goldencheck/denial/evidence.py`.
  *
- * THESIS NOTE (one authoritative owner): the evidence layer HAS a Rust `-core`
- * owner — `goldencheck-core::dc.rs` (`denial_constraint_evidence`), which Python
- * dispatches to via the native kernel. This module reimplements the pure-Python
- * *fallback* rather than dispatching to that core; the cross-language conformance
- * fixture (`tests/parity/denial.parity.test.ts`) locks TS == Python so they can't
- * drift, but the thesis-pure endpoint is a WASM binding to `dc.rs`. See the
- * follow-on: `docs/superpowers/specs/2026-07-31-goldencheck-denial-wasm-dispatch-followon.md`.
+ * One authoritative owner: the evidence layer's owner is `goldencheck-core::dc.rs`
+ * (`dc_row_evidence` / `dc_pair_evidence`). `rowEvidence` / `pairEvidence` call it
+ * through the wasm backend when `enableGoldencheckWasm()` has registered it (one
+ * call per pass, flat typed arrays); otherwise they run this module's pure-TS
+ * port of the Python fallback. `tests/parity/check-kernels.parity.test.ts`
+ * proves kernel == Python reference, and `tests/parity/denial.parity.test.ts`
+ * locks the rendered DCs to the Python engine.
  *
  * MASKS ARE u64 → BIGINT. JS `number` bitwise ops are 32-bit and would silently
  * corrupt masks above bit 31, so every mask is a `bigint` and evidence maps are
@@ -26,6 +26,10 @@
  */
 
 import { KIND_CODE, OP_CODE, type PredicateSpace } from "./predicates.js";
+import {
+  getGoldencheckWasmBackend,
+  type DcKernelArgs,
+} from "../goldencheckWasmBackend.js";
 
 /** Flat kernel-arg spec per predicate: (kindCode, colA, opCode, colB, literalId). */
 export type PredSpec = readonly [number, number, number, number, number];
@@ -141,14 +145,51 @@ function evidence(
   return hist;
 }
 
+/** Flatten the kernel args into the typed-array form the wasm kernel takes. */
+export function toDcKernelArgs(
+  cols: readonly (readonly number[])[],
+  nulls: readonly (readonly boolean[])[],
+  predSpec: readonly PredSpec[],
+  nRows: number,
+): DcKernelArgs {
+  const nCols = cols.length;
+  const flatCols = new Uint32Array(nCols * nRows);
+  const flatNulls = new Uint8Array(nCols * nRows);
+  for (let c = 0; c < nCols; c++) {
+    const col = cols[c]!;
+    const nl = nulls[c]!;
+    const base = c * nRows;
+    for (let r = 0; r < nRows; r++) {
+      flatCols[base + r] = col[r]!;
+      flatNulls[base + r] = nl[r] ? 1 : 0;
+    }
+  }
+  const preds = new Uint32Array(predSpec.length * 5);
+  predSpec.forEach((spec, i) => preds.set(spec, i * 5));
+  return { cols: flatCols, nulls: flatNulls, preds, nCols, nRows };
+}
+
+/** Rows per encoded column (every column of one space has the same length). */
+function rowsOf(cols: readonly (readonly number[])[]): number {
+  return cols.length === 0 ? 0 : cols[0]!.length;
+}
+
 /** Pass 1: mask → row-count over the `n` rows. */
 export function rowEvidence(space: PredicateSpace, n: number): Map<bigint, number> {
   const { cols, nulls, predSpec } = spaceToKernelArgs(space);
+  const backend = getGoldencheckWasmBackend();
+  if (backend) {
+    return backend.dcRowEvidence(toDcKernelArgs(cols, nulls, predSpec, rowsOf(cols)), n);
+  }
   return evidence(cols, nulls, predSpec, 1, n, []);
 }
 
 /** Pass 2: mask → pair-count over all ordered pairs `(α, β)`, `α != β`. */
 export function pairEvidence(space: PredicateSpace, sampleIdx: readonly number[]): Map<bigint, number> {
   const { cols, nulls, predSpec } = spaceToKernelArgs(space);
+  const backend = getGoldencheckWasmBackend();
+  if (backend) {
+    return backend.dcPairEvidence(toDcKernelArgs(cols, nulls, predSpec, rowsOf(cols)), sampleIdx);
+  }
   return evidence(cols, nulls, predSpec, 2, 0, sampleIdx);
 }

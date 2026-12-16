@@ -1,12 +1,14 @@
 /**
  * Age vs DOB cross-validation profiler.
- * Port of goldencheck/relations/age_validation.py.
+ * Port of goldencheck/relations/age_validation.py. The per-row scan is the
+ * goldencheck-core `age_mismatch` kernel (`checkKernels.ageMismatch`).
  */
 
 import type { TabularData } from "../data.js";
 import { isNullish } from "../data.js";
 import { type Finding, Severity, makeFinding } from "../types.js";
 import type { RelationProfiler } from "../profilers/base.js";
+import { ageMismatch } from "../checkKernels.js";
 
 const AGE_EXCLUSIONS = ["stage", "page", "usage", "mileage", "dosage", "voltage"];
 
@@ -21,11 +23,24 @@ function isDobColumn(name: string): boolean {
   return ["birth", "dob", "born"].some((kw) => lower.includes(kw));
 }
 
-function tryParseDate(v: unknown): Date | null {
+const MS_PER_DAY = 86_400_000;
+const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})/;
+
+/**
+ * Days since 1970-01-01 for a DOB value, or null when it is not a date. An ISO
+ * `YYYY-MM-DD` prefix is read as that calendar date (Python reads the column
+ * with `%Y-%m-%d`); any other `Date`-parseable value uses its UTC day.
+ */
+function toEpochDays(v: unknown): number | null {
   if (isNullish(v)) return null;
-  const d = new Date(String(v));
-  if (isNaN(d.getTime())) return null;
-  return d;
+  const s = String(v);
+  const m = ISO_DATE.exec(s);
+  if (m) {
+    const ms = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    return Number.isFinite(ms) ? Math.floor(ms / MS_PER_DAY) : null;
+  }
+  const ms = new Date(s).getTime();
+  return Number.isFinite(ms) ? Math.floor(ms / MS_PER_DAY) : null;
 }
 
 export class AgeValidationProfiler implements RelationProfiler {
@@ -37,40 +52,38 @@ export class AgeValidationProfiler implements RelationProfiler {
 
     if (ageCols.length === 0 || dobCols.length === 0) return findings;
 
+    // Reference date: today's local calendar date, in days since the epoch
+    // (Python: `(date.today() - date(1970, 1, 1)).days`).
     const today = new Date();
-    const referenceDate = today;
+    const refEpochDays = Math.floor(
+      Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()) / MS_PER_DAY,
+    );
 
     for (const ageCol of ageCols) {
       if (!data.isNumeric(ageCol) && data.dtype(ageCol) !== "string") continue;
+      const ageVals = data.column(ageCol);
+      const n = ageVals.length;
+      const actual = new Float64Array(n);
+      for (let i = 0; i < n; i++) {
+        actual[i] = isNullish(ageVals[i]) ? NaN : Number(ageVals[i]);
+      }
 
       for (const dobCol of dobCols) {
-        const ageVals = data.column(ageCol);
         const dobVals = data.column(dobCol);
-        let mismatches = 0;
-        const sampleAges: string[] = [];
-
-        for (let i = 0; i < ageVals.length; i++) {
-          const ageVal = ageVals[i];
-          const dobVal = dobVals[i];
-          if (isNullish(ageVal) || isNullish(dobVal)) continue;
-
-          const actualAge = Number(ageVal);
-          if (!Number.isFinite(actualAge)) continue;
-
-          const dob = tryParseDate(dobVal);
-          if (!dob) continue;
-
-          const diffMs = referenceDate.getTime() - dob.getTime();
-          const expectedAge = diffMs / (365.25 * 24 * 60 * 60 * 1000);
-          const diff = Math.abs(actualAge - expectedAge);
-
-          if (diff > 2.0) {
-            mismatches++;
-            if (sampleAges.length < 5) {
-              sampleAges.push(String(ageVal));
-            }
-          }
+        const dobDays = new Int32Array(n);
+        const valid = new Uint8Array(n);
+        for (let i = 0; i < n; i++) {
+          if (!Number.isFinite(actual[i]!)) continue;
+          const d = toEpochDays(dobVals[i]);
+          if (d === null) continue;
+          dobDays[i] = d;
+          valid[i] = 1;
         }
+        // One kernel call per (age, dob) pair: goldencheck-core `age_mismatch`
+        // (wasm when enabled, the pure-TS mirror otherwise).
+        const st = ageMismatch(actual, dobDays, valid, refEpochDays);
+        const mismatches = st.mismatchCount;
+        const sampleAges = st.sampleIndices.map((i) => String(ageVals[i]));
 
         if (mismatches > 0) {
           findings.push(

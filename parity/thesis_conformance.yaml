@@ -725,6 +725,10 @@ weaknesses:
     # 5g done: blockingUnion.ts routes to autoconfig-wasm whenever enableAutoconfigWasm() is
     # registered (opt-in, like the planner/classifier), pure TS otherwise; parity test counts
     # kernel calls. Cost: ~20 us per auto-config (two wasm calls), whole union path in noise.
+    # goldencheck done (plan step 5e): goldencheck-wasm exports freshness, sequence, age,
+    # pearson / chi2 and denial-constraint evidence; the TS checks call them whenever the
+    # package's opt-in wasm subpath is enabled (pure TS stays the fallback and the default
+    # until D4), held to the Python reference by check-kernels.parity.test.ts.
     detail: >-
       goldenflow dates (Python and TS) and TS phone / phonetic never consult goldenflow-core
       although it exports dates, soundex, metaphone and phone_digits. goldencheck-core has
