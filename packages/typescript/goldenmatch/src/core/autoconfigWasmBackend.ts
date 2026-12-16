@@ -18,11 +18,29 @@ import type {
   CoreColumnStats,
   CoreColumnProfile,
 } from "./autoconfigWasm.js";
+import type {
+  UnionColumn,
+  UnionConfigOut,
+  UnionPass,
+} from "./blockingUnion.js";
 
 /** The shared decision surface the wasm core implements. */
 export interface AutoconfigWasmBackend {
   decidePlan(input: PlannerInput): ExecutionPlan;
   classifyColumns(cols: readonly CoreColumnStats[]): CoreColumnProfile[];
+  /**
+   * The #1207 strong-id blocking union (`select_blocking.rs`), phase 1 and 2.
+   * Optional so a backend registered by an older goldenmatch copy in the same
+   * process (same slot version, no union methods) is still valid: callers then
+   * take the pure-TS port, which the parity suite pins to the same answers.
+   */
+  assembleStrongIdUnion?(cols: readonly UnionColumn[]): UnionPass[] | null;
+  finalizeStrongIdUnion?(
+    passes: readonly UnionPass[],
+    coverage: number,
+    passSurvives: readonly boolean[],
+    maxSafeBlock: number,
+  ): UnionConfigOut | null;
 }
 
 const _slot = kernelSlot<AutoconfigWasmBackend>("autoconfig");

@@ -128,6 +128,25 @@ test("behavioral: goldenmatch/core calls the cluster kernel the subpath register
   assert.deepEqual(viaKernel, viaPureTs, "kernel and pure-TS disagree");
 });
 
+test("behavioral: the autoconfig subpath registers the blocking-union kernel (5g)", async () => {
+  // blockingUnion.ts asks the autoconfig slot's optional union methods; if the
+  // built subpath dropped them, every enableAutoconfigWasm() caller would fall
+  // back to pure TS silently.
+  const sub = await import(`${dist}/core/autoconfigWasm.js`);
+  sub.enableAutoconfigWasm();
+  const backend = slot("autoconfig");
+  assert.equal(typeof backend.assembleStrongIdUnion, "function");
+  assert.equal(typeof backend.finalizeStrongIdUnion, "function");
+  const passes = backend.assembleStrongIdUnion([
+    { name: "member_id", colType: "identifier", nullRate: 0.5, cardinalityRatio: 0.5 },
+    { name: "email", colType: "email", nullRate: 0.5, cardinalityRatio: 0.5 },
+  ]);
+  assert.deepEqual(passes.map((p) => p.fields), [["member_id"], ["email"]]);
+  const out = backend.finalizeStrongIdUnion(passes, 0.97, [true, true], 1000);
+  assert.equal(out.strategy, "multi_pass");
+  sub.disableAutoconfigWasm();
+});
+
 test("behavioral: the batteries entry and goldenmatch/core share one scorer slot", async () => {
   const batteries = await import(`${dist}/index.js`);
   const core = await import(`${dist}/core/index.js`);

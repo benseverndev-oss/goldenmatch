@@ -32,6 +32,11 @@ import type {
   ExecutionPlan,
   SpillThreshold,
 } from "./executionPlan.js";
+import type {
+  UnionColumn,
+  UnionConfigOut,
+  UnionPass,
+} from "./blockingUnion.js";
 import {
   setAutoconfigWasmBackend,
   disableAutoconfigWasm,
@@ -409,6 +414,99 @@ export function finalizeStrongIdUnionRawJson(inputJson: string): string {
   return autoconfig_finalize_strong_id_union(inputJson);
 }
 
+interface UnionPassJson {
+  fields: string[];
+  transforms: string[];
+  is_strong_id: boolean;
+}
+
+interface UnionConfigOutJson {
+  strategy: "multi_pass";
+  keys: UnionPassJson[];
+  passes: UnionPassJson[];
+  max_block_size: number;
+  skip_oversized: true;
+}
+
+/** The core's `ColType` serde names. A host col_type outside this set (the
+ *  `UnionColumn.colType` boundary is a plain string) is sent as `"string"`:
+ *  the union only tests strong-id / zip / geo membership, so any other type is
+ *  equivalent to `string` there, and the core would reject an unknown name. */
+const CORE_COL_TYPES = new Set([
+  "email",
+  "name",
+  "phone",
+  "zip",
+  "address",
+  "geo",
+  "identifier",
+  "description",
+  "numeric",
+  "date",
+  "string",
+  "year",
+  "multi_name",
+  "exact_derived",
+]);
+
+const passToJson = (p: UnionPass): UnionPassJson => ({
+  fields: [...p.fields],
+  transforms: [...p.transforms],
+  is_strong_id: p.isStrongId,
+});
+
+const passFromJson = (p: UnionPassJson): UnionPass => ({
+  fields: p.fields,
+  transforms: p.transforms,
+  isStrongId: p.is_strong_id,
+});
+
+/** Blocking union phase 1 through the shared core (camelCase adapter). */
+export function assembleStrongIdUnion(
+  cols: readonly UnionColumn[],
+): UnionPass[] | null {
+  ensureInit();
+  const json = JSON.stringify(
+    cols.map((c) => ({
+      name: c.name,
+      col_type: CORE_COL_TYPES.has(c.colType) ? c.colType : "string",
+      null_rate: c.nullRate,
+      cardinality_ratio: c.cardinalityRatio,
+    })),
+  );
+  const out = JSON.parse(autoconfig_assemble_strong_id_union(json)) as
+    | UnionPassJson[]
+    | null;
+  return out === null ? null : out.map(passFromJson);
+}
+
+/** Blocking union phase 2 through the shared core (camelCase adapter). */
+export function finalizeStrongIdUnion(
+  passes: readonly UnionPass[],
+  coverage: number,
+  passSurvives: readonly boolean[],
+  maxSafeBlock: number,
+): UnionConfigOut | null {
+  ensureInit();
+  const json = JSON.stringify({
+    passes: passes.map(passToJson),
+    coverage,
+    pass_survives: passSurvives,
+    max_safe_block: maxSafeBlock,
+  });
+  const out = JSON.parse(autoconfig_finalize_strong_id_union(json)) as
+    | UnionConfigOutJson
+    | null;
+  if (out === null) return null;
+  return {
+    strategy: out.strategy,
+    keys: out.keys.map(passFromJson),
+    passes: out.passes.map(passFromJson),
+    maxBlockSize: out.max_block_size,
+    skipOversized: out.skip_oversized,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Opt-in enable: register this wasm core as the backend for the always-on
 // planner/classifier. Importing THIS module is what pays the ~1.7 MB wasm cost
@@ -419,14 +517,19 @@ export function finalizeStrongIdUnionRawJson(inputJson: string): string {
 // ---------------------------------------------------------------------------
 
 /**
- * Enable the shared wasm decision core for `applyPlannerRules` (and, once it's
- * rerouted, the column classifier). After this call, auto-config planning is
- * byte-parity with Python/Rust. Pure-TS stays the default until this is called;
+ * Enable the shared wasm decision core for `applyPlannerRules`, the column
+ * classifier and the strong-id blocking union (`blockingUnion.ts`). After this
+ * call, auto-config planning is byte-parity with Python/Rust. Pure-TS stays the default until this is called;
  * `disableAutoconfigWasm()` reverts.
  */
 export function enableAutoconfigWasm(): void {
   ensureInit();
-  setAutoconfigWasmBackend({ decidePlan, classifyColumns });
+  setAutoconfigWasmBackend({
+    decidePlan,
+    classifyColumns,
+    assembleStrongIdUnion,
+    finalizeStrongIdUnion,
+  });
 }
 
 export { disableAutoconfigWasm };
