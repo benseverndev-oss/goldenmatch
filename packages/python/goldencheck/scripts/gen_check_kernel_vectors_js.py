@@ -39,8 +39,12 @@ from goldencheck.denial.evidence import (  # noqa: E402
     space_to_kernel_args,
 )
 from goldencheck.denial.predicates import build_predicate_space  # noqa: E402
+from goldencheck.drift.detector import _compute_correlation  # noqa: E402
 from goldencheck.engine.reader import read_file  # noqa: E402
-from goldencheck.relations.age_validation import _age_mismatch  # noqa: E402
+from goldencheck.relations.age_validation import (  # noqa: E402
+    _age_mismatch,
+    _reference_date,
+)
 
 REPO = Path(__file__).resolve().parents[4]
 TS_PKG = REPO / "packages" / "typescript" / "goldencheck"
@@ -247,6 +251,117 @@ def denial_case() -> dict:
     }
 
 
+def _iso(d: dt.date) -> str:
+    """Zero-padded ``YYYY-MM-DD`` from the date's fields (``strftime("%Y")`` does
+    not zero-pad years below 1000 on every platform)."""
+    return f"{d.year:04d}-{d.month:02d}-{d.day:02d}"
+
+
+def age_reference_cases(rng: random.Random) -> list[dict]:
+    """``_reference_date`` on string columns (what a CSV gives TS) with a pinned
+    ``today``. Each case: ``columns`` in order, the DOB column names, today and the
+    expected reference, all in days since the epoch."""
+    today = dt.date(2026, 6, 15)
+    epoch = dt.date(1970, 1, 1)
+
+    def days(d: dt.date) -> int:
+        return (d - epoch).days
+
+    future = _iso(today + dt.timedelta(days=30))
+    cases: list[tuple[str, dict[str, list], list[str]]] = [
+        ("no other date column: today",
+         {"age": ["30", "40"], "dob": ["1990-01-01", "1980-01-01"]}, ["dob"]),
+        ("latest on or before today",
+         {"visit": ["2024-03-01", "2025-11-30", None, "2023-01-01"],
+          "dob": ["1990-01-01", "1980-01-01", "1970-01-01", "1960-01-01"]}, ["dob"]),
+        ("future dates ignored",
+         {"visit": ["2024-03-01", future, "2025-01-02"], "dob": ["1990-01-01"] * 3}, ["dob"]),
+        ("all future: next column decides",
+         {"plan": [future, future], "visit": ["2020-05-05", "2021-06-06"],
+          "dob": ["1990-01-01", "1991-01-01"]}, ["dob"]),
+        ("first qualifying column wins, not the latest overall",
+         {"visit": ["2001-01-01", "2002-02-02"], "seen": ["2025-12-31", "2026-01-01"],
+          "dob": ["1990-01-01", "1991-01-01"]}, ["dob"]),
+        ("all-null and non-date columns skipped",
+         {"note": [None, None], "name": ["Ann", "Bo"], "visit": ["2019-09-09", None],
+          "dob": ["1990-01-01", "1991-01-01"]}, ["dob"]),
+        ("dob columns never the reference",
+         {"dob": ["2025-01-01", "2024-01-01"], "birth_date": ["2025-02-02", None],
+          "visit": ["2010-10-10", "2011-11-11"]}, ["dob", "birth_date"]),
+        ("today itself counts; datetime strings do not parse",
+         {"stamp": ["2026-06-14T10:00:00", "2026-06-15T00:00:00"],
+          "visit": [_iso(today), "2026-06-01"], "dob": ["1990-01-01", None]}, ["dob"]),
+        ("unpadded month and day, junk strings null",
+         {"visit": ["2025-3-4", "n/a", "2025-03-03", "20250305"],
+          "dob": ["1990-01-01"] * 4}, ["dob"]),
+        ("ties and a year below 1000",
+         {"visit": ["0999-01-01", "2022-02-02", "2022-02-02"],
+          "dob": ["1990-01-01"] * 3}, ["dob"]),
+    ]
+    # Malformed strings are not dates, so the next column decides.
+    for bad in ("2024-001-05", "2024--05", "2024-01-", "2024-01-005", "-2024-01-05", "2024/01/05"):
+        cases.append((f"malformed {bad!r} skipped",
+                      {"a": [bad], "visit": ["2012-12-12"], "dob": ["1990-01-01"]}, ["dob"]))
+    cases.append(("year below 100 is not remapped",
+                  {"visit": ["0050-03-01"], "dob": ["1990-01-01"]}, ["dob"]))
+    base = dt.date(1900, 1, 1)
+    big = []
+    for _ in range(400):
+        r = rng.random()
+        if r < 0.1:
+            big.append(None)
+        elif r < 0.15:
+            big.append("unknown")
+        else:
+            big.append(_iso(base + dt.timedelta(days=rng.randint(0, 60_000))))
+    cases.append(("random: some future, some junk",
+                  {"visit": big, "dob": ["1990-01-01"] * len(big)}, ["dob"]))
+
+    out = []
+    for name, cols, dob_cols in cases:
+        frame = to_frame(pa.table({k: pa.array(v, type=pa.string()) for k, v in cols.items()}))
+        ref = _reference_date(frame, dob_cols, today)
+        out.append({
+            "name": name,
+            "columns": cols,
+            "dobCols": dob_cols,
+            "todayEpochDays": days(today),
+            "expected": days(ref),
+        })
+    return out
+
+
+def drift_cramers_cases(rng: random.Random) -> list[dict]:
+    """The drift detector's Cramer's V (``_compute_correlation(..., "cramers_v")``,
+    which is ``_cramers_v(...).value``): rounded, None when weak or undefined."""
+    tables: list[tuple[str, list[str], list[str]]] = []
+    n = 200
+    a = [rng.choice(["y", "n"]) for _ in range(n)]
+    tables.append(("2x2 strong (Yates)", a, [x if rng.random() < 0.9 else ("n" if x == "y" else "y") for x in a]))
+    tables.append(("2x2 weak: None", a, [rng.choice(["y", "n"]) for _ in range(n)]))
+    r = [rng.choice(["north", "south", "east"]) for _ in range(n)]
+    m = {"north": "gold", "south": "silver", "east": "bronze"}
+    tables.append(("3x3 strong", r, [m[x] if rng.random() < 0.85 else rng.choice(list(m.values())) for x in r]))
+    tables.append(("3x3 moderate", r, [m[x] if rng.random() < 0.55 else rng.choice(list(m.values())) for x in r]))
+    s = [rng.choice(["a", "b", "c", "d"]) for _ in range(60)]
+    # Levels must not equal a column name: Python's pivot drops a value column
+    # named like the index column ("x"), which turns a real V into None.
+    tables.append(
+        ("4x2 small n", s, ["u" if v in ("a", "b") and rng.random() < 0.9 else "w" for v in s])
+    )
+    tables.append(("fewer than 30 rows: None", a[:25], a[:25]))
+    tables.append(("one column level: None", a, ["k"] * n))
+    p = [rng.choice(["p", "q"]) for _ in range(40)]
+    tables.append(("2x2 exact (identity)", p, list(p)))
+    out = []
+    for name, x, y in tables:
+        x = [None if i % 17 == 3 else v for i, v in enumerate(x)]
+        df = pl.DataFrame({"x": x, "y": y}, schema={"x": pl.Utf8, "y": pl.Utf8})
+        out.append({"name": name, "x": x, "y": y,
+                    "expected": _compute_correlation(df, "x", "y", "cramers_v")})
+    return out
+
+
 def build() -> dict:
     rng = random.Random(20261216)
     return {
@@ -259,6 +374,9 @@ def build() -> dict:
         "chi2": chi2_cases(),
         "correlation": correlation_table(rng),
         "denial": denial_case(),
+        # Appended with their own seeds so the sections above stay byte-identical.
+        "ageReference": age_reference_cases(random.Random(3457_1)),
+        "driftCramers": drift_cramers_cases(random.Random(3457_2)),
     }
 
 

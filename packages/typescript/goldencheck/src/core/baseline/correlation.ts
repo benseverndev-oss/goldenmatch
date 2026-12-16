@@ -8,7 +8,8 @@
 
 import type { TabularData } from "../data.js";
 import type { CorrelationEntry } from "./models.js";
-import { pearsonR, chi2ContingencyStat } from "../checkKernels.js";
+import { pearsonR } from "../checkKernels.js";
+import { cramersV } from "../stats.js";
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -43,47 +44,6 @@ function strength(value: number): "strong" | "moderate" | "weak" {
 function isConstant(values: Float64Array): boolean {
   for (let i = 1; i < values.length; i++) if (values[i] !== values[0]) return false;
   return true;
-}
-
-/**
- * Bias-corrected Cramer's V (Bergsma & Wicher 2013) over a contingency table,
- * exactly as Python's `_cramers_v`: chi2 from the `chi2_contingency_stat`
- * kernel (Yates for 2x2), then the bias correction. Null when undefined.
- */
-function cramersV(
-  contingency: ReadonlyMap<string, ReadonlyMap<string, number>>,
-  n: number,
-): number | null {
-  const rowKeys = [...contingency.keys()];
-  const colKeys: string[] = [];
-  const colIndex = new Map<string, number>();
-  for (const row of contingency.values()) {
-    for (const ck of row.keys()) {
-      if (!colIndex.has(ck)) {
-        colIndex.set(ck, colKeys.length);
-        colKeys.push(ck);
-      }
-    }
-  }
-  const r = rowKeys.length;
-  const k = colKeys.length;
-  if (r < 2 || k < 2) return null;
-
-  const matrix = new Float64Array(r * k);
-  rowKeys.forEach((rk, i) => {
-    for (const [ck, cnt] of contingency.get(rk)!) matrix[i * k + colIndex.get(ck)!] = cnt;
-  });
-  const chi2 = chi2ContingencyStat(matrix, r, k);
-  if (!Number.isFinite(chi2) || n === 0) return null;
-
-  const phi2 = chi2 / n;
-  const phi2Corr = Math.max(0, phi2 - ((k - 1) * (r - 1)) / (n - 1));
-  const rCorr = r - (r - 1) ** 2 / (n - 1);
-  const kCorr = k - (k - 1) ** 2 / (n - 1);
-  const denom = Math.min(kCorr - 1, rCorr - 1);
-  if (denom <= 0) return null;
-  const v = Math.sqrt(phi2Corr / denom);
-  return Number.isFinite(v) ? v : null;
 }
 
 function pearsonEntry(
@@ -132,7 +92,14 @@ function pearsonEntry(
   };
 }
 
-function cramersVEntry(
+/**
+ * Cramer's V entry for two categorical columns, or null, exactly as Python's
+ * `_cramers_v`: pairs with a null on either side are dropped, fewer than
+ * `MIN_ROWS` pairs or a weak (< 0.4) value give null, the value is rounded to
+ * 6 places. The drift detector reads `.value` from this too (Python's drift
+ * `_compute_correlation` calls `_cramers_v`).
+ */
+export function cramersVEntry(
   data: TabularData,
   colA: string,
   colB: string,
@@ -159,7 +126,7 @@ function cramersVEntry(
 
   if (validCount < MIN_ROWS) return null;
 
-  const v = cramersV(contingency, validCount);
+  const v = cramersV(contingency);
   if (v === null) return null;
 
   const s = strength(v);

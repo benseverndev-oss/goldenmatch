@@ -11063,7 +11063,8 @@
             "_age_mismatch",
             "_is_age_column",
             "_is_dob_column",
-            "_parse_date32"
+            "_parse_date32",
+            "_reference_date"
           ],
           "imports": [
             "goldencheck.core._native_loader",

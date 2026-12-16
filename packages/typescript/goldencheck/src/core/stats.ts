@@ -3,6 +3,8 @@
  * Replaces scipy/numpy for the baseline/drift system.
  */
 
+import { chi2ContingencyStat } from "./checkKernels.js";
+
 /** Arithmetic mean. Returns null for empty arrays. */
 export function mean(values: readonly number[]): number | null {
   if (values.length === 0) return null;
@@ -85,47 +87,55 @@ export function pearson(x: readonly number[], y: readonly number[]): number | nu
   return sumXY / denom;
 }
 
-/** Cramér's V from a contingency table (Map of Map). */
+/**
+ * Bias-corrected Cramér's V (Bergsma & Wicher 2013) from a contingency table
+ * (Map of Map), exactly as Python's `goldencheck.baseline.correlation._cramers_v`:
+ * chi2 from the goldencheck-core `chi2_contingency_stat` kernel (wasm when
+ * enabled, the pure-TS mirror otherwise; Yates' correction for a 2x2 table, as
+ * scipy's default), then the bias correction. Null when undefined (fewer than
+ * two rows or columns, an empty table, or a non-positive corrected denominator).
+ * This is the one TS implementation: the correlation analyzer and the drift
+ * detector both use it.
+ */
 export function cramersV(
   contingency: ReadonlyMap<string, ReadonlyMap<string, number>>,
 ): number | null {
-  // Build row/col totals
-  const rowKeys = [...contingency.keys()];
-  const colTotals = new Map<string, number>();
-  const rowTotals = new Map<string, number>();
-  let grand = 0;
-
-  for (const [rk, row] of contingency) {
-    let rt = 0;
-    for (const [ck, count] of row) {
-      rt += count;
-      colTotals.set(ck, (colTotals.get(ck) ?? 0) + count);
-    }
-    rowTotals.set(rk, rt);
-    grand += rt;
-  }
-
-  if (grand === 0) return null;
-  const r = rowKeys.length;
-  const k = colTotals.size;
-  if (r < 2 || k < 2) return null;
-
-  // Chi-squared
-  let chi2 = 0;
-  for (const [rk, row] of contingency) {
-    const rt = rowTotals.get(rk)!;
-    for (const [ck, observed] of row) {
-      const ct = colTotals.get(ck)!;
-      const expected = (rt * ct) / grand;
-      if (expected > 0) {
-        chi2 += (observed - expected) ** 2 / expected;
+  const colKeys: string[] = [];
+  const colIndex = new Map<string, number>();
+  for (const row of contingency.values()) {
+    for (const ck of row.keys()) {
+      if (!colIndex.has(ck)) {
+        colIndex.set(ck, colKeys.length);
+        colKeys.push(ck);
       }
     }
   }
+  const r = contingency.size;
+  const k = colKeys.length;
+  if (r < 2 || k < 2) return null;
 
-  const minDim = Math.min(r, k) - 1;
-  if (minDim === 0) return null;
-  return Math.sqrt(chi2 / (grand * minDim));
+  const matrix = new Float64Array(r * k);
+  let n = 0;
+  let i = 0;
+  for (const row of contingency.values()) {
+    for (const [ck, cnt] of row) {
+      matrix[i * k + colIndex.get(ck)!] = cnt;
+      n += cnt;
+    }
+    i++;
+  }
+  if (n === 0) return null;
+  const chi2 = chi2ContingencyStat(matrix, r, k);
+  if (!Number.isFinite(chi2)) return null;
+
+  const phi2 = chi2 / n;
+  const phi2Corr = Math.max(0, phi2 - ((k - 1) * (r - 1)) / (n - 1));
+  const rCorr = r - (r - 1) ** 2 / (n - 1);
+  const kCorr = k - (k - 1) ** 2 / (n - 1);
+  const denom = Math.min(kCorr - 1, rCorr - 1);
+  if (denom <= 0) return null;
+  const v = Math.sqrt(phi2Corr / denom);
+  return Number.isFinite(v) ? v : null;
 }
 
 /**

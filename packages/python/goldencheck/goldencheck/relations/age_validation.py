@@ -80,13 +80,42 @@ def _age_mismatch(actual, dob_date32, ref_epoch_days):
     return len(indices), indices[:5]
 
 
+def _reference_date(frame, dob_cols, today: datetime.date) -> datetime.date:
+    """The date ages are measured at: the latest date on or before ``today`` in the
+    FIRST non-DOB column (frame order) that parses to a date and has at least one
+    non-null value on or before ``today``; ``today`` when no column does. Later
+    columns are not consulted once one qualifies; future dates and nulls are
+    ignored. ``today`` is a parameter so the TS port's vectors can pin it."""
+    import pyarrow as pa
+    import pyarrow.compute as pc
+
+    today_scalar = pa.scalar(today, type=pa.date32())
+    for col_name in frame.columns:
+        if col_name in dob_cols:
+            continue
+        try:
+            d32 = _parse_date32(frame.column(col_name))
+        except Exception:
+            continue
+        if d32 is None:
+            continue
+        nn = pc.drop_null(d32)
+        if len(nn) == 0:
+            continue
+        keep = pc.filter(nn, pc.less_equal(nn, today_scalar))
+        if len(keep) == 0:
+            continue
+        mx = pc.max(keep).as_py()
+        if mx is not None and mx <= today:
+            return mx
+    return today
+
+
 class AgeValidationProfiler:
     """Cross-validates age columns against date-of-birth columns."""
 
     def profile(self, frame) -> list[Finding]:
         frame = to_frame(frame)
-        import pyarrow as pa
-        import pyarrow.compute as pc
 
         cols = frame.columns
         age_cols = [c for c in cols if _is_age_column(c)]
@@ -94,30 +123,7 @@ class AgeValidationProfiler:
         if not age_cols or not dob_cols:
             return []
 
-        # Reference date: max parseable date from non-DOB date columns, <= today.
-        today = datetime.date.today()
-        today_scalar = pa.scalar(today, type=pa.date32())
-        reference_date = today
-        for col_name in cols:
-            if col_name in dob_cols:
-                continue
-            try:
-                d32 = _parse_date32(frame.column(col_name))
-            except Exception:
-                continue
-            if d32 is None:
-                continue
-            nn = pc.drop_null(d32)
-            if len(nn) == 0:
-                continue
-            keep = pc.filter(nn, pc.less_equal(nn, today_scalar))
-            if len(keep) == 0:
-                continue
-            mx = pc.max(keep).as_py()
-            if mx is not None and mx <= today:
-                reference_date = mx
-                break
-
+        reference_date = _reference_date(frame, dob_cols, datetime.date.today())
         ref_epoch_days = (reference_date - _EPOCH).days
         findings: list[Finding] = []
 
