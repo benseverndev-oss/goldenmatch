@@ -1143,8 +1143,8 @@ jobs:
           esac
 
   # One PR per (dependent, member). The commit is a `fix`, so release-please folds
-  # it into the dependent's standing release PR as a patch. The member is on PyPI
-  # before the PR exists, so "member first" holds by construction.
+  # it into the dependent's standing release PR as a patch. The member is on PyPI,
+  # and served by its index, before the PR exists, so "member first" holds.
   floor-bump:
     needs: [plan, finalize]
     # Republish too: a release whose finalize failed gets its floor bumps from
@@ -1198,6 +1198,25 @@ jobs:
           # required uv_lock check compares.
           uv lock
           echo "changed=true" >> "$GITHUB_OUTPUT"
+      # The upload lands before PyPI's simple index (CDN-cached) serves it, and
+      # pip reads the index. Opened in that gap, the PR's unlocked_resolution
+      # check (a plain pip install) fails with "No matching distribution"
+      # (goldenmatch-native 0.3.0, #3429). Wait until the index lists it.
+      - name: Wait for PyPI's index to serve the member
+        if: steps.bump.outputs.changed == 'true'
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 36); do
+            if curl -fsS -H 'Accept: application/vnd.pypi.simple.v1+json' \
+                 "https://pypi.org/simple/${MEMBER}/" \
+               | jq -e --arg v "$VERSION" '.versions | index($v) != null' >/dev/null; then
+              echo "PyPI's index serves ${MEMBER} ${VERSION}"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::PyPI's index still doesn't list ${MEMBER} ${VERSION} after 6 minutes"
+          exit 1
       - name: Open or update the floor-bump PR
         if: steps.bump.outputs.changed == 'true'
         env:
