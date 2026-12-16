@@ -17,6 +17,9 @@ identical inputs:
 - ``fused``: ``_multi_df_from_frames`` + ``pipeline._try_fused_golden`` (the
   join is part of the stage, as in the pipeline's non-fast branch). After D3
   this is the polars-free default.
+- ``polars_approx``: the ``polars`` arm with the unique-longest confidence check
+  replaced by a constant False, which is the pre-D3 approximation (a unique
+  longest value scored 0.7). It prices the exactness fix on the same runner.
 - ``nopolars``: the same ``build_golden_records_from_frames`` call with
   ``_polars_importable`` forced False, plus the ``_golden_records_to_df``
   rebuild (the polars-free route before D3; after it, the no-kernel fallback).
@@ -212,6 +215,10 @@ def _child(arm: str, n: int, seed: int, conf_path: str | None) -> dict:
 
     if arm == "nopolars":
         golden_mod._polars_importable = lambda: False  # type: ignore[assignment]
+    if arm == "polars_approx":
+        import polars as pl
+
+        golden_mod._unique_longest_expr = lambda _len_alias: pl.lit(False)  # type: ignore[assignment]
     if arm == "fused":
         from goldenmatch.core.golden_fused import _native_golden_symbol
 
@@ -243,7 +250,7 @@ def _child(arm: str, n: int, seed: int, conf_path: str | None) -> dict:
         golden_df, records = golden_mod.build_golden_records_from_frames(
             source, frames, rules,
         )
-        if arm == "polars":
+        if arm in ("polars", "polars_approx"):
             assert records == [] and golden_df is not None, "polars path did not run"
             out = golden_df
         else:

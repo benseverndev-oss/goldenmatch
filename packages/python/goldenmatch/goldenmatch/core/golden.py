@@ -611,13 +611,11 @@ def _stable_rid_expr(
 
 def _unique_longest_expr(len_alias: str) -> pl.Expr:
     """True when exactly one non-null member holds the cluster's longest value
-    (merge_field's ``_most_complete`` scores that 1.0, a length tie 0.7): the
-    second-longest length is absent or shorter than the longest. Measured
-    cheaper than counting ``len == max`` per group (one small per-group sort of
-    the lengths instead of a broadcast compare)."""
-    lens = pl.col(len_alias).drop_nulls().sort(descending=True)
-    second = lens.slice(1, 1).first()
-    return second.is_null() | (second < lens.first())
+    (merge_field's ``_most_complete`` scores that 1.0, a length tie 0.7). Null
+    values have a null length, which the comparison leaves out of the count.
+    Of the forms measured (count of ``len == max``, ``top_k(2)``, a per-group
+    sort of the lengths) this one added the least peak RSS."""
+    return (pl.col(len_alias) == pl.col(len_alias).max()).sum() == 1
 
 
 def _build_golden_records_polars_native(
