@@ -4,6 +4,25 @@ All notable changes to goldenmatch-js are documented in this file.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follows [Semantic Versioning](https://semver.org/) (strict after v1.0.0).
 
+## [2.0.0](https://github.com/benseverndev-oss/goldenmatch/compare/goldenmatch-js-v1.31.1...goldenmatch-js-v2.0.0) (2026-12-16)
+
+
+### ⚠ BREAKING CHANGES
+
+* **goldenmatch-js:** from goldenmatch/core, manualMerge, manualSplit, claimRecord, mediateConflict and openConflicts throw IdentityWasmRequiredError until enableIdentityWasm() from goldenmatch/core/identity-wasm has been called, as resolveClusters already does. The goldenmatch entry and the Node surfaces are unaffected.
+* **goldenmatch-js:** from `goldenmatch/core`, resolveClusters throws IdentityWasmRequiredError until enableIdentityWasm() from `goldenmatch/core/identity-wasm` has been called. The `goldenmatch` entry is unaffected.
+
+### Features
+
+* **goldenmatch-js:** decide identity resolution in the shared Rust core via identity-wasm ([#3419](https://github.com/benseverndev-oss/goldenmatch/issues/3419)) ([8d0f9c2](https://github.com/benseverndev-oss/goldenmatch/commit/8d0f9c2891bdf3e8cb6f9af89f247b87b3aba7a3))
+* **goldenmatch-js:** decide the TS manual identity operations in the shared Rust core ([#3422](https://github.com/benseverndev-oss/goldenmatch/issues/3422)) ([88b8520](https://github.com/benseverndev-oss/goldenmatch/commit/88b8520f7ac73ec4009d0fd3587ac5a4d2415966))
+
+
+### Bug fixes
+
+* **goldenmatch-js:** make identity resolution match Python, found by the shared conformance suite ([#3410](https://github.com/benseverndev-oss/goldenmatch/issues/3410)) ([73cb44c](https://github.com/benseverndev-oss/goldenmatch/commit/73cb44c7a41c43d41dd5f5b1d4baa94dee1c6a15))
+* **identity:** make the deterministic-merge survivor deterministic, and finish the identity conformance suite ([#3412](https://github.com/benseverndev-oss/goldenmatch/issues/3412)) ([f25ca9b](https://github.com/benseverndev-oss/goldenmatch/commit/f25ca9b17b9f3b28ed326720af96052a60573aa4))
+
 ## [1.31.1](https://github.com/benseverndev-oss/goldenmatch/compare/goldenmatch-js-v1.31.0...goldenmatch-js-v1.31.1) (2026-12-15)
 
 
