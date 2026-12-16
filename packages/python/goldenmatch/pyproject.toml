@@ -121,7 +121,7 @@ inhouse-embeddings = [
     "onnxruntime>=1.17",
 ]
 llm = [
-    "anthropic>=0.30",
+    "anthropic>=0.77",  # output_config (structured outputs) for LLM boost labeling
     "openai>=1.30",
     # core.boost's classifier fallback imports sklearn and, on ImportError,
     # tells the user to `pip install goldenmatch[llm]`. That instruction was

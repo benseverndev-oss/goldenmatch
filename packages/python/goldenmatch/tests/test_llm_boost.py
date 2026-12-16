@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 import polars as pl
@@ -64,7 +65,8 @@ class TestBuildPrompt:
         assert "contact list" in prompt
         assert "John Smith" in prompt
         assert "Jon Smith" in prompt
-        assert "yes or no" in prompt
+        assert "same entity" in prompt.lower()
+        assert "yes or no" not in prompt.lower()
 
     def test_null_values(self):
         record_a = {"name": "John", "email": None}
@@ -265,3 +267,174 @@ class TestBoostAccuracy:
         df = pl.DataFrame({"__row_id__": [0], "name": ["John"]})
         result = boost_accuracy([], df, ["name"])
         assert result == []
+
+
+# ── Structured boolean labeling ──────────────────────────────────────────
+
+
+def _fake_sdk(client):
+    """A stand-in provider module whose client class returns `client`."""
+    return SimpleNamespace(Anthropic=MagicMock(return_value=client), OpenAI=MagicMock(return_value=client))
+
+
+def _anthropic_client(content, stop_reason="end_turn"):
+    client = MagicMock()
+    client.messages.create.return_value = SimpleNamespace(content=content, stop_reason=stop_reason)
+    return client
+
+
+def _openai_client(text):
+    client = MagicMock()
+    message = SimpleNamespace(content=text)
+    client.chat.completions.create.return_value = SimpleNamespace(choices=[SimpleNamespace(message=message)])
+    return client
+
+
+def _label(provider, model="m"):
+    from goldenmatch.core.llm_labeler import label_pair
+
+    return label_pair({"name": "John"}, {"name": "Jon"}, ["name"], "contact list", provider, "key", model)
+
+
+class TestStructuredLabel:
+    def test_anthropic_uses_native_structured_output(self):
+        client = _anthropic_client([SimpleNamespace(type="text", text='{"same_entity": true}')])
+        with patch.dict("sys.modules", {"anthropic": _fake_sdk(client)}):
+            assert _label("anthropic") is True
+        kwargs = client.messages.create.call_args.kwargs
+        assert "tools" not in kwargs
+        assert "tool_choice" not in kwargs
+        fmt = kwargs["output_config"]["format"]
+        assert fmt["type"] == "json_schema"
+        assert fmt["schema"]["properties"] == {"same_entity": {"type": "boolean"}}
+        assert fmt["schema"]["required"] == ["same_entity"]
+        assert fmt["schema"]["additionalProperties"] is False
+
+    def test_anthropic_leaves_room_for_thinking(self):
+        # Opus 5.5 / Sonnet 5.5 / Fable think by default and max_tokens caps
+        # thinking plus the answer, so a tight cap ends the reply before the JSON.
+        client = _anthropic_client([SimpleNamespace(type="text", text='{"same_entity": true}')])
+        with patch.dict("sys.modules", {"anthropic": _fake_sdk(client)}):
+            _label("anthropic")
+        kwargs = client.messages.create.call_args.kwargs
+        assert kwargs["max_tokens"] >= 1024
+        assert "effort" not in kwargs.get("output_config", {})  # Haiku 4.5 rejects effort
+
+    @pytest.mark.parametrize("stop_reason", ["max_tokens", "refusal"])
+    def test_anthropic_truncated_or_refused_is_none(self, stop_reason, caplog):
+        # A cut-off reply can still hold a partial text block; it must not be read.
+        client = _anthropic_client(
+            [SimpleNamespace(type="text", text='{"same_entity": true}')], stop_reason=stop_reason
+        )
+        with patch.dict("sys.modules", {"anthropic": _fake_sdk(client)}), caplog.at_level("WARNING"):
+            assert _label("anthropic") is None
+        assert stop_reason in caplog.text
+
+    def test_anthropic_false_and_skips_thinking_blocks(self):
+        client = _anthropic_client([
+            SimpleNamespace(type="thinking", thinking="comparing records"),
+            SimpleNamespace(type="text", text='{"same_entity": false}'),
+        ])
+        with patch.dict("sys.modules", {"anthropic": _fake_sdk(client)}):
+            assert _label("anthropic") is False
+
+    def test_openai_uses_strict_json_schema(self):
+        client = _openai_client('{"same_entity": false}')
+        with patch.dict("sys.modules", {"openai": _fake_sdk(client)}):
+            assert _label("openai", model="gpt-4o-mini") is False
+        kwargs = client.chat.completions.create.call_args.kwargs
+        assert kwargs["temperature"] == 0
+        fmt = kwargs["response_format"]
+        assert fmt["type"] == "json_schema"
+        assert fmt["json_schema"]["strict"] is True
+        schema = fmt["json_schema"]["schema"]
+        assert schema["properties"] == {"same_entity": {"type": "boolean"}}
+        assert schema["required"] == ["same_entity"]
+
+    @pytest.mark.parametrize("model", ["o1", "o3-mini", "o4-mini", "gpt-5", "openai/o4-mini"])
+    def test_openai_omits_temperature_for_reasoning_models(self, model):
+        client = _openai_client('{"same_entity": true}')
+        with patch.dict("sys.modules", {"openai": _fake_sdk(client)}):
+            assert _label("openai", model=model) is True
+        assert "temperature" not in client.chat.completions.create.call_args.kwargs
+
+    def test_openai_true(self):
+        client = _openai_client('{"same_entity": true}')
+        with patch.dict("sys.modules", {"openai": _fake_sdk(client)}):
+            assert _label("openai") is True
+
+    @pytest.mark.parametrize(("text", "expected"), [("yes", True), ("Yes.", True), ("no", False), ("NO", False)])
+    def test_openai_falls_back_to_free_text_when_json_schema_ignored(self, text, expected):
+        client = _openai_client(text)
+        with patch.dict("sys.modules", {"openai": _fake_sdk(client)}):
+            assert _label("openai") is expected
+        assert client.chat.completions.create.call_count == 1
+
+    @pytest.mark.parametrize("text", ["", "maybe", '{"same_entity": "yes"}', "{}", None])
+    def test_openai_unusable_answer_is_none_without_retry(self, text):
+        client = _openai_client(text)
+        with patch.dict("sys.modules", {"openai": _fake_sdk(client)}):
+            assert _label("openai") is None
+        assert client.chat.completions.create.call_count == 1
+
+    def test_openai_empty_choices_is_none_without_retry(self):
+        client = MagicMock()
+        client.chat.completions.create.return_value = SimpleNamespace(choices=[])
+        with patch.dict("sys.modules", {"openai": _fake_sdk(client)}):
+            assert _label("openai") is None
+        assert client.chat.completions.create.call_count == 1
+
+    @pytest.mark.parametrize("content", [[], [SimpleNamespace(type="text", text="maybe")], [SimpleNamespace(type="text", text="{}")]])
+    def test_anthropic_unusable_answer_is_none_without_retry(self, content):
+        client = _anthropic_client(content)
+        with patch.dict("sys.modules", {"anthropic": _fake_sdk(client)}):
+            assert _label("anthropic") is None
+        assert client.messages.create.call_count == 1
+
+    def test_base_url_env_vars_and_empty_string_guard(self, monkeypatch):
+        monkeypatch.delenv("GOLDENMATCH_LLM_BASE_URL", raising=False)
+        monkeypatch.setenv("OPENAI_BASE_URL", "")
+        monkeypatch.setenv("ANTHROPIC_BASE_URL", "")
+
+        oai_sdk = _fake_sdk(_openai_client('{"same_entity": true}'))
+        ant_sdk = _fake_sdk(_anthropic_client([SimpleNamespace(type="text", text='{"same_entity": true}')]))
+        with patch.dict("sys.modules", {"openai": oai_sdk, "anthropic": ant_sdk}):
+            assert _label("openai") is True
+            assert _label("anthropic") is True
+        assert oai_sdk.OpenAI.call_args.kwargs["base_url"] == "https://api.openai.com/v1"
+        assert ant_sdk.Anthropic.call_args.kwargs["base_url"] == "https://api.anthropic.com"
+
+        monkeypatch.setenv("OPENAI_BASE_URL", "https://proxy.example/v1")
+        monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://proxy.example")
+        with patch.dict("sys.modules", {"openai": oai_sdk, "anthropic": ant_sdk}):
+            assert _label("openai") is True
+            assert _label("anthropic") is True
+        assert oai_sdk.OpenAI.call_args.kwargs["base_url"] == "https://proxy.example/v1"
+        assert ant_sdk.Anthropic.call_args.kwargs["base_url"] == "https://proxy.example"
+
+        monkeypatch.setenv("GOLDENMATCH_LLM_BASE_URL", "http://localhost:8080/v1")
+        with patch.dict("sys.modules", {"openai": oai_sdk}):
+            assert _label("openai") is True
+        assert oai_sdk.OpenAI.call_args.kwargs["base_url"] == "http://localhost:8080/v1"
+
+    def test_retries_transient_api_error_but_not_import_error(self):
+        client = MagicMock()
+        client.chat.completions.create.side_effect = [
+            RuntimeError("rate limit"),
+            SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content='{"same_entity": true}'))]),
+        ]
+        with (
+            patch.dict("sys.modules", {"openai": _fake_sdk(client)}),
+            patch("goldenmatch.core.llm_labeler.time.sleep") as sleep_mock,
+        ):
+            assert _label("openai") is True
+        assert client.chat.completions.create.call_count == 2
+        sleep_mock.assert_called_once_with(1)
+
+        with (
+            patch.dict("sys.modules", {"openai": None}),
+            patch("goldenmatch.core.llm_labeler.time.sleep") as sleep_mock,
+            pytest.raises(ImportError, match="goldenmatch\\[llm\\]"),
+        ):
+            _label("openai")
+        sleep_mock.assert_not_called()
