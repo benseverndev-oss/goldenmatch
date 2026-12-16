@@ -16,7 +16,7 @@
 #
 # Bounds in docs/superpowers/specs/2026-09-02-shared-decision-triage.md.
 #
-# 67 of 81 shared fields. The other 14 are findings or
+# 68 of 81 shared fields. The other 13 are findings or
 # held out by hand, and are absent so the inventory keeps reporting them.
 
 action  # 2 modules, no reader supplies a fallback -- nothing to disagree about
@@ -77,6 +77,7 @@ seed  # 7 modules, no reader supplies a fallback -- nothing to disagree about; d
 semantic_blocking  # 2 modules, no reader supplies a fallback -- nothing to disagree about
 skip_oversized  # 3 modules, no reader supplies a fallback -- nothing to disagree about
 source_pk_column  # 2 modules, no reader supplies a fallback -- nothing to disagree about
+source_priority  # every reader but one defaults None to []; core/golden.py iterates it bare, but only under strategy 'source_priority', where GoldenFieldRule's validator guarantees a non-empty list, so all readers agree on every rule that can be built (the analyzer cannot see construction-time validation; triaged 2026-12-16)
 standardization  # 7 modules, no reader supplies a fallback -- nothing to disagree about; declared on 2 classes, so its readers may not even share a field
 threshold  # 18 modules, no reader supplies a fallback -- nothing to disagree about; declared on 5 classes, so its readers may not even share a field
 throughput  # 2 modules, no reader supplies a fallback -- nothing to disagree about

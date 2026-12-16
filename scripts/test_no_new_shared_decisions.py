@@ -73,7 +73,6 @@ KNOWN_AMBIGUOUS: set[str] = {
     "model",
     "path",
     "scorer",
-    "source_priority",
     "transforms",
 }
 
