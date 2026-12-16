@@ -27,9 +27,10 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 use goldenmatch_score_core::em_core::{
-    estimate_u_from_counts as core_estimate_u, train_em_from_counts as core_train, EmField,
-    EmParams,
+    em_iterate as core_iterate, estimate_u_from_counts as core_estimate_u,
+    train_em_from_counts as core_train, EmColumn, EmColumnKind, EmField, EmIterInput, EmParams,
 };
+use numpy::{PyReadonlyArray1, PyReadonlyArray2};
 
 /// The numeric subset of the Python `EMResult`, as a plain tuple-friendly struct.
 type EmTuple = (
@@ -195,4 +196,111 @@ pub fn estimate_u_from_counts_native(
     let levels = check_shapes(&n_levels, &patterns, &counts, &conditioned)?;
     let fields = build_fields(&n_levels);
     Ok(core_estimate_u(&fields, &levels, &counts))
+}
+
+/// The default (sampled) trainer's EM iteration: `goldenmatch.core.probabilistic
+/// ._em_iterate` calls this when the kernel is loaded. One row per pair (or per
+/// collapsed vector, weighted by its count); the columns are the comparison
+/// fields followed by the negative-evidence dimensions.
+///
+/// `levels` is `n_rows x n_cols` (`int8`, `-1` = unobserved), `conditioned` the
+/// same shape (`bool`), `weights` one per row. `is_ne[j]` marks a
+/// negative-evidence column; `fixed[j]` a column conditioned out of every pair.
+/// `clamp_rows` / `clamp_values` pin those rows' posteriors (label anchors).
+///
+/// Returns `(m_probs, p_match, converged, iterations)`.
+#[pyfunction]
+#[pyo3(signature = (levels, conditioned, weights, total_weight, n_levels, is_ne, fixed, u_probs, clamp_rows, clamp_values, max_iterations, convergence))]
+#[allow(clippy::too_many_arguments)]
+pub fn em_iterate_native(
+    py: Python<'_>,
+    levels: PyReadonlyArray2<'_, i8>,
+    conditioned: PyReadonlyArray2<'_, bool>,
+    weights: PyReadonlyArray1<'_, f64>,
+    total_weight: f64,
+    n_levels: Vec<usize>,
+    is_ne: Vec<bool>,
+    fixed: Vec<bool>,
+    u_probs: Vec<Vec<f64>>,
+    clamp_rows: Vec<usize>,
+    clamp_values: Vec<f64>,
+    max_iterations: usize,
+    convergence: f64,
+) -> PyResult<(Vec<Vec<f64>>, f64, bool, usize)> {
+    let nc = n_levels.len();
+    let (lv, cd, w) = (
+        levels.as_array(),
+        conditioned.as_array(),
+        weights.as_array(),
+    );
+    let nrows = lv.nrows();
+    if lv.ncols() != nc || cd.dim() != (nrows, nc) || w.len() != nrows {
+        return Err(PyValueError::new_err(format!(
+            "em_iterate_native: levels {:?}, conditioned {:?}, weights {} do not fit {nc} columns",
+            lv.dim(),
+            cd.dim(),
+            w.len()
+        )));
+    }
+    if is_ne.len() != nc || fixed.len() != nc || u_probs.len() != nc {
+        return Err(PyValueError::new_err(
+            "em_iterate_native: is_ne, fixed and u_probs need one entry per column",
+        ));
+    }
+    if clamp_rows.len() != clamp_values.len() {
+        return Err(PyValueError::new_err(
+            "em_iterate_native: clamp_rows and clamp_values differ in length",
+        ));
+    }
+    let mut columns = Vec::with_capacity(nc);
+    for j in 0..nc {
+        let kind = if is_ne[j] {
+            EmColumnKind::NegativeEvidence
+        } else {
+            EmColumnKind::Comparison
+        };
+        if u_probs[j].len() != n_levels[j] || (is_ne[j] && n_levels[j] != 2) {
+            return Err(PyValueError::new_err(format!(
+                "em_iterate_native: column {j} has {} levels but u_probs has {}",
+                n_levels[j],
+                u_probs[j].len()
+            )));
+        }
+        columns.push(EmColumn {
+            n_levels: n_levels[j],
+            kind,
+            fixed: fixed[j],
+        });
+    }
+    let mut flat = Vec::with_capacity(nrows * nc);
+    for ((_, j), &v) in lv.indexed_iter() {
+        if v < -1 || v as i64 >= n_levels[j] as i64 {
+            return Err(PyValueError::new_err(format!(
+                "em_iterate_native: level {v} out of range for column {j} ({} levels)",
+                n_levels[j]
+            )));
+        }
+        flat.push(i32::from(v));
+    }
+    let cond: Vec<bool> = cd.iter().copied().collect();
+    let w: Vec<f64> = w.iter().copied().collect();
+    let clamp: Vec<(usize, f64)> = clamp_rows.into_iter().zip(clamp_values).collect();
+    let params = EmParams {
+        max_iterations,
+        convergence,
+    };
+    // Pure numeric loop, no Python objects: release the GIL.
+    let out = py.detach(move || {
+        core_iterate(&EmIterInput {
+            columns: &columns,
+            u_probs: &u_probs,
+            levels: &flat,
+            conditioned: &cond,
+            weights: Some(&w),
+            total_weight,
+            clamp: &clamp,
+            params: &params,
+        })
+    });
+    Ok((out.m_probs, out.p_match, out.converged, out.iterations))
 }

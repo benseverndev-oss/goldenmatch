@@ -607,6 +607,10 @@ weaknesses:
     declared: true
     default_routed: false
     title: "Fellegi-Sunter EM training: score-core owns it, but the default trainers in Python and TS run their own copies"
+    # Python half done (plan step 3a): _em_iterate runs score-core em_iterate via
+    # em_iterate_native whenever the wheel has it; the numpy loop is the fallback,
+    # pinned to it by tests/test_fs_em_kernel_equivalence.py. Stays default_routed:
+    # false until TS pipeline.ts trains through fs-wasm (step 3b).
     detail: >-
       score-core em_core::train_em_core trains from the same level matrices the default
       sampled trainer builds, but no binding exposes it. Python train_em runs _em_iterate;
@@ -617,7 +621,9 @@ weaknesses:
       fixtures. Closes with plan step 3.
     evidence:
       - packages/rust/extensions/score-core/src/em_core.rs
+      - packages/rust/extensions/native/src/em.rs
       - packages/python/goldenmatch/goldenmatch/core/probabilistic.py
+      - packages/python/goldenmatch/tests/test_fs_em_kernel_equivalence.py
       - packages/typescript/goldenmatch/src/core/probabilistic.ts
       - packages/typescript/goldenmatch/src/core/pipeline.ts
 

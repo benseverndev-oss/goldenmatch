@@ -794,6 +794,10 @@ native:
   - 'packages/python/goldenmatch/tests/identity/test_transitions.py'
   - 'packages/python/goldenmatch/tests/identity/test_manual_ops.py'
   - 'packages/python/goldenmatch/tests/identity/test_deterministic_merge_plan.py'
+  # The default FS EM iteration runs em_iterate_native; the numpy loop in
+  # probabilistic.py is its fallback and the equivalence test pins the two.
+  - 'packages/python/goldenmatch/goldenmatch/core/probabilistic.py'
+  - 'packages/python/goldenmatch/tests/test_fs_em_kernel_equivalence.py'
 goldenprofile_native:
   # Builds the goldenprofile_native maturin wheel and runs the
   # Python<->WASM cross-parity test (which SKIPS without the wheel) —

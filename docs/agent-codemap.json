@@ -4378,6 +4378,7 @@
             "_compute_joint_corrections",
             "_deconvolve_post_blocking_u",
             "_em_iterate",
+            "_em_iterate_native",
             "_em_ne_fields",
             "_embedding_pair_sims",
             "_emit_triu_pairs",
