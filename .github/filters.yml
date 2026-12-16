@@ -290,6 +290,7 @@ goldenpipe_wasm:
   - 'packages/typescript/goldenpipe/src/core/**'
   - 'packages/typescript/goldenpipe/tests/parity/**'
   - 'packages/typescript/goldenpipe/tests/unit/wasm-backend.test.ts'
+  - 'packages/typescript/goldenpipe/scripts/build_wasm.sh'
   - 'packages/typescript/goldenmatch-wasm-runtime/**'
 ts_parity:
   # TS parity-fixture staleness gate (#856): a Python behaviour
