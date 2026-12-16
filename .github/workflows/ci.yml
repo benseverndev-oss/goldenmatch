@@ -2225,6 +2225,14 @@ jobs:
       - name: dist-path validation (enableInfermapWasm() must resolve the bundled artifact)
         run: |
           pnpm --filter infermap build
+      # Through the published `infermap/core/wasm` export, ESM + CJS: enable must
+      # return true, map() must cross into the kernel, and every bundle that loads
+      # the artifact must have a copy beside it. REQUIRED=1 turns "no artifact"
+      # into a failure instead of a skip.
+      - name: built package reaches the kernel via infermap/core/wasm
+        env:
+          INFERMAP_WASM_REQUIRED: "1"
+        run: pnpm --filter infermap run test:dist
 
   wasm_flow:
     needs: changes

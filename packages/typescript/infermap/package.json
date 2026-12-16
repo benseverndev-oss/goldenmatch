@@ -42,6 +42,11 @@
       "import": "./dist/core/index.js",
       "require": "./dist/core/index.cjs"
     },
+    "./core/wasm": {
+      "types": "./dist/core/wasm/index.d.ts",
+      "import": "./dist/core/wasm/index.js",
+      "require": "./dist/core/wasm/index.cjs"
+    },
     "./node": {
       "types": "./dist/node/index.d.ts",
       "import": "./dist/node/index.js",
@@ -67,6 +72,7 @@
     "dev": "tsup --watch",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:dist": "node --test tests/built/wasm-subpath.built.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
     "clean": "rimraf dist"
