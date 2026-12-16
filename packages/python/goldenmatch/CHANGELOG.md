@@ -4,6 +4,13 @@ All notable changes to GoldenMatch are documented in this file.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follows [Semantic Versioning](https://semver.org/) (strict after v1.0.0).
 
+## [3.25.1](https://github.com/benseverndev-oss/goldenmatch/compare/v3.25.0...v3.25.1) (2026-12-16)
+
+
+### Bug fixes
+
+* **goldenmatch:** require goldenmatch-native &gt;= 0.3.0 ([#3429](https://github.com/benseverndev-oss/goldenmatch/issues/3429)) ([bc311ad](https://github.com/benseverndev-oss/goldenmatch/commit/bc311add0cc6a1dfc29e236df8c820b5c2cf3e76))
+
 ## [3.25.0](https://github.com/benseverndev-oss/goldenmatch/compare/v3.24.0...v3.25.0) (2026-12-16)
 
 
