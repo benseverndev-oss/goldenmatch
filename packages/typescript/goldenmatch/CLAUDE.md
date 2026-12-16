@@ -45,6 +45,8 @@ exposed as the **opt-in subpath** `goldenmatch/core/autoconfig-wasm`.
   1:1, `identifier` flows through verbatim, no value outside `ColumnType` leaks, disable
   reverts). `profiler.ts` `import type`s the loader (erased), value-imports only the lean
   registry, so `core/index` stays lean (no wasm).
+- **Blocking union reroute DONE (5g).** `blockingUnion.ts` asks the same backend's optional
+  union methods, else the `*Pure` ports; `select-blocking.parity.test.ts` counts kernel calls.
 - **Classifier-vocab lever DONE (E3 follow-up).** `profiler.ts`'s `ColumnType` is now the
   core's FULL 13-value vocabulary (`email | name | phone | zip | address | geo | identifier |
   description | numeric | date | string | year | multi_name`) — no `coreColTypeToTs` remap;

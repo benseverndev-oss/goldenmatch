@@ -715,6 +715,9 @@ weaknesses:
     declared: true
     default_routed: false
     title: "Rust kernels that exist and are parity-tested but nothing calls (goldenflow, goldencheck, infermap, TS scorers)"
+    # 5g done: blockingUnion.ts routes to autoconfig-wasm whenever enableAutoconfigWasm() is
+    # registered (opt-in, like the planner/classifier), pure TS otherwise; parity test counts
+    # kernel calls. Cost: ~20 us per auto-config (two wasm calls), whole union path in noise.
     detail: >-
       goldenflow dates (Python and TS) and TS phone / phonetic never consult goldenflow-core
       although it exports dates, soundex, metaphone and phone_digits. goldencheck-core has

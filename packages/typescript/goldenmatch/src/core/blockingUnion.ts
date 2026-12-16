@@ -19,9 +19,18 @@
  * `classify_by_name`) for name detection, so it matches Python exactly and does
  * not over-fire when wired into the always-on `buildBlocking`. Strong-id / geo
  * detection still uses the data-aware `colType`, matching the core.
+ *
+ * **Runtime routing (plan step 5g).** `assembleStrongIdUnion` /
+ * `finalizeStrongIdUnion` ask the shared Rust core (through the opt-in autoconfig
+ * wasm backend, `enableAutoconfigWasm()`) when it is registered, and otherwise
+ * run the pure-TS ports below (`*Pure`), which stay as the conformance-tested
+ * fallback. The lean registry import carries no wasm bytes. Proven by
+ * `tests/parity/select-blocking.parity.test.ts` (kernel == pure TS == the shared
+ * golden vectors the Python mirror also reproduces, with kernel calls counted).
  */
 
 import { classifyByName } from "./classifyByName.js";
+import { getAutoconfigWasmBackend } from "./autoconfigWasmBackend.js";
 
 /** `autoconfig.py::_STRONG_EXACT_TYPES` — the strong-identifier col_types.
  *  `exact_derived` (#2876/#2881) is a domain-extracted exact-scored column
@@ -76,11 +85,41 @@ function transformsForField(field: string, cols: readonly UnionColumn[]): string
 }
 
 /**
- * Phase 1 — assemble the candidate union passes from column profiles (pure).
- * Faithful port of `assemble_strong_id_union`. `null` unless ≥1 strong-id pass
- * AND ≥2 distinct passes survive assembly.
+ * Phase 1 — assemble the candidate union passes from column profiles. Routes to
+ * the shared core when the autoconfig wasm backend is registered (and carries
+ * the union methods), else the pure-TS port.
  */
 export function assembleStrongIdUnion(
+  cols: readonly UnionColumn[],
+): UnionPass[] | null {
+  const backend = getAutoconfigWasmBackend();
+  if (backend?.assembleStrongIdUnion) return backend.assembleStrongIdUnion(cols);
+  return assembleStrongIdUnionPure(cols);
+}
+
+/**
+ * Phase 2 — apply the gates and emit the `multi_pass` union config. Routes to
+ * the shared core when the autoconfig wasm backend is registered (and carries
+ * the union methods), else the pure-TS port.
+ */
+export function finalizeStrongIdUnion(
+  passes: readonly UnionPass[],
+  coverage: number,
+  passSurvives: readonly boolean[],
+  maxSafeBlock: number,
+): UnionConfigOut | null {
+  const backend = getAutoconfigWasmBackend();
+  if (backend?.finalizeStrongIdUnion) {
+    return backend.finalizeStrongIdUnion(passes, coverage, passSurvives, maxSafeBlock);
+  }
+  return finalizeStrongIdUnionPure(passes, coverage, passSurvives, maxSafeBlock);
+}
+
+/**
+ * Phase 1, pure-TS fallback. Faithful port of `assemble_strong_id_union`.
+ * `null` unless ≥1 strong-id pass AND ≥2 distinct passes survive assembly.
+ */
+export function assembleStrongIdUnionPure(
   cols: readonly UnionColumn[],
 ): UnionPass[] | null {
   const passes: UnionPass[] = [];
@@ -136,12 +175,11 @@ export function assembleStrongIdUnion(
 }
 
 /**
- * Phase 2 — apply the gates and emit the `multi_pass` union config (pure).
- * Faithful port of `finalize_strong_id_union`. `null` (fall through) when the
+ * Phase 2, pure-TS fallback. Faithful port of `finalize_strong_id_union`. `null` (fall through) when the
  * coverage target is not cleared, or < 2 passes survive, or no strong-id
  * survives. `passSurvives[i]` is the host's scale-safety verdict for `passes[i]`.
  */
-export function finalizeStrongIdUnion(
+export function finalizeStrongIdUnionPure(
   passes: readonly UnionPass[],
   coverage: number,
   passSurvives: readonly boolean[],
