@@ -11,6 +11,10 @@ import type {
   GoldenRulesConfig,
   Row,
 } from "./types.js";
+import {
+  getSurvivorshipWasmBackend,
+  type SurvivorshipWasmBackend,
+} from "./survivorshipWasmBackend.js";
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -50,6 +54,11 @@ export interface MergeFieldOptions {
   readonly sources?: readonly string[];
   readonly dates?: readonly unknown[];
   readonly qualityWeights?: readonly number[];
+  /**
+   * Scored member pairs `[a, b, score]` (member indexes into `values`), in the
+   * order Python iterates `pair_scores`; read by `confidence_majority`.
+   */
+  readonly pairScores?: readonly (readonly [number, number, number])[];
 }
 
 // ---------------------------------------------------------------------------
@@ -65,6 +74,12 @@ export interface MergeFieldOptions {
  * - source_priority: pick first non-null from priority list
  * - most_recent: pick value with most recent date
  * - first_non_null: pick first non-null; prefer highest quality weight
+ * - longest_value / unanimous_or_null / confidence_majority: survivorship-core only
+ *
+ * When survivorship-core is registered (the batteries `goldenmatch` entry does
+ * it; `goldenmatch/core` callers use `enableSurvivorshipWasm()`), every strategy
+ * is decided there, by the same code as Python `merge_field` and the native fused
+ * kernel. The pure-TS strategies below are the fallback.
  */
 export function mergeField(
   values: readonly unknown[],
@@ -89,6 +104,24 @@ export function mergeField(
   }
 
   const strategy = rule.strategy;
+  if (strategy === "source_priority" && !options?.sources) {
+    throw new Error("source_priority strategy requires sources list");
+  }
+  if (strategy === "most_recent" && !options?.dates) {
+    throw new Error("most_recent strategy requires dates list");
+  }
+
+  const backend = getSurvivorshipWasmBackend();
+  if (backend !== null) {
+    const packed = packField(values, rule, options, backend);
+    const decided = packed === null ? null : backend.decide(packed[0], packed[1]);
+    if (decided !== null) {
+      const [idx, confidence] = decided;
+      return idx < 0
+        ? { value: null, confidence, sourceIndex: null }
+        : { value: values[idx], confidence, sourceIndex: idx };
+    }
+  }
 
   switch (strategy) {
     case "most_complete":
@@ -101,9 +134,193 @@ export function mergeField(
       return _mostRecent(values, options?.dates);
     case "first_non_null":
       return _firstNonNull(nonNull, options?.qualityWeights);
+    case "longest_value":
+    case "unanimous_or_null":
+    case "confidence_majority":
+      throw new Error(
+        `Strategy ${strategy} needs the survivorship kernel: import "goldenmatch" ` +
+          `or call enableSurvivorshipWasm() from "goldenmatch/core/survivorship-wasm"`,
+      );
     default:
       throw new Error(`Unknown strategy: ${strategy}`);
   }
+}
+
+// ---------------------------------------------------------------------------
+// survivorship-core encoding
+// ---------------------------------------------------------------------------
+
+/** Strategy ids shared with survivorship-core and Python `_GOLDEN_STRATEGY_IDS`. */
+const STRATEGY_IDS: Readonly<Record<string, number>> = {
+  most_complete: 0,
+  majority_vote: 1,
+  source_priority: 2,
+  most_recent: 3,
+  first_non_null: 4,
+  longest_value: 5,
+  unanimous_or_null: 6,
+  confidence_majority: 7,
+};
+
+/** Length in code points, as Python's `len(str(v))` counts. */
+function codePointLength(s: string): number {
+  // UTF-16 length minus one per surrogate pair (a high surrogate followed by
+  // a low one); a lone surrogate counts as one code point, as for..of does.
+  let n = s.length;
+  for (let i = 0; i < s.length - 1; i++) {
+    const c = s.charCodeAt(i);
+    if (c >= 0xd800 && c <= 0xdbff) {
+      const d = s.charCodeAt(i + 1);
+      if (d >= 0xdc00 && d <= 0xdfff) {
+        n--;
+        i++;
+      }
+    }
+  }
+  return n;
+}
+
+/** A date as an orderable key, or undefined when it has no order we share. */
+function dateKey(d: unknown): string | number | undefined {
+  if (typeof d === "string") return d;
+  if (typeof d === "number") return Number.isNaN(d) ? undefined : d;
+  if (d instanceof Date) {
+    const t = d.getTime();
+    return Number.isNaN(t) ? undefined : t;
+  }
+  return undefined;
+}
+
+const HEADER = 7;
+
+/**
+ * Write one field into the kernel's buffers (layout in survivorship-wasm's
+ * lib.rs) and return how much of each it filled,
+ * encoded the way Python `merge_field` encodes it for the native kernel: value
+ * and source equality codes, code-point lengths, date ranks, member edges. Null
+ * means "decide in pure TS": an unknown strategy, a `source_priority` rule with
+ * no priority list, or dates of mixed or unorderable types.
+ */
+function packField(
+  values: readonly unknown[],
+  rule: GoldenFieldRule,
+  options: MergeFieldOptions | undefined,
+  backend: SurvivorshipWasmBackend,
+): readonly [number, number] | null {
+  const strategyId = STRATEGY_IDS[rule.strategy];
+  if (strategyId === undefined) return null;
+  const n = values.length;
+
+  let sources: readonly unknown[] = [];
+  let priority: readonly string[] = [];
+  if (rule.strategy === "source_priority") {
+    if (rule.sourcePriority === undefined) return null;
+    sources = (options?.sources ?? []).slice(0, n);
+    priority = rule.sourcePriority;
+  }
+
+  let dateKeys: (string | number | null)[] | null = null;
+  if (rule.strategy === "most_recent") {
+    const raw = options?.dates ?? [];
+    dateKeys = [];
+    let kind: string | null = null;
+    for (let i = 0; i < n; i++) {
+      const d = i < raw.length ? raw[i] : null;
+      if (d == null) {
+        dateKeys.push(null);
+        continue;
+      }
+      const k = dateKey(d);
+      if (k === undefined) return null;
+      if (kind === null) kind = typeof k;
+      else if (kind !== typeof k) return null;
+      dateKeys.push(k);
+    }
+  }
+
+  const pairs = options?.pairScores ?? [];
+  const edges: (readonly [number, number, number])[] = [];
+  for (const e of pairs) {
+    const [x, y] = e;
+    // merge_field skips an edge whose end is not a member index.
+    if (Number.isInteger(x) && Number.isInteger(y) && x >= 0 && x < n && y >= 0 && y < n) {
+      edges.push(e);
+    }
+  }
+  const weights = options?.qualityWeights;
+  const nWeights = weights === undefined ? -1 : weights.length;
+  const nDates = dateKeys === null ? 0 : n;
+
+  const nInts = HEADER + 2 * n + sources.length + priority.length + 2 * nDates + 2 * edges.length;
+  const nFloats = Math.max(nWeights, 0) + edges.length;
+  const { ints, floats } = backend.buffers(nInts, nFloats);
+
+  ints[0] = strategyId;
+  ints[1] = n;
+  ints[2] = sources.length;
+  ints[3] = priority.length;
+  ints[4] = dateKeys === null ? 0 : 1;
+  ints[5] = nWeights;
+  ints[6] = edges.length;
+  let at = HEADER;
+
+  const valueCodes = new Map<unknown, number>();
+  for (let i = 0; i < n; i++) {
+    const v = values[i];
+    if (v == null) {
+      ints[at + i] = -1;
+    } else {
+      let code = valueCodes.get(v);
+      if (code === undefined) {
+        code = valueCodes.size;
+        valueCodes.set(v, code);
+      }
+      ints[at + i] = code;
+    }
+    ints[at + n + i] = v == null ? 0 : codePointLength(String(v));
+  }
+  at += 2 * n;
+
+  if (sources.length > 0 || priority.length > 0) {
+    const sourceCodes = new Map<unknown, number>();
+    for (const src of sources) {
+      if (src == null) {
+        ints[at++] = -1;
+        continue;
+      }
+      let code = sourceCodes.get(src);
+      if (code === undefined) {
+        code = sourceCodes.size;
+        sourceCodes.set(src, code);
+      }
+      ints[at++] = code;
+    }
+    for (const src of priority) ints[at++] = sourceCodes.get(src) ?? -1;
+  }
+
+  if (dateKeys !== null) {
+    const distinct = [...new Set(dateKeys.filter((k): k is string | number => k !== null))];
+    distinct.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    const rank = new Map(distinct.map((k, r) => [k, r] as const));
+    for (let i = 0; i < n; i++) {
+      const k = dateKeys[i]!;
+      ints[at + i] = k === null ? 0 : rank.get(k)!;
+      ints[at + n + i] = k === null ? 1 : 0;
+    }
+    at += 2 * n;
+  }
+
+  for (let k = 0; k < edges.length; k++) {
+    ints[at + k] = edges[k]![0];
+    ints[at + edges.length + k] = edges[k]![1];
+  }
+  at += 2 * edges.length;
+
+  let f = 0;
+  if (weights !== undefined) for (const w of weights) floats[f++] = w;
+  for (const e of edges) floats[f++] = e[2];
+
+  return [at, f];
 }
 
 // ---------------------------------------------------------------------------
@@ -114,13 +331,14 @@ function _mostComplete(
   nonNull: [number, unknown][],
   qualityWeights?: readonly number[],
 ): MergeFieldResult {
+  // Lengths in code points, as Python's len(str(v)) and the kernel count them.
   const strVals = nonNull.map(
-    ([i, v]) => [i, String(v), v] as [number, string, unknown],
+    ([i, v]) => [i, codePointLength(String(v)), v] as [number, number, unknown],
   );
   // For-loop max — Math.max(...arr) crashes on arrays with >65K elements.
   let maxLen = 0;
-  for (const [, s] of strVals) if (s.length > maxLen) maxLen = s.length;
-  const longest = strVals.filter(([, s]) => s.length === maxLen);
+  for (const [, len] of strVals) if (len > maxLen) maxLen = len;
+  const longest = strVals.filter(([, len]) => len === maxLen);
 
   if (longest.length === 1) {
     return { value: longest[0]![2], confidence: 1.0, sourceIndex: longest[0]![0] };

@@ -120,6 +120,7 @@ jobs:
       hnsw_wasm: ${{ steps.filter.outputs.hnsw_wasm }}
       graph_wasm: ${{ steps.filter.outputs.graph_wasm }}
       identity_wasm: ${{ steps.filter.outputs.identity_wasm }}
+      survivorship_wasm: ${{ steps.filter.outputs.survivorship_wasm }}
       fingerprint_wasm: ${{ steps.filter.outputs.fingerprint_wasm }}
       key_integrity_wasm: ${{ steps.filter.outputs.key_integrity_wasm }}
       goldenembed_wasm: ${{ steps.filter.outputs.goldenembed_wasm }}
@@ -1993,6 +1994,19 @@ jobs:
           command -v wasm-pack >/dev/null 2>&1 || curl -sSf https://rustwasm.github.io/wasm-pack/installer/init.sh | sh
           node scripts/build_identity_wasm.mjs
           npx vitest run tests/parity/identity-conformance.test.ts tests/parity/resolve-clusters.test.ts tests/unit/identity-wasm.test.ts tests/unit/identity-mediation.test.ts tests/unit/mcp-identity-tools.test.ts
+      # Survivorship core: the batteries entry decides every golden field in
+      # survivorship-core, so rebuild the wasm from the live core and hold it
+      # to the Python-emitted conformance corpus. A core change the committed
+      # wasm doesn't carry fails here. (The corpus is Python-owned, so nothing
+      # to diff; the wasm bytes vary by toolchain and aren't diffed either.)
+      - name: Rebuild + verify embedded survivorship wasm
+        if: needs.changes.outputs.survivorship_wasm == 'true' || needs.changes.outputs.force_all == 'true'
+        working-directory: packages/typescript/goldenmatch
+        run: |
+          rustup target add wasm32-unknown-unknown
+          command -v wasm-pack >/dev/null 2>&1 || curl -sSf https://rustwasm.github.io/wasm-pack/installer/init.sh | sh
+          node scripts/build_survivorship_wasm.mjs
+          npx vitest run tests/parity/survivorship-corpus.test.ts tests/unit/golden.test.ts
       # Same drift guard for the fingerprint wasm surface: rebuild the inlined
       # wasm + bindings + copy the golden fixture from the live kernel, diff ONLY
       # the deterministic golden JSON (not the version-varying wasm bytes), then
@@ -2530,6 +2544,11 @@ jobs:
       # different golden record with no error attached.
       - run: cargo test --manifest-path survivorship-core/Cargo.toml
       - run: cargo clippy --manifest-path survivorship-core/Cargo.toml --all-targets -- -D warnings
+      # survivorship-wasm: the wasm-bindgen wrapper TS mergeField calls. Host
+      # test/clippy cover its rlib; the wasm32 build runs in the typescript
+      # lane's drift guard.
+      - run: cargo test --manifest-path survivorship-wasm/Cargo.toml
+      - run: cargo clippy --manifest-path survivorship-wasm/Cargo.toml --all-targets -- -D warnings
       # identity-core (2026-12-15): the identity-transition decision (create /
       # absorb / merge) the native ext and identity-wasm share. Its own
       # [workspace], so its own lines.

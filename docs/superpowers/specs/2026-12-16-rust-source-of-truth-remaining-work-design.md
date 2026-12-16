@@ -242,6 +242,25 @@ of that was `native_enabled` itself (0.59 us a call), now memoized per
 pipeline's default golden stage is `golden_fused`, which already answered from the
 core, so this cost lands on the per-cluster fallback and the identity rollup.
 
+**Done (PR 4, TS reaches the core).** A new `survivorship-wasm` crate wraps `decide`,
+and the batteries `goldenmatch` entry registers it (`enableSurvivorshipWasm`), so TS
+`mergeField` decides every strategy in the core; `goldenmatch/core` keeps the pure-TS
+strategies as its fallback. The corpus test runs `mergeField` both ways: through the
+kernel it matches all 480 cases (counting kernel calls), and pure TS keeps its three
+known gaps, which now name the kernel. Code-point lengths, date ranking and the
+missing-input errors follow `merge_field`.
+
+The boundary took three cuts to get cheap. Passing twelve typed arrays through
+wasm-bindgen (a malloc and a copy each) made the golden stage 84% slower. Packing the
+field into one `Int32Array` and one `Float64Array` brought that to 41%, and writing
+them straight into buffers the kernel keeps in wasm memory brought it to 36%: 61.9 vs
+45.6 ms for 20k clusters and four field rules, 11 interleaved runs, identical output.
+Whole `dedupe()` is +1.7% at 2k rows and flat at 10k. What remains is `decide`
+itself, which allocates its non-null list and per-strategy scratch on every call;
+making it allocation-free (caller-owned scratch) is the first item for the Rust perf
+pass, and it speeds up native's `golden_fused` too. Motivation class: semantic
+single-sourcing.
+
 ## 7. Step 5: wire the Rust code nothing calls
 
 **Goal.** Every capability that already has a Rust kernel and a parity test reaches it by

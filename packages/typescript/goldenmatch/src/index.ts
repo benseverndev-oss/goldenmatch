@@ -24,6 +24,12 @@
  *   (design docs/superpowers/specs/2026-12-15-identity-transition-core-design.md,
  *   D2). From `goldenmatch/core`, import `goldenmatch/core/identity-wasm` and call
  *   `enableIdentityWasm()` before resolving identities.
+ * - `survivorship_core`, the eight golden-record strategies behind `mergeField`:
+ *   the same `decide` as Python `merge_field` and native `golden_fused`, held to
+ *   the Python-emitted corpus (tests/parity/survivorship-corpus.test.ts). Output
+ *   is identical; the golden stage costs ~36% more and `dedupe()` +1.7% at 2k
+ *   rows, flat at 10k (2026-12-16). The reason is one semantic owner; the cost is
+ *   Rust-side work. Pure TS stays the lean-core fallback.
  *
  * Cost of this default: the bare `goldenmatch` bundle carries the inlined wasm
  * (fs ~490 KB + cluster ~65 KB + score ~1.97 MB of base64, ~670 KB of it after
@@ -53,11 +59,13 @@ export { enableFsWasmScoring, disableFsWasmScoring } from "./core/fsScore.js";
 export { enableClusterWasm, disableClusterWasm } from "./core/clusterWasm.js";
 export { enableScoreWasm, disableScoreWasm } from "./core/scoreWasm.js";
 export { enableIdentityWasm, disableIdentityWasm } from "./core/identityWasm.js";
+export { enableSurvivorshipWasm, disableSurvivorshipWasm } from "./core/survivorshipWasm.js";
 
 import { enableFsWasmScoring as registerFsKernel } from "./core/fsScore.js";
 import { enableClusterWasm as registerClusterKernel } from "./core/clusterWasm.js";
 import { enableScoreWasm as registerScoreKernel } from "./core/scoreWasm.js";
 import { enableIdentityWasm as registerIdentityKernel } from "./core/identityWasm.js";
+import { enableSurvivorshipWasm as registerSurvivorshipKernel } from "./core/survivorshipWasm.js";
 
 // Batteries-included default: register the shared kernels. Idempotent; no wasm
 // is instantiated until a kernel is first called.
@@ -65,3 +73,4 @@ registerFsKernel();
 registerClusterKernel();
 registerScoreKernel();
 registerIdentityKernel();
+registerSurvivorshipKernel();

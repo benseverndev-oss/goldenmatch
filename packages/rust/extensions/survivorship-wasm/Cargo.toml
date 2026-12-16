@@ -1,0 +1,31 @@
+# Standalone workspace: a thin wasm-bindgen wrapper over `survivorship-core`, so
+# TS golden records pick each field's survivor with the SAME `decide::decide`
+# that native's golden_fused and Python merge_field call. Same isolation and
+# size profile as fs-wasm / cluster-wasm.
+[workspace]
+
+[package]
+name = "goldenmatch-survivorship-wasm"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+authors = ["Ben Severn <benzsevern@gmail.com>"]
+description = "wasm-bindgen wrapper over goldenmatch-survivorship-core (golden-record survivorship) for the goldenmatch TS port"
+
+[lib]
+name = "goldenmatch_survivorship_wasm"
+crate-type = ["cdylib", "rlib"] # cdylib for wasm; rlib so host unit tests link
+
+[dependencies]
+goldenmatch-survivorship-core = { path = "../survivorship-core" }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"
+
+[profile.release]
+opt-level = "s"
+lto = true
+
+# Hermetic build: no binaryen download (same rationale as fs-wasm).
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = false

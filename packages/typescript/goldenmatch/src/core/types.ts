@@ -236,7 +236,12 @@ export interface GoldenFieldRule {
     | "majority_vote"
     | "source_priority"
     | "most_recent"
-    | "first_non_null";
+    | "first_non_null"
+    // The last three are decided only by survivorship-core (registered by the
+    // batteries entry, or enableSurvivorshipWasm()); the pure-TS fallback throws.
+    | "longest_value"
+    | "unanimous_or_null"
+    | "confidence_majority";
   readonly dateColumn?: string;
   readonly sourcePriority?: readonly string[];
 }
