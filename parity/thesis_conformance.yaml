@@ -720,20 +720,28 @@ weaknesses:
   - id: autoconfig-matchkey-decisions-no-owner
     tenet: T1
     severity: high     # these decisions set zero-config results more than anything else
-    declared: false    # no cross-engine fixture pins Python and TS matchkey construction
-    title: "Auto-config matchkey, threshold and controller decisions: Python and TS copies, no Rust owner, no end-to-end fixture"
+    declared: true     # step 6 phase 1: the cross-engine fixture lists every TS divergence
+    title: "Auto-config matchkey, threshold and controller decisions: Python and TS copies, no Rust owner"
+    # Step 6 phase 1: eight seeded datasets (person, company, biblio, product,
+    # id-heavy, sparse; 400-5200 rows) pin Python's v0 heuristic and its
+    # controller-committed config + verdict, and TS is held to them per decision
+    # family. 16 families diverge (classify, matchkey set/fields/weights/threshold,
+    # blocking, NE, exclusions, controller health/stop/decisions); sparse_person
+    # v0 and the id-heavy matchkeys + NE already match. Phase 3 closes them.
     detail: >-
       autoconfig-core owns plan, classify, extrapolation, floors and the strong-ID blocking
       union. The decisions that most change match results (build_matchkeys scorer choice,
       noise-aware upgrade, discriminative veto, _adaptive_threshold, rules, policy, negative
       evidence, tuners, controller) are Python, with a separate TS port in autoconfig.ts and
       friends. Tuner, verify, controller-stoppoint and negative-evidence pieces have parity
-      tests; nothing pins profile -> matchkeys end to end. Closes with plan step 6
-      (fixture, then a design doc).
+      tests; the step 6 fixture now pins profile -> matchkeys -> verdict end to end.
+      Closes with plan step 6 (design doc, then one decision family per PR).
     evidence:
       - packages/python/goldenmatch/goldenmatch/core/autoconfig.py
       - packages/typescript/goldenmatch/src/core/autoconfig.ts
       - packages/rust/extensions/autoconfig-core/src/lib.rs
+      - packages/python/goldenmatch/scripts/emit_autoconfig_conformance.py
+      - packages/typescript/goldenmatch/tests/parity/autoconfig-conformance.parity.test.ts
 
   - id: classified-no-rust-owner-parked
     tenet: T1
