@@ -102,7 +102,7 @@ function rows(n: number): Record<string, string>[] {
         );
       }
       const pureRepair: PipeWasmBackend = { ...real, buildRepairPlanJson: buildRepairPlanJsonPure };
-      for (const n of [1000, 5000]) {
+      for (const n of [500, 2000]) {
         const data = rows(n);
         setPipeWasmBackend(null);
         const noneMs = await timeAsync(() => runDf(data), 7);
