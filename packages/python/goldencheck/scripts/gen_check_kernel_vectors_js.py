@@ -50,6 +50,16 @@ DENIAL_CSV = TS_PKG / "tests" / "fixtures" / "denial_constraints.csv"
 EPOCH = dt.datetime(1970, 1, 1)
 
 
+def _normal(rng: random.Random, mu: float, sigma: float) -> float:
+    """Approximately normal, from uniforms and additions only (Irwin-Hall, n=12).
+
+    ``random.gauss`` goes through libm ``log``/``cos``/``sqrt``, which differ in
+    the last bit between macOS and glibc, so the vectors it produced were not
+    reproducible across platforms. ``rng.random()`` and float addition are.
+    """
+    return mu + sigma * (sum(rng.random() for _ in range(12)) - 6.0)
+
+
 def freshness_cases(rng: random.Random) -> list[dict]:
     now_ms = 1_765_000_000_000  # fixed "now" so the vector is deterministic
     cases = [
@@ -156,12 +166,12 @@ def age_cases(rng: random.Random) -> list[dict]:
 
 
 def pearson_cases(rng: random.Random) -> list[dict]:
-    xs = [rng.gauss(0, 1) for _ in range(200)]
+    xs = [_normal(rng, 0, 1) for _ in range(200)]
     pairs = [
         ([1.0, 2.0, 3.0, 4.0], [2.0, 4.0, 6.0, 8.0]),
         ([1.0, 2.0, 3.0, 4.0], [8.0, 6.0, 4.0, 2.0]),
-        (xs, [x * 0.7 + rng.gauss(0, 0.5) for x in xs]),
-        (xs, [rng.gauss(0, 1) for _ in xs]),
+        (xs, [x * 0.7 + _normal(rng, 0, 0.5) for x in xs]),
+        (xs, [_normal(rng, 0, 1) for _ in xs]),
     ]
     return [{"x": x, "y": y, "expected": pearson_r(x, y)} for x, y in pairs]
 
@@ -181,12 +191,12 @@ def chi2_cases() -> list[dict]:
 
 def correlation_table(rng: random.Random) -> dict:
     n = 120
-    a = [rng.gauss(50, 10) for _ in range(n)]
+    a = [_normal(rng, 50, 10) for _ in range(n)]
     rows = {
         "a": a,
-        "b": [x * 2 + rng.gauss(0, 4) for x in a],
-        "c": [rng.gauss(0, 1) for _ in range(n)],
-        "d": [-x + rng.gauss(0, 15) for x in a],
+        "b": [x * 2 + _normal(rng, 0, 4) for x in a],
+        "c": [_normal(rng, 0, 1) for _ in range(n)],
+        "d": [-x + _normal(rng, 0, 15) for x in a],
         "region": [rng.choice(["north", "south", "east"]) for _ in range(n)],
     }
     rows["tier"] = [
