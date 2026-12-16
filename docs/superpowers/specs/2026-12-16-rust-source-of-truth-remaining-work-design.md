@@ -318,6 +318,8 @@ longer runs a scale quality gate (removed for cost, 2026-12-06), so the plan use
 `workflow_dispatch` runs on the 64 GB runner, and records F1 per dataset before and after.
 Any F1 change is a finding, not noise.
 
+**Phase 2 design:** `2026-12-16-autoconfig-decision-ownership-design.md`.
+
 ## 9. Decisions needed
 
 | # | Question | Recommendation (all accepted 2026-12-16) |
