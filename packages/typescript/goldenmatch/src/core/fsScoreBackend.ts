@@ -53,6 +53,41 @@ export interface FsScoreBackend {
     em: EMResult,
     threshold: number,
   ): ScoredPair[];
+  /**
+   * The Fellegi-Sunter EM iteration in the shared kernel (score-core
+   * `em_core::em_iterate`). `trainEM` uses it when present; the pure-TS loop is
+   * the fallback. Optional so a backend registered by an older bundle (which
+   * lacks it) still works: `trainEM` then keeps its own loop.
+   */
+  emIterate?(input: FsEmIterateInput): FsEmIterateOutput;
+}
+
+/** One EM column: a comparison field, or a negative-evidence dimension. */
+export interface FsEmColumn {
+  readonly nLevels: number;
+  /** A negative-evidence dimension ([fired, not_fired]; m starts at [0.05, 0.95]). */
+  readonly negativeEvidence: boolean;
+  /** Excluded from the M-step (a blocking field): m keeps its prior. */
+  readonly fixed: boolean;
+}
+
+/** Inputs to {@link FsScoreBackend.emIterate}. */
+export interface FsEmIterateInput {
+  readonly columns: readonly FsEmColumn[];
+  /** Row-major `nRows x columns.length`; -1 = unobserved. */
+  readonly levels: Int32Array;
+  /** Fixed u per column. */
+  readonly uProbs: readonly (readonly number[])[];
+  readonly maxIterations: number;
+  readonly convergence: number;
+}
+
+/** What {@link FsScoreBackend.emIterate} learns. */
+export interface FsEmIterateOutput {
+  readonly mProbs: number[][];
+  readonly pMatch: number;
+  readonly converged: boolean;
+  readonly iterations: number;
 }
 
 const _slot = kernelSlot<FsScoreBackend>("fsScore");

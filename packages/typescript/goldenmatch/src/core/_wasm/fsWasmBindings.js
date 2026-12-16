@@ -3,6 +3,69 @@
 /* @ts-self-types="./goldenmatch_fs_wasm.d.ts" */
 
 /**
+ * The row-shaped EM iteration; see [`super::em_iterate_impl`]. Returns JSON,
+ * or a `{"error": ...}` envelope.
+ * @param {Int32Array | number[]} levels
+ * @param {Uint8Array | number[]} conditioned
+ * @param {Float64Array | number[]} weights
+ * @param {Uint32Array | number[]} n_levels
+ * @param {Uint8Array | number[]} is_ne
+ * @param {Uint8Array | number[]} fixed
+ * @param {Float64Array | number[]} u_flat
+ * @param {Uint32Array | number[]} clamp_rows
+ * @param {Float64Array | number[]} clamp_values
+ * @param {number} max_iterations
+ * @param {number} convergence
+ * @returns {string}
+ */
+export function em_iterate(levels, conditioned, weights, n_levels, is_ne, fixed, u_flat, clamp_rows, clamp_values, max_iterations, convergence) {
+    let deferred12_0;
+    let deferred12_1;
+    try {
+        const val10 = +max_iterations;
+        const val11 = +convergence;
+        let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5, ptr6, len6, ptr7, len7, ptr8, len8;
+        try {
+            ptr0 = passArray32ToWasm0(levels, wasm.__wbindgen_malloc);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passArray8ToWasm0(conditioned, wasm.__wbindgen_malloc);
+            len1 = WASM_VECTOR_LEN;
+            ptr2 = passArrayF64ToWasm0(weights, wasm.__wbindgen_malloc);
+            len2 = WASM_VECTOR_LEN;
+            ptr3 = passArray32ToWasm0(n_levels, wasm.__wbindgen_malloc);
+            len3 = WASM_VECTOR_LEN;
+            ptr4 = passArray8ToWasm0(is_ne, wasm.__wbindgen_malloc);
+            len4 = WASM_VECTOR_LEN;
+            ptr5 = passArray8ToWasm0(fixed, wasm.__wbindgen_malloc);
+            len5 = WASM_VECTOR_LEN;
+            ptr6 = passArrayF64ToWasm0(u_flat, wasm.__wbindgen_malloc);
+            len6 = WASM_VECTOR_LEN;
+            ptr7 = passArray32ToWasm0(clamp_rows, wasm.__wbindgen_malloc);
+            len7 = WASM_VECTOR_LEN;
+            ptr8 = passArrayF64ToWasm0(clamp_values, wasm.__wbindgen_malloc);
+            len8 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr8) { wasm.__wbindgen_free(ptr8, len8 * 8, 8); }
+            if (ptr7) { wasm.__wbindgen_free(ptr7, len7 * 4, 4); }
+            if (ptr6) { wasm.__wbindgen_free(ptr6, len6 * 8, 8); }
+            if (ptr5) { wasm.__wbindgen_free(ptr5, len5 * 1, 1); }
+            if (ptr4) { wasm.__wbindgen_free(ptr4, len4 * 1, 1); }
+            if (ptr3) { wasm.__wbindgen_free(ptr3, len3 * 4, 4); }
+            if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 8, 8); }
+            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 4, 4); }
+            throw e;
+        }
+        const ret = wasm.em_iterate(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5, ptr6, len6, ptr7, len7, ptr8, len8, val10, val11);
+        deferred12_0 = ret[0];
+        deferred12_1 = ret[1];
+        return getStringFromWasm0(ret[0], ret[1]);
+    } finally {
+        wasm.__wbindgen_free(deferred12_0, deferred12_1, 1);
+    }
+}
+
+/**
  * FS block scoring. `field_values_flat` / `field_nulls` are column-major
  * (`field 0` rows, then `field 1` …). Returns a JSON array of `[a, b, score]`
  * triples.
@@ -23,73 +86,101 @@
  *   fields × `n_rows` (reshaped exactly like the regular field values), plus
  *   parallel `ne_scorer_ids`/`ne_thresholds`/`ne_weights` (length `n_ne`).
  *   `n_ne = 0` = no negative evidence.
- * @param {BigInt64Array} row_ids
- * @param {Uint32Array} block_sizes
+ * @param {BigInt64Array | bigint[]} row_ids
+ * @param {Uint32Array | number[]} block_sizes
  * @param {string[]} field_values_flat
- * @param {Uint8Array} field_nulls
+ * @param {Uint8Array | number[]} field_nulls
  * @param {number} n_fields
- * @param {Uint8Array} scorer_ids
- * @param {Uint8Array} levels
- * @param {Float64Array} partial_thresholds
- * @param {Float64Array} match_weights_flat
- * @param {Uint32Array} match_weights_lens
+ * @param {Uint8Array | number[]} scorer_ids
+ * @param {Uint8Array | number[]} levels
+ * @param {Float64Array | number[]} partial_thresholds
+ * @param {Float64Array | number[]} match_weights_flat
+ * @param {Uint32Array | number[]} match_weights_lens
  * @param {boolean} calibrated
  * @param {number} prior_w
  * @param {number} min_weight
  * @param {number} weight_range
  * @param {number} threshold
- * @param {Float64Array} level_thresholds_flat
- * @param {Int32Array} level_thresholds_lens
+ * @param {Float64Array | number[]} level_thresholds_flat
+ * @param {Int32Array | number[]} level_thresholds_lens
  * @param {string[]} ne_values_flat
- * @param {Uint8Array} ne_nulls
+ * @param {Uint8Array | number[]} ne_nulls
  * @param {number} n_ne
- * @param {Uint8Array} ne_scorer_ids
- * @param {Float64Array} ne_thresholds
- * @param {Float64Array} ne_weights
+ * @param {Uint8Array | number[]} ne_scorer_ids
+ * @param {Float64Array | number[]} ne_thresholds
+ * @param {Float64Array | number[]} ne_weights
  * @returns {string}
  */
 export function score_block_pairs_fs(row_ids, block_sizes, field_values_flat, field_nulls, n_fields, scorer_ids, levels, partial_thresholds, match_weights_flat, match_weights_lens, calibrated, prior_w, min_weight, weight_range, threshold, level_thresholds_flat, level_thresholds_lens, ne_values_flat, ne_nulls, n_ne, ne_scorer_ids, ne_thresholds, ne_weights) {
-    let deferred17_0;
-    let deferred17_1;
+    let deferred24_0;
+    let deferred24_1;
     try {
-        const ptr0 = passArray64ToWasm0(row_ids, wasm.__wbindgen_malloc);
-        const len0 = WASM_VECTOR_LEN;
-        const ptr1 = passArray32ToWasm0(block_sizes, wasm.__wbindgen_malloc);
-        const len1 = WASM_VECTOR_LEN;
-        const ptr2 = passArrayJsValueToWasm0(field_values_flat, wasm.__wbindgen_malloc);
-        const len2 = WASM_VECTOR_LEN;
-        const ptr3 = passArray8ToWasm0(field_nulls, wasm.__wbindgen_malloc);
-        const len3 = WASM_VECTOR_LEN;
-        const ptr4 = passArray8ToWasm0(scorer_ids, wasm.__wbindgen_malloc);
-        const len4 = WASM_VECTOR_LEN;
-        const ptr5 = passArray8ToWasm0(levels, wasm.__wbindgen_malloc);
-        const len5 = WASM_VECTOR_LEN;
-        const ptr6 = passArrayF64ToWasm0(partial_thresholds, wasm.__wbindgen_malloc);
-        const len6 = WASM_VECTOR_LEN;
-        const ptr7 = passArrayF64ToWasm0(match_weights_flat, wasm.__wbindgen_malloc);
-        const len7 = WASM_VECTOR_LEN;
-        const ptr8 = passArray32ToWasm0(match_weights_lens, wasm.__wbindgen_malloc);
-        const len8 = WASM_VECTOR_LEN;
-        const ptr9 = passArrayF64ToWasm0(level_thresholds_flat, wasm.__wbindgen_malloc);
-        const len9 = WASM_VECTOR_LEN;
-        const ptr10 = passArray32ToWasm0(level_thresholds_lens, wasm.__wbindgen_malloc);
-        const len10 = WASM_VECTOR_LEN;
-        const ptr11 = passArrayJsValueToWasm0(ne_values_flat, wasm.__wbindgen_malloc);
-        const len11 = WASM_VECTOR_LEN;
-        const ptr12 = passArray8ToWasm0(ne_nulls, wasm.__wbindgen_malloc);
-        const len12 = WASM_VECTOR_LEN;
-        const ptr13 = passArray8ToWasm0(ne_scorer_ids, wasm.__wbindgen_malloc);
-        const len13 = WASM_VECTOR_LEN;
-        const ptr14 = passArrayF64ToWasm0(ne_thresholds, wasm.__wbindgen_malloc);
-        const len14 = WASM_VECTOR_LEN;
-        const ptr15 = passArrayF64ToWasm0(ne_weights, wasm.__wbindgen_malloc);
-        const len15 = WASM_VECTOR_LEN;
-        const ret = wasm.score_block_pairs_fs(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, n_fields, ptr4, len4, ptr5, len5, ptr6, len6, ptr7, len7, ptr8, len8, calibrated, prior_w, min_weight, weight_range, threshold, ptr9, len9, ptr10, len10, ptr11, len11, ptr12, len12, n_ne, ptr13, len13, ptr14, len14, ptr15, len15);
-        deferred17_0 = ret[0];
-        deferred17_1 = ret[1];
+        const val17 = +n_fields;
+        const val18 = +calibrated;
+        const val19 = +prior_w;
+        const val20 = +min_weight;
+        const val21 = +weight_range;
+        const val22 = +threshold;
+        const val23 = +n_ne;
+        let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5, ptr6, len6, ptr7, len7, ptr8, len8, ptr9, len9, ptr10, len10, ptr11, len11, ptr12, len12, ptr13, len13, ptr14, len14, ptr15, len15;
+        try {
+            ptr0 = passArray64ToWasm0(row_ids, wasm.__wbindgen_malloc);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passArray32ToWasm0(block_sizes, wasm.__wbindgen_malloc);
+            len1 = WASM_VECTOR_LEN;
+            ptr2 = passArrayJsValueToWasm0(field_values_flat, wasm.__wbindgen_malloc);
+            len2 = WASM_VECTOR_LEN;
+            ptr3 = passArray8ToWasm0(field_nulls, wasm.__wbindgen_malloc);
+            len3 = WASM_VECTOR_LEN;
+            ptr4 = passArray8ToWasm0(scorer_ids, wasm.__wbindgen_malloc);
+            len4 = WASM_VECTOR_LEN;
+            ptr5 = passArray8ToWasm0(levels, wasm.__wbindgen_malloc);
+            len5 = WASM_VECTOR_LEN;
+            ptr6 = passArrayF64ToWasm0(partial_thresholds, wasm.__wbindgen_malloc);
+            len6 = WASM_VECTOR_LEN;
+            ptr7 = passArrayF64ToWasm0(match_weights_flat, wasm.__wbindgen_malloc);
+            len7 = WASM_VECTOR_LEN;
+            ptr8 = passArray32ToWasm0(match_weights_lens, wasm.__wbindgen_malloc);
+            len8 = WASM_VECTOR_LEN;
+            ptr9 = passArrayF64ToWasm0(level_thresholds_flat, wasm.__wbindgen_malloc);
+            len9 = WASM_VECTOR_LEN;
+            ptr10 = passArray32ToWasm0(level_thresholds_lens, wasm.__wbindgen_malloc);
+            len10 = WASM_VECTOR_LEN;
+            ptr11 = passArrayJsValueToWasm0(ne_values_flat, wasm.__wbindgen_malloc);
+            len11 = WASM_VECTOR_LEN;
+            ptr12 = passArray8ToWasm0(ne_nulls, wasm.__wbindgen_malloc);
+            len12 = WASM_VECTOR_LEN;
+            ptr13 = passArray8ToWasm0(ne_scorer_ids, wasm.__wbindgen_malloc);
+            len13 = WASM_VECTOR_LEN;
+            ptr14 = passArrayF64ToWasm0(ne_thresholds, wasm.__wbindgen_malloc);
+            len14 = WASM_VECTOR_LEN;
+            ptr15 = passArrayF64ToWasm0(ne_weights, wasm.__wbindgen_malloc);
+            len15 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr15) { wasm.__wbindgen_free(ptr15, len15 * 8, 8); }
+            if (ptr14) { wasm.__wbindgen_free(ptr14, len14 * 8, 8); }
+            if (ptr13) { wasm.__wbindgen_free(ptr13, len13 * 1, 1); }
+            if (ptr12) { wasm.__wbindgen_free(ptr12, len12 * 1, 1); }
+            if (ptr11) { wasm.__externref_drop_slice(ptr11, len11); wasm.__wbindgen_free(ptr11, len11 * 4, 4); }
+            if (ptr10) { wasm.__wbindgen_free(ptr10, len10 * 4, 4); }
+            if (ptr9) { wasm.__wbindgen_free(ptr9, len9 * 8, 8); }
+            if (ptr8) { wasm.__wbindgen_free(ptr8, len8 * 4, 4); }
+            if (ptr7) { wasm.__wbindgen_free(ptr7, len7 * 8, 8); }
+            if (ptr6) { wasm.__wbindgen_free(ptr6, len6 * 8, 8); }
+            if (ptr5) { wasm.__wbindgen_free(ptr5, len5 * 1, 1); }
+            if (ptr4) { wasm.__wbindgen_free(ptr4, len4 * 1, 1); }
+            if (ptr3) { wasm.__wbindgen_free(ptr3, len3 * 1, 1); }
+            if (ptr2) { wasm.__externref_drop_slice(ptr2, len2); wasm.__wbindgen_free(ptr2, len2 * 4, 4); }
+            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 4, 4); }
+            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 8, 8); }
+            throw e;
+        }
+        const ret = wasm.score_block_pairs_fs(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, val17, ptr4, len4, ptr5, len5, ptr6, len6, ptr7, len7, ptr8, len8, val18, val19, val20, val21, val22, ptr9, len9, ptr10, len10, ptr11, len11, ptr12, len12, val23, ptr13, len13, ptr14, len14, ptr15, len15);
+        deferred24_0 = ret[0];
+        deferred24_1 = ret[1];
         return getStringFromWasm0(ret[0], ret[1]);
     } finally {
-        wasm.__wbindgen_free(deferred17_0, deferred17_1, 1);
+        wasm.__wbindgen_free(deferred24_0, deferred24_1, 1);
     }
 }
 
@@ -97,59 +188,70 @@ export function score_block_pairs_fs(row_ids, block_sizes, field_values_flat, fi
  * Fellegi-Sunter training from counted comparison vectors. Returns the
  * model as JSON, or a `{"error": ...}` envelope -- fail-soft, matching the
  * convention every other GoldenMatch surface uses for this kernel.
- * @param {Uint32Array} n_levels
- * @param {Int32Array} patterns_flat
- * @param {Float64Array} counts
- * @param {Float64Array} u_flat
- * @param {Uint8Array} conditioned
+ * @param {Uint32Array | number[]} n_levels
+ * @param {Int32Array | number[]} patterns_flat
+ * @param {Float64Array | number[]} counts
+ * @param {Float64Array | number[]} u_flat
+ * @param {Uint8Array | number[]} conditioned
  * @param {number} max_iterations
  * @param {number} convergence
  * @returns {string}
  */
 export function train_em_from_counts(n_levels, patterns_flat, counts, u_flat, conditioned, max_iterations, convergence) {
-    let deferred6_0;
-    let deferred6_1;
+    let deferred8_0;
+    let deferred8_1;
     try {
-        const ptr0 = passArray32ToWasm0(n_levels, wasm.__wbindgen_malloc);
-        const len0 = WASM_VECTOR_LEN;
-        const ptr1 = passArray32ToWasm0(patterns_flat, wasm.__wbindgen_malloc);
-        const len1 = WASM_VECTOR_LEN;
-        const ptr2 = passArrayF64ToWasm0(counts, wasm.__wbindgen_malloc);
-        const len2 = WASM_VECTOR_LEN;
-        const ptr3 = passArrayF64ToWasm0(u_flat, wasm.__wbindgen_malloc);
-        const len3 = WASM_VECTOR_LEN;
-        const ptr4 = passArray8ToWasm0(conditioned, wasm.__wbindgen_malloc);
-        const len4 = WASM_VECTOR_LEN;
-        const ret = wasm.train_em_from_counts(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, max_iterations, convergence);
-        deferred6_0 = ret[0];
-        deferred6_1 = ret[1];
+        const val6 = +max_iterations;
+        const val7 = +convergence;
+        let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4;
+        try {
+            ptr0 = passArray32ToWasm0(n_levels, wasm.__wbindgen_malloc);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passArray32ToWasm0(patterns_flat, wasm.__wbindgen_malloc);
+            len1 = WASM_VECTOR_LEN;
+            ptr2 = passArrayF64ToWasm0(counts, wasm.__wbindgen_malloc);
+            len2 = WASM_VECTOR_LEN;
+            ptr3 = passArrayF64ToWasm0(u_flat, wasm.__wbindgen_malloc);
+            len3 = WASM_VECTOR_LEN;
+            ptr4 = passArray8ToWasm0(conditioned, wasm.__wbindgen_malloc);
+            len4 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr4) { wasm.__wbindgen_free(ptr4, len4 * 1, 1); }
+            if (ptr3) { wasm.__wbindgen_free(ptr3, len3 * 8, 8); }
+            if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 8, 8); }
+            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 4, 4); }
+            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 4, 4); }
+            throw e;
+        }
+        const ret = wasm.train_em_from_counts(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, val6, val7);
+        deferred8_0 = ret[0];
+        deferred8_1 = ret[1];
         return getStringFromWasm0(ret[0], ret[1]);
     } finally {
-        wasm.__wbindgen_free(deferred6_0, deferred6_1, 1);
+        wasm.__wbindgen_free(deferred8_0, deferred8_1, 1);
     }
 }
 function __wbg_get_imports() {
     const import0 = {
         __proto__: null,
-        __wbg___wbindgen_string_get_d154f1e671052120: function(arg0, arg1) {
+        __wbg___wbindgen_string_get_7ce8eee7fd327545: function(arg0, arg1) {
             const obj = arg1;
             const ret = typeof(obj) === 'string' ? obj : undefined;
             var ptr1 = isLikeNone(ret) ? 0 : passStringToWasm0(ret, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
             var len1 = WASM_VECTOR_LEN;
-            getDataViewMemory0().setInt32(arg0 + 4 * 1, len1, true);
-            getDataViewMemory0().setInt32(arg0 + 4 * 0, ptr1, true);
+            getDataViewMemory0().setInt32((arg0 >>> 0) + 4 * 1, len1, true);
+            getDataViewMemory0().setInt32((arg0 >>> 0) + 4 * 0, ptr1, true);
         },
-        __wbg___wbindgen_throw_bb96b2010945f0bc: function(arg0, arg1) {
+        __wbg___wbindgen_throw_4c88d8bf264fd984: function(arg0, arg1) {
             throw new Error(getStringFromWasm0(arg0, arg1));
         },
         __wbindgen_init_externref_table: function() {
             const table = wasm.__wbindgen_externrefs;
-            const offset = table.grow(4);
             table.set(0, undefined);
-            table.set(offset + 0, undefined);
-            table.set(offset + 1, null);
-            table.set(offset + 2, true);
-            table.set(offset + 3, false);
+            table.set(1024, undefined);
+            table.set(1025, null);
+            table.set(1026, true);
+            table.set(1027, false);
         },
     };
     return {
@@ -189,7 +291,8 @@ function getFloat64ArrayMemory0() {
 }
 
 function getStringFromWasm0(ptr, len) {
-    return decodeText(ptr >>> 0, len);
+    ptr = ptr >>> 0;
+    return decodeText(getUint8ArrayMemory0().subarray(ptr, ptr + len));
 }
 
 let cachedUint32ArrayMemory0 = null;
@@ -287,18 +390,18 @@ function passStringToWasm0(arg, malloc, realloc) {
     return ptr;
 }
 
-let cachedTextDecoder = new TextDecoder('utf-8', { ignoreBOM: true, fatal: true });
+let cachedTextDecoder = new TextDecoder('utf-8', { ignoreBOM: true });
 cachedTextDecoder.decode();
 const MAX_SAFARI_DECODE_BYTES = 2146435072;
 let numBytesDecoded = 0;
-function decodeText(ptr, len) {
-    numBytesDecoded += len;
+function decodeText(bytes) {
+    numBytesDecoded += bytes.length;
     if (numBytesDecoded >= MAX_SAFARI_DECODE_BYTES) {
-        cachedTextDecoder = new TextDecoder('utf-8', { ignoreBOM: true, fatal: true });
+        cachedTextDecoder = new TextDecoder('utf-8', { ignoreBOM: true });
         cachedTextDecoder.decode();
-        numBytesDecoded = len;
+        numBytesDecoded = bytes.length;
     }
-    return cachedTextDecoder.decode(getUint8ArrayMemory0().subarray(ptr, ptr + len));
+    return cachedTextDecoder.decode(bytes);
 }
 
 const cachedTextEncoder = new TextEncoder();
@@ -389,9 +492,17 @@ function initSync(module) {
     return __wbg_finalize_init(instance, module);
 }
 
+let __wbg_init_promise;
 async function __wbg_init(module_or_path) {
     if (wasm !== undefined) return wasm;
+    if (__wbg_init_promise === undefined) {
+        __wbg_init_promise = __wbg_init_once(module_or_path);
+        __wbg_init_promise.catch(() => { __wbg_init_promise = undefined; });
+    }
+    return __wbg_init_promise;
+}
 
+async function __wbg_init_once(module_or_path) {
 
     if (module_or_path !== undefined) {
         if (Object.getPrototypeOf(module_or_path) === Object.prototype) {

@@ -19,6 +19,7 @@ import type {
   ScoredPair,
 } from "./types.js";
 import { makeScoredPair } from "./types.js";
+import { getFsScoreBackend } from "./fsScoreBackend.js";
 import { scoreField, asString } from "./scorer.js";
 import { applyTransforms } from "./transforms.js";
 
@@ -1006,7 +1007,56 @@ export function trainEM(
   let converged = false;
   let iterations = 0;
 
-  for (let iter = 0; iter < maxIterations; iter++) {
+  // The shared kernel (score-core `em_core::em_iterate`, the loop the Python
+  // default trainer runs) when the fs backend is registered -- the batteries
+  // entry registers it at import. The loop below is the lean-core fallback and
+  // must agree with it (tests/parity/fs-em-iterate.parity.test.ts). A level
+  // past a field's range (an inconsistent custom `levelThresholds`) keeps the
+  // fallback, which tolerates it; the kernel rejects it.
+  const kernel = getFsScoreBackend()?.emIterate;
+  const columns = [
+    ...fields.map((f) => ({
+      nLevels: fieldLevels(f),
+      negativeEvidence: false,
+      fixed: blockingFields.has(f.field),
+    })),
+    ...emNeFields.map(() => ({ nLevels: 2, negativeEvidence: true, fixed: false })),
+  ];
+  const nCols = columns.length;
+  let flat: Int32Array | null = kernel !== undefined ? new Int32Array(nPairs * nCols) : null;
+  for (let i = 0; flat !== null && i < nPairs; i++) {
+    for (let j = 0; j < nCols; j++) {
+      const lvl =
+        j < fields.length ? compMatrix[i]![j]! : neMatrix[i]![j - fields.length]!;
+      if (lvl < -1 || lvl >= columns[j]!.nLevels) {
+        flat = null;
+        break;
+      }
+      flat[i * nCols + j] = lvl;
+    }
+  }
+
+  if (kernel !== undefined && flat !== null) {
+    const out = kernel({
+      columns,
+      levels: flat,
+      uProbs: [
+        ...fields.map((f) => u[f.field]!),
+        ...emNeFields.map((ne) => uNe[ne.field]!),
+      ],
+      maxIterations,
+      convergence,
+    });
+    fields.forEach((f, j) => {
+      m[f.field] = out.mProbs[j]!;
+    });
+    emNeFields.forEach((ne, j) => {
+      mNe[ne.field] = out.mProbs[fields.length + j]!;
+    });
+    pMatch = out.pMatch;
+    converged = out.converged;
+    iterations = out.iterations;
+  } else for (let iter = 0; iter < maxIterations; iter++) {
     iterations = iter + 1;
     const oldM: Record<string, number[]> = {};
     for (const k of Object.keys(m)) oldM[k] = [...m[k]!];

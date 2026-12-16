@@ -152,7 +152,13 @@ match the fixture tolerance, since EM output feeds every probabilistic score.
   not dispatched. Kernel and numpy agree to 1.9e-15 on 60 random inputs covering every
   input the loop reads, so F1 cannot move except on a pair tied exactly at a threshold.
 
-Step 3b (TS through `fs-wasm`) remains, and F2 stays open until it lands.
+**Done (step 3b, TS).** fs-wasm exports the same `em_iterate` (typed arrays in,
+JSON out). The `fsScore` backend gains an optional `emIterate`, which the batteries
+entry's `enableFsWasmScoring()` registers, and `trainEM` runs its loop through it.
+The pure-TS loop stays as the lean-core fallback, and for a level outside a field's
+range (an inconsistent custom `levelThresholds`, which the kernel rejects).
+`tests/parity/fs-em-iterate.parity.test.ts` trains 12 configs both ways (2 to 4
+levels, unobserved values, blocking fields, NE) to 1e-9. F2 is resolved.
 
 ## 6. Step 4: one survivorship implementation
 

@@ -26,11 +26,13 @@
  * cross-batch exclude set stays host-side / unused here.)
  */
 import {
+  em_iterate,
   score_block_pairs_fs,
   train_em_from_counts,
   initSync,
 } from "./_wasm/fsWasmBindings.js";
 import { FS_WASM_BASE64 } from "./_wasm/fsWasmBytes.js";
+import type { FsEmIterateInput, FsEmIterateOutput } from "./fsScoreBackend.js";
 
 // ---------------------------------------------------------------------------
 // One-time synchronous wasm init (edge-safe: atob, no fs/fetch).
@@ -242,13 +244,9 @@ export function scoreBlockPairsFs(input: FsBlockScoringInput): FsScoredPair[] {
 // third copy of a loop that should have one. This is the shared kernel, reached
 // from TS.
 //
-// It exposes the COUNTED shape only, and deliberately does NOT reroute
-// `trainEM`: that function supports negative-evidence dimensions and the Rust
-// `em_core` explicitly does not yet, so routing it through the kernel today
-// would silently drop NE and return a model the config never asked for. The
-// counted path has no such gap -- it refuses NE on every surface. So this ships
-// the kernel + parity as an alternative surface first, exactly how this file's
-// own scoring kernel shipped before the TS scorer was rerouted onto it.
+// The counted shape refuses NE on every surface. `trainEM` itself reaches the
+// kernel through `emIterateFs` (end of this file), the row-shaped loop that does
+// cover NE.
 
 /** One distinct comparison vector and how many pairs had it. */
 export interface FsPatternCount {
@@ -358,4 +356,47 @@ export function trainFsFromCounts(
   // that way); at a typed TS boundary a thrown Error is the honest shape.
   if (out.error) throw new Error(`FS training refused the input: ${out.error}`);
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// The row-shaped EM iteration (`trainEM`'s loop) in the shared kernel
+// ---------------------------------------------------------------------------
+
+/**
+ * Run the Fellegi-Sunter EM iteration in score-core (`em_core::em_iterate`),
+ * the same loop the Python default trainer runs through goldenmatch-native.
+ * Throws on invalid input rather than returning a partial model.
+ */
+export function emIterateFs(input: FsEmIterateInput): FsEmIterateOutput {
+  initFsWasm();
+  const cols = input.columns;
+  const uFlat: number[] = [];
+  input.uProbs.forEach((u) => uFlat.push(...u));
+  const raw = em_iterate(
+    input.levels,
+    new Uint8Array(input.levels.length),
+    new Float64Array(0),
+    Uint32Array.from(cols.map((c) => c.nLevels)),
+    Uint8Array.from(cols.map((c) => (c.negativeEvidence ? 1 : 0))),
+    Uint8Array.from(cols.map((c) => (c.fixed ? 1 : 0))),
+    Float64Array.from(uFlat),
+    new Uint32Array(0),
+    new Float64Array(0),
+    input.maxIterations,
+    input.convergence,
+  );
+  const out = JSON.parse(raw) as {
+    error?: string;
+    m_probs: number[][];
+    p_match: number;
+    converged: boolean;
+    iterations: number;
+  };
+  if (out.error !== undefined) throw new Error(`fs-wasm em_iterate: ${out.error}`);
+  return {
+    mProbs: out.m_probs,
+    pMatch: out.p_match,
+    converged: out.converged,
+    iterations: out.iterations,
+  };
 }

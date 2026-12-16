@@ -31,7 +31,7 @@ import { asString } from "./scorer.js";
 import { applyTransforms } from "./transforms.js";
 import { fsWeightRange } from "./probabilistic.js";
 import type { EMResult } from "./probabilistic.js";
-import { scoreBlockPairsFs } from "./fsWasm.js";
+import { emIterateFs, scoreBlockPairsFs } from "./fsWasm.js";
 import type { FsBlockScoringInput } from "./fsWasm.js";
 import {
   setFsScoreBackend,
@@ -204,6 +204,7 @@ export function enableFsWasmScoring(): void {
   setFsScoreBackend({
     eligible: fsRerouteEligible,
     scoreBlock: scoreProbabilisticFsBlock,
+    emIterate: emIterateFs,
   });
 }
 

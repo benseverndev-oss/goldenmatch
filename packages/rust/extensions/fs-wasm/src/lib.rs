@@ -302,19 +302,141 @@ pub fn train_em_from_counts_impl(
     Ok(em_output_to_json(&out))
 }
 
+/// The row-shaped EM iteration (`em_core::em_iterate`), the loop the default TS
+/// trainer (`trainEM`) runs when this kernel is registered. Returns
+/// `{"m_probs", "p_match", "converged", "iterations"}` as JSON.
+///
+/// `levels` is row-major `n_rows x n_cols` (`-1` = unobserved); `conditioned`,
+/// `is_ne` and `fixed` are `0`/`1` masks (wasm-bindgen has no `Vec<bool>`);
+/// `u_flat` is ragged, split by `n_levels`; `weights` is one per row, or empty
+/// for all ones. `clamp_rows` / `clamp_values` pin those rows' posteriors.
+#[allow(clippy::too_many_arguments)]
+pub fn em_iterate_impl(
+    levels: &[i32],
+    conditioned: &[u8],
+    weights: &[f64],
+    n_levels: &[u32],
+    is_ne: &[u8],
+    fixed: &[u8],
+    u_flat: &[f64],
+    clamp_rows: &[u32],
+    clamp_values: &[f64],
+    max_iterations: u32,
+    convergence: f64,
+) -> Result<String, String> {
+    use goldenmatch_score_core::em_core::{
+        em_iterate, EmColumn, EmColumnKind, EmIterInput, EmParams,
+    };
+
+    let nc = n_levels.len();
+    if nc == 0 {
+        return Err("n_levels is empty; no columns to train".into());
+    }
+    if is_ne.len() != nc || fixed.len() != nc {
+        return Err(format!("is_ne / fixed need {nc} entries"));
+    }
+    if !levels.len().is_multiple_of(nc) || conditioned.len() != levels.len() {
+        return Err(format!(
+            "levels ({}) and conditioned ({}) must be n_rows x {nc}",
+            levels.len(),
+            conditioned.len()
+        ));
+    }
+    let nrows = levels.len() / nc;
+    if nrows == 0 {
+        return Err("no rows; nothing to train on".into());
+    }
+    if !weights.is_empty() && weights.len() != nrows {
+        return Err(format!("{nrows} rows but {} weights", weights.len()));
+    }
+    if weights.iter().any(|w| w.is_nan() || *w <= 0.0) {
+        return Err("weights must all be positive".into());
+    }
+    if clamp_rows.len() != clamp_values.len() {
+        return Err("clamp_rows and clamp_values differ in length".into());
+    }
+    let lv: Vec<usize> = n_levels.iter().map(|&n| n as usize).collect();
+    if u_flat.len() != lv.iter().sum::<usize>() {
+        return Err("u_probs does not match n_levels".into());
+    }
+    let mut columns = Vec::with_capacity(nc);
+    let mut u = Vec::with_capacity(nc);
+    let mut at = 0usize;
+    for j in 0..nc {
+        let ne = is_ne[j] != 0;
+        if lv[j] < 2 || (ne && lv[j] != 2) {
+            return Err(format!("column {j} has {} levels", lv[j]));
+        }
+        columns.push(EmColumn {
+            n_levels: lv[j],
+            kind: if ne {
+                EmColumnKind::NegativeEvidence
+            } else {
+                EmColumnKind::Comparison
+            },
+            fixed: fixed[j] != 0,
+        });
+        u.push(u_flat[at..at + lv[j]].to_vec());
+        at += lv[j];
+    }
+    for (i, &x) in levels.iter().enumerate() {
+        let j = i % nc;
+        if x < -1 || x >= lv[j] as i32 {
+            return Err(format!("row {} column {j} has level {x}", i / nc));
+        }
+    }
+    let cond: Vec<bool> = conditioned.iter().map(|&b| b != 0).collect();
+    let total_weight = if weights.is_empty() {
+        nrows as f64
+    } else {
+        weights.iter().sum()
+    };
+    let clamp: Vec<(usize, f64)> = clamp_rows
+        .iter()
+        .zip(clamp_values)
+        .map(|(&r, &v)| (r as usize, v))
+        .collect();
+    let params = EmParams {
+        max_iterations: (max_iterations.max(1)) as usize,
+        convergence,
+    };
+    let out = em_iterate(&EmIterInput {
+        columns: &columns,
+        u_probs: &u,
+        levels,
+        conditioned: &cond,
+        weights: if weights.is_empty() {
+            None
+        } else {
+            Some(weights)
+        },
+        total_weight,
+        clamp: &clamp,
+        params: &params,
+    });
+    Ok(format!(
+        "{{\"m_probs\":{},\"p_match\":{},\"converged\":{},\"iterations\":{}}}",
+        table(&out.m_probs),
+        fmt_f64(out.p_match),
+        out.converged,
+        out.iterations,
+    ))
+}
+
 /// Hand-rolled JSON, because this crate carries no serde and an edge bundle is
 /// not the place to add one for six fields.
+fn table(t: &[Vec<f64>]) -> String {
+    let rows: Vec<String> = t
+        .iter()
+        .map(|r| {
+            let xs: Vec<String> = r.iter().map(|v| fmt_f64(*v)).collect();
+            format!("[{}]", xs.join(","))
+        })
+        .collect();
+    format!("[{}]", rows.join(","))
+}
+
 fn em_output_to_json(out: &goldenmatch_score_core::em_core::EmOutput) -> String {
-    fn table(t: &[Vec<f64>]) -> String {
-        let rows: Vec<String> = t
-            .iter()
-            .map(|r| {
-                let xs: Vec<String> = r.iter().map(|v| fmt_f64(*v)).collect();
-                format!("[{}]", xs.join(","))
-            })
-            .collect();
-        format!("[{}]", rows.join(","))
-    }
     format!(
         "{{\"m_probs\":{},\"u_probs\":{},\"match_weights\":{},\"converged\":{},\"iterations\":{},\"proportion_matched\":{}}}",
         table(&out.m_probs),
@@ -445,6 +567,41 @@ mod wasm {
             &exclude,
         );
         pairs_to_json(&pairs)
+    }
+
+    /// The row-shaped EM iteration; see [`super::em_iterate_impl`]. Returns JSON,
+    /// or a `{"error": ...}` envelope.
+    #[allow(clippy::too_many_arguments)]
+    #[wasm_bindgen]
+    pub fn em_iterate(
+        levels: Vec<i32>,
+        conditioned: Vec<u8>,
+        weights: Vec<f64>,
+        n_levels: Vec<u32>,
+        is_ne: Vec<u8>,
+        fixed: Vec<u8>,
+        u_flat: Vec<f64>,
+        clamp_rows: Vec<u32>,
+        clamp_values: Vec<f64>,
+        max_iterations: u32,
+        convergence: f64,
+    ) -> String {
+        match super::em_iterate_impl(
+            &levels,
+            &conditioned,
+            &weights,
+            &n_levels,
+            &is_ne,
+            &fixed,
+            &u_flat,
+            &clamp_rows,
+            &clamp_values,
+            max_iterations,
+            convergence,
+        ) {
+            Ok(s) => s,
+            Err(e) => format!("{{\"error\":{:?}}}", e),
+        }
     }
 
     /// Fellegi-Sunter training from counted comparison vectors. Returns the
@@ -693,5 +850,103 @@ mod em_tests {
         )
         .unwrap_err();
         assert!(e.contains("u_probs"), "{e}");
+    }
+
+    #[test]
+    fn em_iterate_impl_matches_the_core_and_rejects_bad_input() {
+        use goldenmatch_score_core::em_core::{
+            em_iterate, EmColumn, EmColumnKind, EmIterInput, EmParams,
+        };
+        // Two comparison fields (3 levels, 2 levels) and one NE column.
+        let levels = [2, 1, 1, 2, -1, 1, 0, 0, 0, 1, 1, 1, 0, 0, 0];
+        let u = [0.6, 0.3, 0.1, 0.7, 0.3, 0.3, 0.7];
+        let got = em_iterate_impl(
+            &levels,
+            &[0; 15],
+            &[],
+            &[3, 2, 2],
+            &[0, 0, 1],
+            &[0, 1, 0],
+            &u,
+            &[4],
+            &[0.0],
+            20,
+            0.001,
+        )
+        .unwrap();
+        let cols = [
+            EmColumn {
+                n_levels: 3,
+                kind: EmColumnKind::Comparison,
+                fixed: false,
+            },
+            EmColumn {
+                n_levels: 2,
+                kind: EmColumnKind::Comparison,
+                fixed: true,
+            },
+            EmColumn {
+                n_levels: 2,
+                kind: EmColumnKind::NegativeEvidence,
+                fixed: false,
+            },
+        ];
+        let want = em_iterate(&EmIterInput {
+            columns: &cols,
+            u_probs: &[vec![0.6, 0.3, 0.1], vec![0.7, 0.3], vec![0.3, 0.7]],
+            levels: &levels,
+            conditioned: &[false; 15],
+            weights: None,
+            total_weight: 5.0,
+            clamp: &[(4, 0.0)],
+            params: &EmParams::default(),
+        });
+        assert!(
+            got.contains(&format!("\"p_match\":{}", fmt_f64(want.p_match))),
+            "{got}"
+        );
+        assert!(
+            got.contains(&format!("\"iterations\":{}", want.iterations)),
+            "{got}"
+        );
+        assert!(
+            got.starts_with(&format!("{{\"m_probs\":{}", table(&want.m_probs))),
+            "{got}"
+        );
+
+        let bad = |lv: &[i32]| {
+            em_iterate_impl(
+                lv,
+                &vec![0; lv.len()],
+                &[],
+                &[2],
+                &[0],
+                &[0],
+                &[0.5, 0.5],
+                &[],
+                &[],
+                5,
+                0.001,
+            )
+        };
+        assert!(bad(&[2]).is_err(), "level past the end");
+        assert!(bad(&[]).is_err(), "no rows");
+        assert!(
+            em_iterate_impl(
+                &[1],
+                &[0],
+                &[0.0],
+                &[2],
+                &[0],
+                &[0],
+                &[0.5, 0.5],
+                &[],
+                &[],
+                5,
+                0.001
+            )
+            .is_err(),
+            "non-positive weight"
+        );
     }
 }
