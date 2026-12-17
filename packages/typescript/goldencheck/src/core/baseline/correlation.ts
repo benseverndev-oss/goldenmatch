@@ -104,6 +104,34 @@ export function cramersVEntry(
   colA: string,
   colB: string,
 ): CorrelationEntry | null {
+  const v = cramersVValue(data, colA, colB);
+  if (v === null) return null;
+
+  const s = strength(v);
+  if (s === "weak") return null;
+
+  return {
+    col1: colA < colB ? colA : colB,
+    col2: colA < colB ? colB : colA,
+    method: "cramers_v",
+    value: Math.round(v * 1e6) / 1e6,
+    strength: s,
+  };
+}
+
+/**
+ * Raw (unrounded) bias-corrected Cramer's V, or null when undefined (fewer
+ * than `MIN_ROWS` non-null pairs, a degenerate table), exactly as Python's
+ * `_cramers_v_value`. Weak values are returned: the drift detector needs them,
+ * since a strong baseline that collapses to weak is a break. The contingency
+ * table is keyed by value (Map of Map), so a level equal to a column name can't
+ * collide with anything (the Python pivot bug this mirrors the fix of).
+ */
+export function cramersVValue(
+  data: TabularData,
+  colA: string,
+  colB: string,
+): number | null {
   // Build contingency table
   const contingency = new Map<string, Map<string, number>>();
   let validCount = 0;
@@ -126,19 +154,7 @@ export function cramersVEntry(
 
   if (validCount < MIN_ROWS) return null;
 
-  const v = cramersV(contingency);
-  if (v === null) return null;
-
-  const s = strength(v);
-  if (s === "weak") return null;
-
-  return {
-    col1: colA < colB ? colA : colB,
-    col2: colA < colB ? colB : colA,
-    method: "cramers_v",
-    value: Math.round(v * 1e6) / 1e6,
-    strength: s,
-  };
+  return cramersV(contingency);
 }
 
 // ---------------------------------------------------------------------------

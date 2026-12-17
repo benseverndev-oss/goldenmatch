@@ -35,7 +35,7 @@ import {
   benfordExpected,
   pearson,
 } from "../stats.js";
-import { cramersVEntry } from "../baseline/correlation.js";
+import { cramersVValue } from "../baseline/correlation.js";
 import { induceColumnGrammars } from "../baseline/patterns.js";
 // Lean registry only (a getter + type-erased import) — zero wasm bytes in the
 // default bundle. Populated via `enableGoldencheckWasm()` from the opt-in
@@ -660,12 +660,13 @@ function checkCorrelations(data: TabularData, baseline: BaselineProfile): Findin
     const currentValue = computeCorrelation(data, colA, colB, baseEntry.method);
     if (currentValue === null) continue;
 
-    // correlation_break: WARNING if strong correlation drops > 0.1
-    if (
-      baseEntry.strength === "strong" &&
-      baseEntry.value - currentValue > CORR_DROP_THRESHOLD
-    ) {
-      const drop = baseEntry.value - currentValue;
+    // correlation_break: WARNING if a strong correlation's MAGNITUDE drops by
+    // more than CORR_DROP_THRESHOLD (Python `_check_correlations`). Magnitude,
+    // because strength is classified on |value| and new_correlation fires on
+    // |r| >= CORR_STRONG_THRESHOLD: a strong -0.95 decaying to ~0 is a 0.95
+    // drop. A strong-to-weak drop always clears the bar (strong >= 0.7, weak < 0.4).
+    const drop = Math.abs(baseEntry.value) - Math.abs(currentValue);
+    if (baseEntry.strength === "strong" && drop > CORR_DROP_THRESHOLD) {
       findings.push(drift({
         severity: Severity.WARNING,
         column: colA,
@@ -754,9 +755,11 @@ function computeCorrelation(
   }
 
   if (method === "cramers_v") {
-    // Python's drift `_compute_correlation` returns `_cramers_v(...).value`:
-    // the analyzer's own entry (bias-corrected, rounded, null when weak).
-    return cramersVEntry(data, colA, colB)?.value ?? null;
+    // Python's drift `_compute_correlation` returns the raw `_cramers_v_value`
+    // rounded to 6 places, weak values included (null only when undefined):
+    // reading the analyzer entry (null when weak) hid the strong-to-weak break.
+    const v = cramersVValue(data, colA, colB);
+    return v === null ? null : Math.round(v * 1e6) / 1e6;
   }
 
   return null;

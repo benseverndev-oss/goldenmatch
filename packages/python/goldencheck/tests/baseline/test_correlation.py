@@ -147,3 +147,30 @@ def test_minimum_rows_respected():
     })
     results = analyze_correlations(df)
     assert results == [], f"Expected empty list for <30 rows, got: {results}"
+
+
+def test_cramers_v_value_equal_to_column_name_is_not_dropped():
+    """A category whose value equals a column name must still be counted.
+
+    Regression: the contingency table was a Polars ``pivot(on=col_b, index=col_a)``;
+    a ``col_b`` value equal to ``col_a``'s name produced a pivot column colliding
+    with the index column, which was then filtered out (or the pivot failed), so a
+    perfect association came back as ``None``.
+    """
+    a = ["x", "y", "z"] * 20
+    df = pl.DataFrame({"kind": a, "grp": ["kind", "p", "q"] * 20})
+    entry = _cramers_v(df, "kind", "grp")
+    assert entry is not None
+    assert entry.value == 1.0
+
+    # Same association with a non-colliding label: identical value.
+    df2 = pl.DataFrame({"kind": a, "grp": ["r", "p", "q"] * 20})
+    assert _cramers_v(df2, "kind", "grp").value == entry.value
+
+
+def test_cramers_v_internal_count_column_name_is_safe():
+    """Columns named like the internal count alias still work."""
+    a = ["x", "y", "z"] * 20
+    df = pl.DataFrame({"_cnt": a, "grp": ["_cnt", "p", "q"] * 20})
+    entry = _cramers_v(df, "_cnt", "grp")
+    assert entry is not None and entry.value == 1.0

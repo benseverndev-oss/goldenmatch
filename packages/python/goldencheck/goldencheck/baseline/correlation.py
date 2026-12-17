@@ -38,7 +38,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["analyze_correlations", "_cramers_v"]
+__all__ = ["analyze_correlations", "_cramers_v", "_cramers_v_value"]
 
 # Threshold constants
 _STRONG_THRESHOLD = 0.7
@@ -119,36 +119,42 @@ def _pearson_entry(df: pl.DataFrame, col_a: str, col_b: str) -> CorrelationEntry
     )
 
 
-def _cramers_v(df: pl.DataFrame, col_a: str, col_b: str) -> CorrelationEntry | None:
-    """Compute Cramer's V between two categorical columns, or return None.
+def _cramers_v_value(df: pl.DataFrame, col_a: str, col_b: str) -> float | None:
+    """Raw (unrounded) bias-corrected Cramer's V, or None when undefined.
 
-    This function is exposed at module level for use by drift detectors.
+    None means "not computable" (fewer than ``_MIN_ROWS`` pairs, a degenerate
+    table, a non-finite statistic) -- never "weak". The drift detector needs the
+    weak values too: a strong baseline that collapses to weak is a break.
     """
-    sub = df.select([col_a, col_b]).drop_nulls()
+    # Fixed internal names, so neither a column name nor a category value can
+    # collide with the index or count column of the contingency table.
+    sub = df.select([pl.col(col_a).alias("a"), pl.col(col_b).alias("b")]).drop_nulls()
     if len(sub) < _MIN_ROWS:
         return None
 
-    # Build contingency table via group_by + pivot
+    # Contingency table from (a, b) group counts, scattered into a dense matrix.
+    # Not a `pivot(on=b, index=a)`: pivot turns the b VALUES into column names,
+    # so a b value equal to the index column's name collided with it and the
+    # category was silently dropped (or the pivot failed). chi2 is invariant
+    # under row/column permutation, so first-seen ordering is fine.
     try:
-        contingency = (
-            sub.group_by([col_a, col_b])
-            .agg(pl.len().alias("_cnt"))
-            .pivot(on=col_b, index=col_a, values="_cnt")
-            .fill_null(0)
-        )
+        counts = sub.group_by(["a", "b"]).agg(pl.len().alias("n"))
     except Exception as exc:
         logger.debug("Contingency table failed for (%s, %s): %s", col_a, col_b, exc)
         return None
-
-    # Extract numeric matrix (drop the index column)
-    index_col = col_a
-    value_cols = [c for c in contingency.columns if c != index_col]
-    if not value_cols:
+    a_keys = counts["a"].to_list()
+    b_keys = counts["b"].to_list()
+    a_idx: dict[object, int] = {}
+    b_idx: dict[object, int] = {}
+    for v in a_keys:
+        a_idx.setdefault(v, len(a_idx))
+    for v in b_keys:
+        b_idx.setdefault(v, len(b_idx))
+    if len(a_idx) < 2 or len(b_idx) < 2:
         return None
-
-    matrix = contingency.select(value_cols).to_numpy()
-    if matrix.shape[0] < 2 or matrix.shape[1] < 2:
-        return None
+    matrix = np.zeros((len(a_idx), len(b_idx)), dtype=np.float64)
+    for av, bv, n_ab in zip(a_keys, b_keys, counts["n"].to_list()):
+        matrix[a_idx[av], b_idx[bv]] = n_ab
 
     # Owned chi-squared statistic (W4 Flip): native kernel when available, else
     # the pure `_owned_stats` mirror -- no scipy. Both reproduce
@@ -184,6 +190,18 @@ def _cramers_v(df: pl.DataFrame, col_a: str, col_b: str) -> CorrelationEntry | N
 
     v = float(np.sqrt(phi2_corr / denom))
     if not np.isfinite(v):
+        return None
+    return v
+
+
+def _cramers_v(df: pl.DataFrame, col_a: str, col_b: str) -> CorrelationEntry | None:
+    """Compute Cramer's V between two categorical columns, or return None.
+
+    None when undefined or weak (< 0.4). Exposed at module level for the drift
+    detector, which reads the raw value via ``_cramers_v_value``.
+    """
+    v = _cramers_v_value(df, col_a, col_b)
+    if v is None:
         return None
 
     strength = _strength(v)

@@ -333,19 +333,18 @@ def age_reference_cases(rng: random.Random) -> list[dict]:
 
 def drift_cramers_cases(rng: random.Random) -> list[dict]:
     """The drift detector's Cramer's V (``_compute_correlation(..., "cramers_v")``,
-    which is ``_cramers_v(...).value``): rounded, None when weak or undefined."""
+    the raw ``_cramers_v_value`` rounded to 6 places): weak values included (a
+    strong-to-weak drop is a break), None only when undefined."""
     tables: list[tuple[str, list[str], list[str]]] = []
     n = 200
     a = [rng.choice(["y", "n"]) for _ in range(n)]
     tables.append(("2x2 strong (Yates)", a, [x if rng.random() < 0.9 else ("n" if x == "y" else "y") for x in a]))
-    tables.append(("2x2 weak: None", a, [rng.choice(["y", "n"]) for _ in range(n)]))
+    tables.append(("2x2 weak (a value, not None)", a, [rng.choice(["y", "n"]) for _ in range(n)]))
     r = [rng.choice(["north", "south", "east"]) for _ in range(n)]
     m = {"north": "gold", "south": "silver", "east": "bronze"}
     tables.append(("3x3 strong", r, [m[x] if rng.random() < 0.85 else rng.choice(list(m.values())) for x in r]))
     tables.append(("3x3 moderate", r, [m[x] if rng.random() < 0.55 else rng.choice(list(m.values())) for x in r]))
     s = [rng.choice(["a", "b", "c", "d"]) for _ in range(60)]
-    # Levels must not equal a column name: Python's pivot drops a value column
-    # named like the index column ("x"), which turns a real V into None.
     tables.append(
         ("4x2 small n", s, ["u" if v in ("a", "b") and rng.random() < 0.9 else "w" for v in s])
     )
@@ -353,6 +352,10 @@ def drift_cramers_cases(rng: random.Random) -> list[dict]:
     tables.append(("one column level: None", a, ["k"] * n))
     p = [rng.choice(["p", "q"]) for _ in range(40)]
     tables.append(("2x2 exact (identity)", p, list(p)))
+    # A y level equal to the x column's name: the old pivot-built contingency
+    # table dropped it (a real V came back None). No rng draws, so the cases
+    # above stay byte-identical.
+    tables.append(("y level named like column x", p, ["x" if v == "p" else "z" for v in p]))
     out = []
     for name, x, y in tables:
         x = [None if i % 17 == 3 else v for i, v in enumerate(x)]
