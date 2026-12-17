@@ -87,6 +87,9 @@ default_routing:
     # at import (initSync on first kernel call); this test counts the check kernel
     # calls zero-config scanData / createBaseline / discoverDenialConstraints make
     # with no enable call, output identical to pure TS. goldencheck/core stays lean.
+    # Measured (built package, 7 fresh Node 26 processes): zero-config scan 2k rows
+    # 777 -> 183 ms warm, 20k 618 -> 422 ms, output hash identical; lazy initSync
+    # ~1.7 ms once; cold import +1.2 ms; npm tarball 2.90 -> 2.25 MB.
     runtime_reached_test: packages/typescript/goldencheck/tests/parity/embedded-default.test.ts
     owner_default:
       - enableGoldencheckWasm  # goldencheck_core default-on (freshness, sequence, age, FDs, keys, fuzzy, correlation, Benford, DC evidence) (2026-12-17)
