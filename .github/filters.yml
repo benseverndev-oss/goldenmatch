@@ -1146,6 +1146,7 @@ docs:
   - 'packages/typescript/goldenpipe/src/index.ts'
   - 'packages/typescript/goldencheck/src/index.ts'
   - 'packages/typescript/infermap/src/index.ts'
+  - 'packages/typescript/goldenflow/src/index.ts'
   - 'scripts/check_thesis_conformance.py'
   # Gate unit tests the job runs.
   - 'scripts/test_docs_site.py'
