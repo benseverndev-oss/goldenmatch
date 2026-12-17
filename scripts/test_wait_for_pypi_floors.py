@@ -1,0 +1,127 @@
+"""wait_for_pypi_floors: the CI wait for PyPI's index to serve workspace floors."""
+
+from __future__ import annotations
+
+import importlib.util
+import pathlib
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+_SPEC = importlib.util.spec_from_file_location(
+    "wait_for_pypi_floors",
+    ROOT / ".github" / "actions" / "wait-for-pypi-floors" / "wait_for_pypi_floors.py",
+)
+w = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(w)
+
+PYPROJECT = """[project]
+name = "goldenmatch"
+version = "3.26.0"
+dependencies = [
+    "pyarrow>=14",
+    "goldenphonetic>=0.1.0",
+    "goldenmatch-native>=0.4.0; sys_platform == 'darwin' or (sys_platform == 'linux')",
+]
+
+[project.optional-dependencies]
+web = ["fastapi>=0.100", "goldenflow>=1.0.0"]
+all = ["goldenmatch[web]>=3.0"]
+"""
+
+
+def _project(tmp_path):
+    pkg = tmp_path / "packages" / "python" / "goldenmatch"
+    pkg.mkdir(parents=True)
+    (pkg / "pyproject.toml").write_text(PYPROJECT, encoding="utf-8")
+    return tmp_path
+
+
+PUBLISHED = {"goldenmatch", "goldenmatch-native", "goldenphonetic", "goldenflow"}
+
+
+def test_reads_only_repo_published_floors_from_base_deps(tmp_path):
+    root = _project(tmp_path)
+    floors = w.project_floors(root, "packages/python/goldenmatch", PUBLISHED)
+    # pyarrow is not ours; the marker on the native pin is ignored.
+    assert floors == {"goldenphonetic": "0.1.0", "goldenmatch-native": "0.4.0"}
+
+
+def test_named_extras_add_their_floors_and_self_references_are_skipped(tmp_path):
+    root = _project(tmp_path)
+    floors = w.project_floors(root, "./packages/python/goldenmatch[web,all]", PUBLISHED)
+    assert floors["goldenflow"] == "1.0.0"
+    assert "goldenmatch" not in floors
+
+
+def test_unknown_extra_fails_loudly(tmp_path):
+    root = _project(tmp_path)
+    try:
+        w.project_floors(root, "packages/python/goldenmatch[nope]", PUBLISHED)
+    except SystemExit as exc:
+        assert "nope" in str(exc)
+    else:
+        raise AssertionError("an unknown extra must not be silently ignored")
+
+
+def test_satisfies_follows_pip_on_finals_and_prereleases():
+    # The #3480 shape: the index listed up to 0.3.0 when the floor was 0.4.0.
+    assert w.satisfies(["0.2.0", "0.3.0"], "0.4.0") is None
+    assert w.satisfies(["0.3.0", "0.4.0"], "0.4.0") == "0.4.0"
+    assert w.satisfies(["0.4.1"], "0.4.0") == "0.4.1"
+    assert w.satisfies(["0.4"], "0.4.0") == "0.4"
+    # pip skips a pre-release for a final floor.
+    assert w.satisfies(["0.3.0", "0.4.0rc1"], "0.4.0") is None
+    assert w.satisfies(["0.4.0rc1"], "0.4.0rc1") == "0.4.0rc1"
+    assert w.satisfies(["0.10.0"], "0.9.0") == "0.10.0"
+
+
+def test_wait_returns_once_the_index_catches_up():
+    views = iter([["0.3.0"], ["0.3.0"], ["0.3.0", "0.4.0"]])
+    slept = []
+    missing = w.wait(
+        {"goldenmatch-native": "0.4.0"},
+        timeout=600,
+        interval=10,
+        fetch=lambda name: next(views),
+        sleep=slept.append,
+        clock=lambda: 0.0,
+    )
+    assert missing == [] and slept == [10, 10]
+
+
+def test_wait_gives_up_at_the_deadline_with_the_missing_floor():
+    now = [0.0]
+
+    def sleep(s):
+        now[0] += s
+
+    missing = w.wait(
+        {"goldenmatch-native": "9.0.0"},
+        timeout=30,
+        interval=10,
+        fetch=lambda name: ["0.4.0"],
+        sleep=sleep,
+        clock=lambda: now[0],
+    )
+    assert missing == ["goldenmatch-native>=9.0.0"]
+    assert now[0] == 30
+
+
+def test_an_index_read_error_is_waited_through_not_fatal():
+    calls = iter([OSError("reset"), ["0.4.0"]])
+
+    def fetch(name):
+        v = next(calls)
+        if isinstance(v, Exception):
+            raise v
+        return v
+
+    assert w.wait({"x": "0.4.0"}, 60, 1, fetch=fetch, sleep=lambda s: None, clock=lambda: 0.0) == []
+
+
+def test_main_with_nothing_to_wait_for_exits_zero(tmp_path):
+    assert w.main(["--root", str(tmp_path)]) == 0
+
+
+def test_workspace_names_include_the_native_wheels():
+    names = w.workspace_names(ROOT)
+    assert {"goldenmatch", "goldenmatch-native", "goldenflow-native"} <= names
