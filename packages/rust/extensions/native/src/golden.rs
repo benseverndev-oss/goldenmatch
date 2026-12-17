@@ -26,7 +26,7 @@ use crate::score::StrCol;
 
 // Scalar strategy ids are `survivorship_core::Strategy`'s discriminants, shared
 // with Python `_GOLDEN_STRATEGY_IDS`; the strategies themselves live there.
-use goldenmatch_survivorship_core::decide::{self, ClusterField, Strategy};
+use goldenmatch_survivorship_core::decide::{self, ClusterField, DecideScratch, Strategy};
 
 // Group strategy ids — shared with Python `_GROUP_STRATEGY_IDS`. A DISTINCT enum
 // from the scalar `STRAT_*` above: group ranking (winner.py::group_winner) is not
@@ -58,15 +58,23 @@ const TRI_MISS: u8 = 2;
 
 /// The non-null members of one cluster span as `(local_idx, code)`, in span
 /// order. `code == -1` (the Python-side factorization null sentinel) is a null.
+#[cfg(test)]
 fn span_non_null(code: &[i64], off: usize, size: usize) -> Vec<(usize, i64)> {
     let mut v = Vec::with_capacity(size);
+    fill_span_non_null(code, off, size, &mut v);
+    v
+}
+
+/// [`span_non_null`] into a reused buffer (cleared first), so the per-cell loop
+/// allocates nothing.
+fn fill_span_non_null(code: &[i64], off: usize, size: usize, out: &mut Vec<(usize, i64)>) {
+    out.clear();
     for l in 0..size {
         let c = code[off + l];
         if c != -1 {
-            v.push((l, c));
+            out.push((l, c));
         }
     }
-    v
 }
 
 /// The text row holding sorted position `pos`: `rows[pos]` when the text
@@ -182,13 +190,15 @@ struct CellInputs<'a> {
 /// Decide one (cluster, column) cell under strategy id `strat` through
 /// `survivorship-core`, the single owner of strategy semantics:
 /// `(local winner, conf)`, `-1` for none. An unknown id (Python declines before
-/// sending one) is a null.
+/// sending one) is a null. `scratch` is the caller's, reused across cells, so a
+/// decision allocates nothing.
 fn decide_cell(
     strat: u8,
     cell: &CellInputs<'_>,
     off: usize,
     size: usize,
     non_null: &[(usize, i64)],
+    scratch: &mut DecideScratch,
 ) -> (i64, f64) {
     let Some(strategy) = Strategy::from_id(strat) else {
         return (-1, 0.0);
@@ -203,7 +213,7 @@ fn decide_cell(
         date_null: span(cell.date_null, off, size),
         edges: cell.edges,
     };
-    decide::decide_non_null(strategy, &field, non_null)
+    decide::decide_non_null_with(strategy, &field, non_null, scratch)
 }
 
 /// One field_group's owned kernel data, pre-read from Arrow (before `py.detach`).
@@ -1107,16 +1117,11 @@ fn golden_fused_core(
                 let strat = strategy_ids[col];
                 let mut winners = Vec::with_capacity(n_clusters);
                 let mut confs = Vec::with_capacity(n_clusters);
-                // One scratch buffer per column, not one allocation per cell.
+                // One set of scratch buffers per column, not an allocation per cell.
                 let mut non_null: Vec<(usize, i64)> = Vec::new();
+                let mut scratch = DecideScratch::new();
                 for &(off, size, cid) in &spans {
-                    non_null.clear();
-                    for l in 0..size {
-                        let c = codes[off + l];
-                        if c != -1 {
-                            non_null.push((l, c));
-                        }
-                    }
+                    fill_span_non_null(codes, off, size, &mut non_null);
                     let cell = CellInputs {
                         codes,
                         text: &text[col],
@@ -1128,7 +1133,7 @@ fn golden_fused_core(
                         date_null: &date_null_vals[col],
                         edges: edges_by_cluster.get(&cid).unwrap_or(&no_edges),
                     };
-                    let (li, conf) = decide_cell(strat, &cell, off, size, &non_null);
+                    let (li, conf) = decide_cell(strat, &cell, off, size, &non_null, &mut scratch);
                     winners.push(if li < 0 { -1 } else { off as i64 + li });
                     confs.push(conf);
                 }
@@ -1208,6 +1213,9 @@ fn golden_fused_core(
             Vec::new()
         };
 
+        // Decision scratch reused across every (cluster, column) cell below.
+        let mut non_null: Vec<(usize, i64)> = Vec::new();
+        let mut scratch = DecideScratch::new();
         for &(off, size, cid) in &spans {
             // Per-column resolved winner CODE for THIS cluster (for conditional IR
             // eval). Set as each column resolves; conditionals read only
@@ -1233,7 +1241,11 @@ fn golden_fused_core(
             // conf). Shared by the non-conditional pass and the conditional pass
             // (which supplies the IR-selected strategy). Universal short-circuit
             // first (all-null / all-agree), then per-strategy dispatch.
-            let resolve_scalar = |col: usize, strat: u8, non_null: &[(usize, i64)]| -> (i64, f64) {
+            let resolve_scalar = |col: usize,
+                                  strat: u8,
+                                  non_null: &[(usize, i64)],
+                                  scratch: &mut DecideScratch|
+             -> (i64, f64) {
                 let cell = CellInputs {
                     codes: &code_vals[col],
                     text: &text[col],
@@ -1245,7 +1257,7 @@ fn golden_fused_core(
                     date_null: &date_null_vals[col],
                     edges,
                 };
-                decide_cell(strat, &cell, off, size, non_null)
+                decide_cell(strat, &cell, off, size, non_null, scratch)
             };
 
             // 1. field_groups first: pin each group's lock-step winner index per
@@ -1305,8 +1317,8 @@ fn golden_fused_core(
                         None => strategy_ids[col],
                     },
                 };
-                let non_null = span_non_null(&code_vals[col], off, size);
-                let (li, conf) = resolve_scalar(col, strat, &non_null);
+                fill_span_non_null(&code_vals[col], off, size, &mut non_null);
+                let (li, conf) = resolve_scalar(col, strat, &non_null, &mut scratch);
                 let global = if li < 0 { -1 } else { off as i64 + li };
                 winner_idx[col].push(global);
                 field_conf[col].push(conf);
@@ -1358,7 +1370,13 @@ pub fn survivorship_decide(
         date_null: &date_null,
         edges: &edges,
     };
-    Ok(decide::decide(strat, &field))
+    // One scratch per thread, reused across calls: Python calls this once per
+    // (cluster, field), so a fresh one would allocate on every call.
+    thread_local! {
+        static SCRATCH: std::cell::RefCell<DecideScratch> =
+            std::cell::RefCell::new(DecideScratch::new());
+    }
+    Ok(SCRATCH.with_borrow_mut(|scratch| decide::decide_with(strat, &field, scratch)))
 }
 
 #[cfg(test)]
@@ -1444,7 +1462,14 @@ mod tests {
         off: usize,
         non_null: &[(usize, i64)],
     ) -> (i64, f64) {
-        decide_cell(strat as u8, c, off, size_of(non_null), non_null)
+        decide_cell(
+            strat as u8,
+            c,
+            off,
+            size_of(non_null),
+            non_null,
+            &mut DecideScratch::new(),
+        )
     }
 
     fn most_complete(t: &StrCol, n: &[(usize, i64)], off: usize, w: Option<&[f64]>) -> (i64, f64) {
@@ -1496,6 +1521,7 @@ mod tests {
             off,
             size,
             n,
+            &mut DecideScratch::new(),
         )
     }
 
@@ -1518,6 +1544,7 @@ mod tests {
             off,
             size,
             &span_non_null(val, off, size),
+            &mut DecideScratch::new(),
         )
     }
 
@@ -1534,6 +1561,7 @@ mod tests {
             off,
             size,
             &span_non_null(val, off, size),
+            &mut DecideScratch::new(),
         )
     }
 
@@ -1545,13 +1573,27 @@ mod tests {
         for s in Strategy::ALL {
             let c = cell(&[-1, -1], &t, None, &[]);
             assert_eq!(
-                decide_cell(s as u8, &c, 0, 2, &nn(&[-1, -1], 0, 2)),
+                decide_cell(
+                    s as u8,
+                    &c,
+                    0,
+                    2,
+                    &nn(&[-1, -1], 0, 2),
+                    &mut DecideScratch::new()
+                ),
                 (-1, 0.0),
                 "{s:?}"
             );
             let c = cell(&[7, 7], &t, None, &[]);
             assert_eq!(
-                decide_cell(s as u8, &c, 0, 2, &nn(&[7, 7], 0, 2)),
+                decide_cell(
+                    s as u8,
+                    &c,
+                    0,
+                    2,
+                    &nn(&[7, 7], 0, 2),
+                    &mut DecideScratch::new()
+                ),
                 (0, 1.0),
                 "{s:?}"
             );
@@ -1562,7 +1604,10 @@ mod tests {
     fn unknown_strategy_id_is_null() {
         let t = strcol(&[Some("a"), Some("b")]);
         let c = cell(&[0, 1], &t, None, &[]);
-        assert_eq!(decide_cell(99, &c, 0, 2, &nn(&[0, 1], 0, 2)), (-1, 0.0));
+        assert_eq!(
+            decide_cell(99, &c, 0, 2, &nn(&[0, 1], 0, 2), &mut DecideScratch::new()),
+            (-1, 0.0)
+        );
     }
 
     // ── most_complete ────────────────────────────────────────────────────────

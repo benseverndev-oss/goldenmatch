@@ -10,7 +10,9 @@
 //! [`floats_ptr`], writes the field in place, and calls [`decide_in_place`],
 //! which returns the confidence and writes the winning index over `ints[0]`.
 //! Nothing crosses back but that one number, and the host allocates nothing per
-//! call once the buffers have grown to the largest field seen.
+//! call once the buffers have grown to the largest field seen. The core's
+//! [`DecideScratch`] lives here between calls too, so the decision itself
+//! allocates nothing either.
 //!
 //! `ints` layout (all counts are element counts):
 //!
@@ -26,7 +28,7 @@
 
 use std::cell::{Cell, RefCell};
 
-use goldenmatch_survivorship_core::decide::{decide, ClusterField};
+use goldenmatch_survivorship_core::decide::{decide_with, ClusterField, DecideScratch};
 use goldenmatch_survivorship_core::Strategy;
 
 /// Index returned for a strategy id the core does not know.
@@ -44,6 +46,9 @@ thread_local! {
     // Scratch for widening the i32 sections to the core's i64, and for edges.
     static WIDE: RefCell<Vec<i64>> = const { RefCell::new(Vec::new()) };
     static EDGES: RefCell<Vec<(usize, usize, f64)>> = const { RefCell::new(Vec::new()) };
+    // The core's decision scratch (non-null list, vote tallies), kept in wasm
+    // memory between calls.
+    static SCRATCH: RefCell<DecideScratch> = RefCell::new(DecideScratch::new());
 }
 
 fn count(x: i32) -> Option<usize> {
@@ -113,7 +118,8 @@ pub fn decide_packed(ints: &[i32], floats: &[f64]) -> (i32, f64) {
                 date_null,
                 edges,
             };
-            let (idx, conf) = decide(strategy, &field);
+            let (idx, conf) =
+                SCRATCH.with_borrow_mut(|scratch| decide_with(strategy, &field, scratch));
             (idx as i32, conf)
         })
     })
