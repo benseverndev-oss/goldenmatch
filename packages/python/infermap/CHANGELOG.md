@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.8.0](https://github.com/benseverndev-oss/goldenmatch/compare/infermap-v0.7.1...infermap-v0.8.0) (2026-12-17)
+
+
+### Features
+
+* **ts:** route infermap Hungarian assignment to infermap-core via wasm ([#3454](https://github.com/benseverndev-oss/goldenmatch/issues/3454)) ([89ab85d](https://github.com/benseverndev-oss/goldenmatch/commit/89ab85dd10b0d52c2878b4353d2c400a7cb8a114))
+
 ## [0.7.1](https://github.com/benseverndev-oss/goldenmatch/compare/infermap-v0.7.0...infermap-v0.7.1) (2026-12-10)
 
 
