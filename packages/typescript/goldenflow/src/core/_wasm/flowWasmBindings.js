@@ -1098,6 +1098,26 @@ export function null_standardize(s) {
 }
 
 /**
+ * `null_standardize` over a NUL-joined column of NON-NULL values, as a
+ * mask: `1` where the value is a null sentinel (the transform yields null),
+ * `0` where it passes through unchanged. Unchanged values are the caller's
+ * own strings, so nothing is decoded on the way back (`Uint8Array` out).
+ * @param {Uint8Array | number[]} joined
+ * @returns {Uint8Array}
+ */
+export function null_standardize_joined(joined) {
+    const ptr0 = passArray8ToWasm0(joined, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.null_standardize_joined(ptr0, len0);
+    if (ret[3]) {
+        throw takeFromExternrefTable0(ret[2]);
+    }
+    var v2 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+    return v2;
+}
+
+/**
  * @param {string} s
  * @returns {number | undefined}
  */
@@ -1577,6 +1597,34 @@ export function strip_titles(s) {
 }
 
 /**
+ * `strip_titles` over a NUL-joined column of NON-NULL values; NUL-joined out.
+ * A lone `strip_titles` (zero-config runs it on every name column) is not a
+ * fusable run of two, so without this it crossed once per value.
+ * @param {Uint8Array | number[]} joined
+ * @returns {string}
+ */
+export function strip_titles_joined(joined) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        const ptr0 = passArray8ToWasm0(joined, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.strip_titles_joined(ptr0, len0);
+        var ptr2 = ret[0];
+        var len2 = ret[1];
+        if (ret[3]) {
+            ptr2 = 0; len2 = 0;
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        deferred3_0 = ptr2;
+        deferred3_1 = len2;
+        return getStringFromWasm0(ptr2, len2);
+    } finally {
+        wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+    }
+}
+
+/**
  * @param {string} s
  * @returns {string | undefined}
  */
@@ -1899,6 +1947,11 @@ function getArrayJsValueFromWasm0(ptr, len) {
 function getArrayU32FromWasm0(ptr, len) {
     ptr = ptr >>> 0;
     return getUint32ArrayMemory0().subarray(ptr / 4, ptr / 4 + len);
+}
+
+function getArrayU8FromWasm0(ptr, len) {
+    ptr = ptr >>> 0;
+    return getUint8ArrayMemory0().subarray(ptr / 1, ptr / 1 + len);
 }
 
 let cachedDataViewMemory0 = null;

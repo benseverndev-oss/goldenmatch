@@ -250,7 +250,15 @@ fn strip_leading_title(s: &str) -> Option<&str> {
 /// trim. Byte-identical to `names.py::strip_titles` (regex replace +
 /// `strip_chars`): a no-title input is still trimmed.
 pub fn strip_titles(s: &str) -> String {
-    strip_leading_title(s).unwrap_or(s).trim().to_string()
+    strip_titles_str(s).to_string()
+}
+
+/// [`strip_titles`] as a borrowed slice of `s` (stripping a prefix and trimming
+/// never builds new bytes): the column kernels (`strip_titles_joined` in
+/// goldenflow-wasm, the native-flow arrow kernel, the fused chain) append it to
+/// one buffer instead of allocating a `String` per value.
+pub fn strip_titles_str(s: &str) -> &str {
+    strip_leading_title(s).unwrap_or(s).trim()
 }
 
 /// Trailing professional suffixes as (suffix, allows-optional-trailing-dot),
@@ -594,6 +602,10 @@ mod tests {
         assert_eq!(strip_titles("Missy"), "Missy");
         // multiple spaces after the title are all consumed
         assert_eq!(strip_titles("Dr.   Smith"), "Smith");
+        // the borrowed form is the same bytes, sliced out of the input
+        for s in ["Dr. Smith", "  John Smith  ", "Missy", "Mrs.\tJane ", ""] {
+            assert_eq!(strip_titles_str(s), strip_titles(s));
+        }
     }
 
     #[test]

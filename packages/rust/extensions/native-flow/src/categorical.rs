@@ -38,11 +38,10 @@ pub fn null_standardize_arrow(
     py: Python,
     array: PyArrowType<ArrayData>,
 ) -> PyResult<PyArrowType<ArrayData>> {
-    Ok(PyArrowType(map_str_to_str(
-        py,
-        array.0,
-        categorical::null_standardize,
-    )?))
+    // The sentinel test allocates nothing; only a kept value is copied out.
+    Ok(PyArrowType(map_str_to_str(py, array.0, |s| {
+        (!categorical::is_null_sentinel(s)).then(|| s.to_string())
+    })?))
 }
 
 #[pyfunction]

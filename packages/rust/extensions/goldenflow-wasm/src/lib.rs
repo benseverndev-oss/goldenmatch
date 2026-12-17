@@ -668,6 +668,34 @@ mod wasm {
         Ok(out)
     }
 
+    /// `strip_titles` over a NUL-joined column of NON-NULL values; NUL-joined out.
+    /// A lone `strip_titles` (zero-config runs it on every name column) is not a
+    /// fusable run of two, so without this it crossed once per value.
+    #[wasm_bindgen]
+    pub fn strip_titles_joined(joined: &[u8]) -> Result<String, JsError> {
+        let joined = joined_str(joined)?;
+        let mut out = String::with_capacity(joined.len());
+        for (i, v) in joined.split('\0').enumerate() {
+            if i > 0 {
+                out.push('\0');
+            }
+            out.push_str(names::strip_titles_str(v));
+        }
+        Ok(out)
+    }
+
+    /// `null_standardize` over a NUL-joined column of NON-NULL values, as a
+    /// mask: `1` where the value is a null sentinel (the transform yields null),
+    /// `0` where it passes through unchanged. Unchanged values are the caller's
+    /// own strings, so nothing is decoded on the way back (`Uint8Array` out).
+    #[wasm_bindgen]
+    pub fn null_standardize_joined(joined: &[u8]) -> Result<Vec<u8>, JsError> {
+        Ok(joined_str(joined)?
+            .split('\0')
+            .map(|v| u8::from(categorical::is_null_sentinel(v)))
+            .collect())
+    }
+
     /// Packed `parse_date` over a NUL-joined column of NON-NULL values:
     /// `y * 10_000 + m * 100 + d` per value, `0` on a parse miss (a hit is always
     /// positive: years are 1..=9999). Backs the date transforms that derive a

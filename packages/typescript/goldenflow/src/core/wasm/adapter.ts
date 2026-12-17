@@ -47,6 +47,8 @@ export type FlowGlue = {
   // The joined column crosses as UTF-8 bytes (see the column-crossing note below).
   phone_digits_joined: (joined: Uint8Array) => string;
   parse_date_joined: (joined: Uint8Array) => Int32Array;
+  strip_titles_joined: (joined: Uint8Array) => string;
+  null_standardize_joined: (joined: Uint8Array) => Uint8Array;
   apply_chain_joined: (
     joined: Uint8Array,
     names: string[],
@@ -196,6 +198,16 @@ export function adaptGlue(glue: FlowGlue): FlowWasmBackend {
     parseDateColumn: (values) => {
       if (values.length === 0) return new Int32Array(0);
       const out = glue.parse_date_joined(joinBytes(values));
+      return out.length === values.length ? out : null;
+    },
+    stripTitlesColumn: (values) => {
+      if (values.length === 0) return [];
+      const out = glue.strip_titles_joined(joinBytes(values)).split("\0");
+      return out.length === values.length ? out : null;
+    },
+    nullStandardizeColumn: (values) => {
+      if (values.length === 0) return new Uint8Array(0);
+      const out = glue.null_standardize_joined(joinBytes(values));
       return out.length === values.length ? out : null;
     },
     applyChainJoined: (values, names) => {

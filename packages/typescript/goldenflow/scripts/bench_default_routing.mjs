@@ -6,7 +6,13 @@
  * import and the first call's lazy wasm compile are measured, not hidden by a
  * warm module cache.
  *
- *   node scripts/bench_default_routing.mjs [runs=7] [zeroConfigRows=10000,100000] [values=10000,1000000]
+ *   node scripts/bench_default_routing.mjs [runs=7] [zeroConfigRows=10000,100000] [values=10000,1000000] [transforms=phone_digits,date_iso8601,soundex,extract_year]
+ *
+ * `GOLDENFLOW_BENCH_BEFORE=<path/to/index.js>` replaces the `before` arm with
+ * another build's batteries entry (e.g. a saved copy of dist/ from the base
+ * commit), so a kernel-marshaling change is measured before/after on the same
+ * harness. Transforms: phone_digits, date_iso8601, soundex, extract_year,
+ * null_standardize, strip_titles.
  *
  * Arms:
  *   before  dist/core/index.js  the pure-TS path (the old `goldenflow` entry was
@@ -30,7 +36,8 @@ const dist = resolve(dirname(fileURLToPath(import.meta.url)), "../dist");
 const RUNS = Number(process.argv[2] ?? 7);
 const ZC = (process.argv[3] ?? "10000,100000").split(",").map(Number);
 const VALS = (process.argv[4] ?? "10000,1000000").split(",").map(Number);
-const SINGLE = ["phone_digits", "date_iso8601", "soundex", "extract_year"];
+const SINGLE = (process.argv[5] ?? "phone_digits,date_iso8601,soundex,extract_year").split(",");
+const BEFORE = process.env.GOLDENFLOW_BENCH_BEFORE;
 
 const child = (entry) => `
 const { createHash } = await import("node:crypto");
@@ -77,9 +84,15 @@ for (const n of ${JSON.stringify(ZC)}) {
   time("zeroconfig" + n, () => new m.TransformEngine().transformDf(data));
 }
 for (const n of ${JSON.stringify(VALS)}) {
-  const ph = [], dt = [], nm = [];
-  for (let i = 0; i < n; i++) { ph.push({ v: phone(i) }); dt.push({ v: date(i) }); nm.push({ v: last[i % 7] + first[i % 8].trim() }); }
-  const cols = { phone_digits: ph, date_iso8601: dt, soundex: nm, extract_year: dt };
+  const ph = [], dt = [], nm = [], nl = [], ti = [];
+  const sentinel = ["N/A", " null ", "", "-", "None", "nan"];
+  const titles = ["Mr. ", "dr ", "Mrs ", "", "Prof. ", "", ""];
+  for (let i = 0; i < n; i++) {
+    ph.push({ v: phone(i) }); dt.push({ v: date(i) }); nm.push({ v: last[i % 7] + first[i % 8].trim() });
+    nl.push({ v: i % 5 === 0 ? sentinel[i % 6] : first[i % first.length] + " " + last[i % 7] });
+    ti.push({ v: titles[i % 7] + first[i % 8].trim() + " " + last[(i * 3) % 7] + " " });
+  }
+  const cols = { phone_digits: ph, date_iso8601: dt, soundex: nm, extract_year: dt, null_standardize: nl, strip_titles: ti };
   for (const t of ${JSON.stringify(SINGLE)}) {
     const eng = new m.TransformEngine({ transforms: [{ column: "v", ops: [t] }] });
     time(t + n, () => eng.transformDf(cols[t]));
@@ -89,7 +102,7 @@ process.stdout.write(JSON.stringify(out));
 `;
 
 const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
-const arms = { before: `${dist}/core/index.js`, after: `${dist}/index.js` };
+const arms = { before: BEFORE ?? `${dist}/core/index.js`, after: `${dist}/index.js` };
 const res = { before: [], after: [] };
 for (let i = 0; i < RUNS; i++) {
   for (const [arm, entry] of Object.entries(arms)) {
@@ -120,5 +133,5 @@ for (const l of labels) {
     [l, g("before", "first").toFixed(1), g("after", "first").toFixed(1), bw.toFixed(1), aw.toFixed(1), `${pct}%`, hs.size === 1 ? "identical" : "OUTPUT DIFFERS"].join("\t"),
   );
 }
-if (res.before[0].enabled !== false || res.after[0].enabled !== true) throw new Error("arms are not what they claim");
+if (res.before[0].enabled !== (BEFORE !== undefined) || res.after[0].enabled !== true) throw new Error("arms are not what they claim");
 process.exit(same ? 0 : 1);
