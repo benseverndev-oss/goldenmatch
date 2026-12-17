@@ -96,7 +96,7 @@ The result: `entity_id` is **stable across runs**. The same Alice Smith on a Tue
 
 A verdict stored with a resolution other than `same`, `distinct` or `defer` counts as no verdict: the conflict stays open. (Before 3.25.0 the summary left such a conflict out of every count; only a write that bypasses validation can store one.)
 
-When several entities share a deterministic merge key, the survivor is the oldest by `created_at`, ties going to the entity that holds the smallest record id, then the smaller entity id. Before 3.25.0 the smallest entity id won, which for two entities created in the same millisecond was effectively random. The Snowflake backend still uses the old rule.
+When several entities share a deterministic merge key, the survivor is the oldest by `created_at`, ties going to the entity that holds the smallest record id, then the smaller entity id. Before 3.25.0 the smallest entity id won, which for two entities created in the same millisecond was effectively random. Since 3.26.0 every backend, Snowflake included, takes this rule from `identity-core`, so a deterministic merge picks the same survivor wherever the store lives.
 
 Resolution is **idempotent**: replaying the same `run_name` is a no-op. Edges deduplicate on `(entity_id, record_a_id, record_b_id, run_name)`. Events deduplicate on `(run_name, kind, entity_id)`.
 

@@ -1,9 +1,9 @@
 {
-  "version": "3.25.1",
-  "commit": "528a92914",
-  "date": "2026-12-16",
-  "previous_swept_version": "3.25.0",
+  "version": "3.26.0",
+  "commit": "c3f1c171b",
+  "date": "2026-12-17",
+  "previous_swept_version": "3.25.1",
   "note": "Set by the rollout-docs-sweep skill when a docs sweep completes for a release. The check_docs_sweep.py gate asserts version == current packages/python/goldenmatch version; bump this marker at the END of a docs sweep.",
-  "sweep_scope": "3.25.1 = one packaging change: goldenmatch requires goldenmatch-native >= 0.3.0 (#3429), so a plain install gets the Rust identity core. No prose surface changes; identity-graph.mdx already names native 0.3.0 as the version with the core (3.25.0 sweep).",
+  "sweep_scope": "3.26.0 = Rust-source-of-truth conformance: golden records, survivorship (merge_field), the default FS EM iteration and the identity deterministic-merge survivor rule now decide in the Rust cores. Prose changes: identity-graph.mdx (Snowflake now uses the shared survivor rule, #3439) and tuning.mdx GOLDENMATCH_GOLDEN_FUSED (polars-free installs route golden through the fused kernel; the polars fast path's confidence and tie-break now match merge_field, #3470). #3441 (FS EM in the kernel), #3451 (merge_field via survivorship-core) and #3450 (golden rollup sources/dates) change no documented flag or output.",
   "backlog_note": "NO FULL PROSE SWEEP HAS BEEN PERFORMED FOR 3.4.0..3.16.0. The gate script existed but was wired into no workflow, so the marker sat at 3.3.1 across 13 minor releases while nothing enforced it. It is now wired into ci.yml's docs_sweep job on goldenmatch release PRs. The marker was advanced to 3.16.0 to arm the gate rather than to claim those releases were swept, and 3.17.0's scoped sweep (above) does not discharge that backlog either. Delete this key at the first full sweep."
 }
