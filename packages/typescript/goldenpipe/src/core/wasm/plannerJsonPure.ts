@@ -24,9 +24,9 @@ import {
 import type { StageRegistry } from "../engine/registry.js";
 import { computeAutoConfigPure } from "../pipeline.js";
 import {
-  planPipeline,
-  applyScaleHints,
-  bandOf,
+  planPipelinePure as planPipeline,
+  applyScaleHintsPure as applyScaleHints,
+  bandOfPure as bandOf,
   type PipePlan,
   type PipeProfile,
   type PlannerInput,

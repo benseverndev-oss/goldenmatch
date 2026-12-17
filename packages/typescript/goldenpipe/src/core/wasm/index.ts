@@ -1,7 +1,10 @@
 /**
- * Public opt-in WASM API for the goldenpipe planner kernel. enableWasm() is
- * async; after it resolves, the five planner seams consult the registered
- * backend instead of pure-TS. Pure-TS stays the default + fallback.
+ * Public WASM API for the goldenpipe planner + repair kernel. The batteries
+ * `goldenpipe` entry registers the embedded kernel at import (see
+ * ./embedded.ts), so it is on by default there. From the lean `goldenpipe/core`
+ * entry, enableWasm() is the async opt-in: after it resolves, the planner seams
+ * and repair consult the registered backend instead of pure-TS. disableWasm()
+ * returns either entry to pure-TS, the conformance-tested fallback.
  */
 import { enableWasmBackend, type EnableOptions } from "goldenmatch-wasm-runtime";
 import { setPipeWasmBackend, getPipeWasmBackend } from "./backend.js";
@@ -12,7 +15,9 @@ export type EnableWasmOptions = EnableOptions;
 let _enabled = false;
 
 export async function enableWasm(opts: EnableWasmOptions = {}): Promise<boolean> {
-  if (_enabled) return true;
+  // Already routed (e.g. the batteries `goldenpipe` entry registered the
+  // embedded kernel at import): keep that backend instead of reloading.
+  if (_enabled || getPipeWasmBackend() !== null) return true;
   try {
     const { instantiateBackend } = await import("./loader.js");
     const ok = await enableWasmBackend(
