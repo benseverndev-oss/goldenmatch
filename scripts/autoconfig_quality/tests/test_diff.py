@@ -128,3 +128,35 @@ def test_real_f1_probabilistic_floored():
 def test_render_table_smoke():
     rows, _ = diff_scorecards(BASE, BASE)
     assert isinstance(render_table(rows), str)
+
+
+def test_quality_markdown_lists_both_strategies_with_delta():
+    from scripts.autoconfig_quality.diff import render_quality_markdown
+
+    base = {"datasets": {"febrl3": {"kind": "real",
+        "f1": {"f1": 0.9, "precision": 0.95, "recall": 0.85},
+        "f1_probabilistic": {"f1": 0.99, "precision": 0.99, "recall": 0.99}}}}
+    head = {"datasets": {"febrl3": {"kind": "real",
+        "f1": {"f1": 0.92, "precision": 0.96, "recall": 0.88}},
+        "dblp_acm": {"kind": "real", "error": "boom"}}}
+    md = render_quality_markdown(base, head)
+    assert "| febrl3 | default | 0.9000 | 0.9200 | +0.0200 |" in md
+    # head lost the probabilistic block -> dash, not a crash
+    assert "| febrl3 | probabilistic | 0.9900 | - | - |" in md
+    # a dataset with no strategy block on either side is omitted
+    assert "dblp_acm" not in md
+
+
+def test_ts_tsv_round_trip_and_table(tmp_path):
+    from scripts.autoconfig_quality.diff import read_ts_tsv, render_ts_markdown
+
+    b = tmp_path / "b.tsv"
+    h = tmp_path / "h.tsv"
+    b.write_text("febrl3\t0.9\t0.8\t0.85\t1.5\nperson\terror\tboom\n")
+    h.write_text("febrl3\t0.95\t0.85\t0.9\t1.6\n")
+    base, head = read_ts_tsv(str(b)), read_ts_tsv(str(h))
+    assert base["person"] == {"error": "boom"}
+    md = render_ts_markdown(base, head)
+    assert "| febrl3 | 0.8500 | 0.9000 | +0.0500 |" in md
+    assert "| person | error | - | - |" in md
+    assert read_ts_tsv(str(tmp_path / "missing.tsv")) == {}

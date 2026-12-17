@@ -197,6 +197,18 @@ seconds), and `--datasets a,b` restricts the run. `historical_50k` is the only s
 entry (full 50k dedupe, ~1-3 min); exclude it with `--datasets` while iterating on
 signal-level changes, then run the full corpus before you bless.
 
+## Base vs head on the design corpus (dispatch only)
+
+`report --corpus design --datasets a,b --out head.json` runs the frozen design
+corpus (`corpus.py`, local-only datasets dropped) through the same F1 tier, and
+`compare --base base.json --head head.json [--ts-base a.tsv --ts-head b.tsv]`
+prints F1 / precision / recall per dataset and strategy, exiting 1 when a Python
+F1 drops beyond the tolerance. `export_ts.py` writes datasets as CSV plus
+row-index truth for `goldenmatch-js evaluate`. The
+`autoconfig-quality-dispatch` workflow wires these together on `large-new-64GB`;
+it has no schedule or push trigger, so dispatch it once per auto-config
+ownership PR.
+
 ## Flags
 
 | Flag | Default | Purpose |
@@ -206,6 +218,8 @@ signal-level changes, then run the full corpus before you bless.
 | `--row-cap N` | 20000 | Cap rows fed to the F1 tier (tractability). |
 | `--native {0,1,auto}` | run default | `GOLDENMATCH_NATIVE` for the run. The kernel signals are parity-identical across native/Python; only `planner_rung` (WARN) differs. |
 | `--tolerance F` | 0.01 | F1 floor band. |
+| `--corpus {gate,design}` | gate | The gate registry, or the frozen design corpus. |
+| `--out PATH` | none | Also write the scorecard JSON. |
 
 ## Determinism notes
 

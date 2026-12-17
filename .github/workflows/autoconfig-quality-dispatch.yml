@@ -1,0 +1,205 @@
+# Auto-config quality, base vs head, one-off (M0 of
+# docs/superpowers/specs/2026-12-16-autoconfig-decision-ownership-design.md, section 6.4).
+#
+# Every auto-config ownership PR (M1..M10) dispatches this ONCE on its branch and
+# pastes the summary table into the PR body:
+#
+#   ghx gh workflow run autoconfig-quality-dispatch.yml -R benseverndev-oss/goldenmatch --ref <branch>
+#
+# It measures the same corpus twice on large-new-64GB: "head" is the dispatched
+# ref, "base" is its merge-base with `base_ref` (default main). The harness code
+# (scripts/autoconfig_quality) is always the head copy; on the base side only the
+# engine (packages/ plus the lockfiles) is swapped to the merge-base, so both
+# sides are scored by the same harness. Python F1 / precision / recall per dataset
+# for both strategies (default zero-config and forced Fellegi-Sunter), plus a
+# TS `goldenmatch-js evaluate` zero-config pass on the datasets that fit a Node
+# process. Any Python F1 drop beyond 0.01 fails the compare job: Python is the
+# reference, so an ownership PR moving it is a finding. TS moves are expected and
+# reported per dataset.
+#
+# DISPATCH ONLY, on purpose: no schedule, no push / pull_request trigger. This is a
+# paid runner (context-network/operations/quality-gates.md: scheduled paid-runner
+# lanes were deleted for cost on 2026-12-06). Do not add a trigger here.
+name: autoconfig-quality-dispatch
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_ref:
+        description: "Branch to diff against (the base side is the merge-base with it)"
+        type: string
+        default: main
+      datasets:
+        description: "Design-corpus datasets for the Python pass (comma-separated)"
+        type: string
+        default: "person,household_hardneg,cotenant_hardneg,febrl3,febrl4,ncvr_synthetic,historical_50k,dblp_acm,dblp_scholar,amazon_google"
+      ts_datasets:
+        description: "Datasets for the TS goldenmatch-js evaluate pass (comma-separated)"
+        type: string
+        default: "febrl3,ncvr_synthetic,person"
+      row_cap:
+        description: "F1-tier row cap (historical_50k always runs in full)"
+        type: string
+        default: "20000"
+
+permissions:
+  contents: read
+
+env:
+  # pyarrow's bundled mimalloc SIGSEGVs on goldenmatch's pipeline worker threads.
+  ARROW_DEFAULT_MEMORY_POOL: system
+  # jemalloc page-decay: return freed pages to the OS between datasets.
+  _RJEM_MALLOC_CONF: "dirty_decay_ms:1000,muzzy_decay_ms:0"
+  # Measure the static decision kernel, not replayed per-run memory (#3025).
+  GOLDENMATCH_AUTOCONFIG_MEMORY: "0"
+
+concurrency:
+  group: autoconfig-quality-dispatch-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    runs-on: large-new-64GB
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [base, head]
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Resolve the base and swap its engine in (base side only)
+        id: engine
+        env:
+          BASE_REF: ${{ inputs.base_ref }}
+          SIDE: ${{ matrix.side }}
+        run: |
+          BASE_SHA=$(git merge-base "origin/$BASE_REF" HEAD)
+          HEAD_SHA=$(git rev-parse HEAD)
+          if [ "$SIDE" = "base" ]; then
+            ENGINE_SHA="$BASE_SHA"
+            rm -rf packages
+            git checkout "$BASE_SHA" -- packages uv.lock pyproject.toml package.json pnpm-lock.yaml pnpm-workspace.yaml
+          else
+            ENGINE_SHA="$HEAD_SHA"
+          fi
+          echo "engine_sha=$ENGINE_SHA" >> "$GITHUB_OUTPUT"
+          echo "$SIDE engine: $ENGINE_SHA (base $BASE_SHA, head $HEAD_SHA)"
+      - uses: astral-sh/setup-uv@caf0cab7a618c569241d31dcd442f54681755d39 # v3
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: "3.12"
+      - name: Sync workspace
+        run: uv sync --all-packages
+      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable
+      - name: Build the native kernel (the reference path the gate baseline uses)
+        run: uv run python scripts/build_native.py
+      - name: Install loader extras (recordlinkage for febrl3 / febrl4)
+        run: uv pip install recordlinkage pyarrow
+      - name: Fetch the Leipzig datasets (dblp_acm, dblp_scholar, amazon_google)
+        run: |
+          BASE=packages/python/goldenmatch/tests/benchmarks/datasets
+          fetch_zip() {
+            local name="$1" url="$2"; shift 2
+            local dest="$BASE/$name"
+            mkdir -p "$dest" "/tmp/$name"
+            if curl -fsSL --retry 3 -o "/tmp/$name.zip" "$url"; then
+              unzip -o -q "/tmp/$name.zip" -d "/tmp/$name" || echo "::warning::$name: unzip failed"
+              for f in "$@"; do
+                found=$(find "/tmp/$name" -name "$f" | head -1)
+                if [ -n "$found" ]; then cp "$found" "$dest/$f"
+                else echo "::warning::$name: $f not in archive"; fi
+              done
+            else
+              echo "::warning::$name download failed; it will show as skipped"
+            fi
+          }
+          L=https://dbs.uni-leipzig.de/file
+          fetch_zip DBLP-ACM "$L/DBLP-ACM.zip" DBLP2.csv ACM.csv DBLP-ACM_perfectMapping.csv
+          fetch_zip DBLP-Scholar "$L/DBLP-Scholar.zip" DBLP1.csv Scholar.csv DBLP-Scholar_perfectMapping.csv
+          fetch_zip Amazon-Google "$L/Amazon-GoogleProducts.zip" Amazon.csv GoogleProducts.csv Amzon_GoogleProducts_perfectMapping.csv
+      - name: Python pass (scripts.autoconfig_quality report, design corpus)
+        env:
+          DATASETS: ${{ inputs.datasets }}
+          ROW_CAP: ${{ inputs.row_cap }}
+          SIDE: ${{ matrix.side }}
+        run: |
+          mkdir -p quality
+          uv run python -m scripts.autoconfig_quality report --corpus design \
+            --datasets "$DATASETS" --row-cap "$ROW_CAP" --out "quality/$SIDE.json"
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Build goldenmatch-js
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter "goldenmatch..." build
+      - name: TS pass (goldenmatch-js evaluate, zero-config)
+        env:
+          TS_DATASETS: ${{ inputs.ts_datasets }}
+          ROW_CAP: ${{ inputs.row_cap }}
+          SIDE: ${{ matrix.side }}
+        run: |
+          uv run python -m scripts.autoconfig_quality.export_ts \
+            --datasets "$TS_DATASETS" --out ts-data --row-cap "$ROW_CAP"
+          OUT="quality/ts-$SIDE.tsv"
+          : > "$OUT"
+          for d in $(echo "$TS_DATASETS" | tr ',' ' '); do
+            start=$(date +%s%N)
+            if out=$(node packages/typescript/goldenmatch/dist/cli.cjs evaluate \
+                "ts-data/$d/data.csv" --ground-truth "ts-data/$d/truth.csv" 2>"ts-data/$d.err"); then
+              end=$(date +%s%N)
+              # "Precision: P  Recall: R  F1: F"
+              line=$(echo "$out" | grep '^Precision:')
+              echo "$line" | awk -v d="$d" -v ns="$((end - start))" \
+                '{printf "%s\t%s\t%s\t%s\t%.3f\n", d, $2, $4, $6, ns / 1e9}' >> "$OUT"
+            else
+              printf '%s\terror\t%s\n' "$d" "$(tail -1 "ts-data/$d.err" | tr '\t' ' ')" >> "$OUT"
+            fi
+          done
+          cat "$OUT"
+      - name: Upload this side's scorecards
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v4
+        with:
+          name: autoconfig-quality-${{ matrix.side }}
+          path: quality/
+          if-no-files-found: warn
+
+  compare:
+    needs: measure
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: autoconfig-quality-*
+          merge-multiple: true
+          path: quality
+      - name: Compare base vs head
+        run: |
+          # compare reads two JSON files and needs no goldenmatch install.
+          python -m scripts.autoconfig_quality compare \
+            --base quality/base.json --head quality/head.json \
+            --ts-base quality/ts-base.tsv --ts-head quality/ts-head.tsv \
+            --markdown quality/summary.md
+      - name: Step summary
+        if: always()
+        run: |
+          {
+            echo "## Auto-config quality, base vs head"
+            echo ""
+            if [ -f quality/summary.md ]; then cat quality/summary.md
+            else echo "No summary: a measure side did not produce its scorecard."; fi
+          } >> "$GITHUB_STEP_SUMMARY"
