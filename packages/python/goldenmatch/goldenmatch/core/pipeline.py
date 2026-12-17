@@ -2636,6 +2636,7 @@ def _try_fused_golden(
     cluster_pair_scores: dict[int, dict[tuple[int, int], float]] | None,
     provenance: bool,
     wants_full_provenance: bool,
+    cast_user_cols_to_str: bool = True,
 ) -> pl.DataFrame | None:
     """Try the fused Arrow-native golden kernel on a cluster ``multi_df``.
 
@@ -2689,6 +2690,18 @@ def _try_fused_golden(
     # (__cluster_id__ Int64 / __golden_confidence__ Float64 already agree). We
     # deliberately do NOT keep native dtypes -- that would change the slow
     # path's own behavior, out of scope for a transparent routing flag.
+    # D3: when the kernel stands in for the polars columnar fast path
+    # (cast_user_cols_to_str=False), that path keeps native dtypes, and so does
+    # the kernel: no cast.
+    # Its column order is ``__cluster_id__``, ``__golden_confidence__``, then
+    # the user columns; the kernel puts the two internals last. Match it, so
+    # the flip does not reorder a written golden file.
+    if not cast_user_cols_to_str:
+        _lead = ["__cluster_id__", "__golden_confidence__"]
+        # pa.Table.columns is the arrays; column_names is the names.
+        _names = getattr(result, "column_names", None) or result.columns
+        _order = _lead + [c for c in _names if c not in _lead]
+        return result.select(_order)
     from goldenmatch.core.frame import is_polars_dataframe as _ipd_g
 
     if _ipd_g(result):
@@ -2768,9 +2781,9 @@ def _golden_from_multi_df(
     Returns ``(golden_df, golden_fused_used)``. Decision, exactly as the pipeline's
     dict / frames golden branches:
 
-    - FAST (``not provenance`` AND ``_polars_native_eligible``): the columnar
-      ``build_golden_records_df`` -- no fused try (the fused kernel declines
-      fast-path-eligible configs anyway).
+    - FAST (``not provenance`` AND ``_polars_native_eligible`` AND the loaded
+      native lacks ``golden_fused_v2``): the columnar ``build_golden_records_df``
+      -- no fused try (the fused kernel declines those configs then).
     - SLOW: try ``_try_fused_golden`` (Stage E, default-on); on ``None`` fall back
       to ``build_golden_records_batch`` + the ``list[dict]`` -> frame rebuild.
 
@@ -2786,12 +2799,16 @@ def _golden_from_multi_df(
     from goldenmatch.core.frame import is_polars_dataframe as _ipd_d
 
     _is_pl = _ipd_d(multi_df)
-    fast_eligible = (
+    from goldenmatch.core.golden_fused import _fused_owns_fast_path
+
+    # D3: with golden_fused_v2 loaded the kernel owns the fast-path rules too;
+    # the polars columnar path is then the fallback below, not the first try.
+    polars_fast_route = (
         _is_pl
         and not provenance_on
         and _polars_native_eligible(golden_rules, quality_scores=quality_scores)
     )
-    if fast_eligible:
+    if polars_fast_route and not _fused_owns_fast_path():
         return build_golden_records_df(multi_df, golden_rules), False
 
     fused_golden_df = _try_fused_golden(
@@ -2801,16 +2818,21 @@ def _golden_from_multi_df(
         cluster_pair_scores=None,
         provenance=provenance_on,
         wants_full_provenance=provenance_on,
+        # Standing in for the polars fast path: keep its native dtypes.
+        cast_user_cols_to_str=not polars_fast_route,
     )
     if fused_golden_df is not None:
         return fused_golden_df, True
 
-    if not _is_pl and not provenance_on and _polars_native_eligible(
+    if not provenance_on and _polars_native_eligible(
         golden_rules, quality_scores=quality_scores
     ):
-        # Fast columnar stays polars (the W2e-3 Acero-port rejection);
-        # bridge for IT only. The batch builder below is dual-rep (A9).
-        return build_golden_records_df(_as_polars_df(multi_df), golden_rules), False
+        # Fast columnar stays polars (the W2e-3 Acero-port rejection); bridge
+        # a pa.Table only. Reached on the arrow lane, or (D3) on the polars
+        # lane when the kernel was tried first and declined. The batch builder
+        # below is dual-rep (A9).
+        _pl_multi = multi_df if _is_pl else _as_polars_df(multi_df)
+        return build_golden_records_df(_pl_multi, golden_rules), False
 
     golden_records = build_golden_records_batch(
         multi_df,
@@ -4911,13 +4933,19 @@ def _run_dedupe_pipeline(
             # `pip install goldenmatch`), the fallback is the per-cluster batch
             # builder, which the fused kernel beats ~5x on wall and ~1/3 on
             # stage RSS at 5M (step 4 D3) -- so try the kernel first there.
+            # With golden_fused_v2 loaded, the kernel goes first with polars
+            # installed too (D3 flip: 0.54 vs 0.98 s at 1M, within noise at 5M,
+            # lower peak RSS); the polars path is the fallback the from-frames
+            # builder takes when the kernel declines.
             from goldenmatch.core.golden import _polars_importable
+            from goldenmatch.core.golden_fused import _fused_owns_fast_path
 
-            _frames_fast_eligible = (
+            _frames_polars_route = (
                 not _provenance_on
                 and _polars_native_eligible(golden_rules, quality_scores=quality_scores)
                 and _polars_importable()
             )
+            _frames_fast_eligible = _frames_polars_route and not _fused_owns_fast_path()
             _frames_pair_scores: dict[int, dict[tuple[int, int], float]] | None = None
             # Only confidence_majority survivorship consumes pair scores; on any
             # other strategy (the default most_complete) this {cluster:{(a,b):s}}
@@ -4955,6 +4983,9 @@ def _run_dedupe_pipeline(
                     cluster_pair_scores=_frames_pair_scores,
                     provenance=_provenance_on,
                     wants_full_provenance=_provenance_on,
+                    # Standing in for the polars fast path (D3): keep its
+                    # native dtypes, as the from-frames fallback would.
+                    cast_user_cols_to_str=not _frames_polars_route,
                 )
             if _fused_golden_df is not None:
                 golden_df, golden_records = _fused_golden_df, []
@@ -5042,12 +5073,16 @@ def _run_dedupe_pipeline(
                 # (per-field source_row_id, custom merge_field rules) stay intact.
                 _provenance_on = config.output.lineage_provenance
                 from goldenmatch.core.frame import is_polars_dataframe as _ipd_f
+                from goldenmatch.core.golden_fused import _fused_owns_fast_path
 
-                _fast_eligible = (
+                # D3: with golden_fused_v2 loaded the kernel goes first; the
+                # columnar replay in the slow branch is the fallback.
+                _polars_route = (
                     _ipd_f(multi_df)
                     and not _provenance_on
                     and _polars_native_eligible(golden_rules, quality_scores=quality_scores)
                 )
+                _fast_eligible = _polars_route and not _fused_owns_fast_path()
                 if _fast_eligible:
                     with stage("golden_build_records_df_fast"):
                         golden_df = build_golden_records_df(
@@ -5086,6 +5121,9 @@ def _run_dedupe_pipeline(
                             cluster_pair_scores=cluster_pair_scores,
                             provenance=_provenance_on,
                             wants_full_provenance=_provenance_on,
+                            # Standing in for the polars fast path (D3): keep
+                            # its native dtypes.
+                            cast_user_cols_to_str=not _polars_route,
                         )
                         if _fused_golden_df is not None:
                             golden_df = _fused_golden_df

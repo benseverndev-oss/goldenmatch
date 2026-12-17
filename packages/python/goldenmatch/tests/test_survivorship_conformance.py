@@ -225,3 +225,72 @@ def test_path_matches_merge_field(path: str, monkeypatch: pytest.MonkeyPatch) ->
         f"  {k}: {v}" for k, v in sorted(new.items())
     )
     assert not fixed, f"{path}: now matches on {fixed}; drop them from KNOWN"
+
+
+@pytest.mark.parametrize("v2", [True, False], ids=["v2_loaded", "v2_hidden"])
+def test_default_route_for_zero_config_rules(v2: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Step 4 D3: the default golden route for the zero-config rules (default
+    strategy only, no quality scores) asks the kernel when golden_fused_v2 is
+    loaded, and the polars columnar path otherwise. Either way every eligible
+    corpus case matches merge_field. Counting the kernel calls is what makes
+    this fail if the route bypasses the owner (or, with v2 hidden, takes the
+    slower old-wheel kernel ahead of the polars path)."""
+    import goldenmatch.core.golden as golden_mod
+    import goldenmatch.core.golden_fused as gf
+    from goldenmatch.core.golden import _polars_native_eligible
+    from goldenmatch.core.pipeline import _golden_from_multi_df
+
+    real_lookup = gf._native_golden_symbol
+    if real_lookup("golden_fused_v2") is None:
+        pytest.skip("goldenmatch-native without golden_fused_v2 (< 0.5.0)")
+    monkeypatch.delenv("GOLDENMATCH_GOLDEN_FUSED", raising=False)
+    monkeypatch.delenv("GOLDENMATCH_FRAME", raising=False)
+    kernel = [0]
+
+    def lookup(name: str = "golden_fused") -> Any:
+        if name == "golden_fused_v2" and not v2:
+            return None
+        fn = real_lookup(name)
+
+        def counted(*a: Any, **k: Any) -> Any:
+            kernel[0] += 1
+            return fn(*a, **k)
+
+        return counted
+
+    monkeypatch.setattr(gf, "_native_golden_symbol", lookup)
+    columnar = [0]
+    real_df = golden_mod.build_golden_records_df
+
+    def counted_df(*a: Any, **k: Any) -> Any:
+        columnar[0] += 1
+        return real_df(*a, **k)
+
+    import goldenmatch.core.pipeline as pipeline_mod
+
+    monkeypatch.setattr(pipeline_mod, "build_golden_records_df", counted_df)
+    ran = 0
+    diverged: dict[int, str] = {}
+    for case in _cases():
+        rules = _rules(case, field_rule=False)
+        if not _polars_native_eligible(rules, None) or "quality_weights" in case:
+            continue
+        ran += 1
+        out, used = _golden_from_multi_df(
+            _frame(case).drop("d", strict=False), rules, None, provenance_on=False
+        )
+        assert used is v2, case["id"]
+        row = out.row(0, named=True)
+        got = {
+            "value": row["v"],
+            "confidence": row["__golden_confidence__"],
+            "source_index": case["expected"]["source_index"],
+        }
+        if not _same(got, case["expected"]):
+            diverged[case["id"]] = f"{case['strategy']}: got {got}, want {case['expected']}"
+    assert ran > 0, "no zero-config corpus case ran: the harness measured nothing"
+    if v2:
+        assert (kernel[0], columnar[0]) == (ran, 0), (kernel[0], columnar[0], ran)
+    else:
+        assert (kernel[0], columnar[0]) == (0, ran), (kernel[0], columnar[0], ran)
+    assert not diverged, "\n".join(f"  {k}: {v}" for k, v in sorted(diverged.items()))

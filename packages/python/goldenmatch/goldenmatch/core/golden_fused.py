@@ -334,6 +334,27 @@ def _native_golden_symbol(name: str = "golden_fused") -> Any | None:
         return None
 
 
+def _fused_owns_fast_path() -> bool:
+    """True when ``golden_fused`` is the default golden route for the rules the
+    polars columnar fast path also covers (``_polars_native_eligible``: the
+    zero-config ``most_complete`` / ``first_non_null`` rules, no field rules, no
+    quality scores), polars installed or not.
+
+    Plan step 4 D3: on the 64 GB runner, with ``golden_fused_v2``, the kernel
+    took 0.54 s vs the polars path's 0.98 s at 1M and sat within noise at 5M
+    (4.68 vs 4.67 s), with lower peak RSS at both. With an older
+    goldenmatch-native (no ``golden_fused_v2``) the kernel path is 1.65x-2.25x
+    the polars wall, so the polars path stays first there. The
+    ``GOLDENMATCH_GOLDEN_FUSED`` kill-switch also keeps it first. The polars
+    path is the classified, corpus-pinned fallback either way.
+    """
+    import os
+
+    if os.environ.get("GOLDENMATCH_GOLDEN_FUSED", "").lower() in {"0", "false", "off"}:
+        return False
+    return _native_golden_symbol("golden_fused_v2") is not None
+
+
 def _py_float_sum(cols: list[Any], n: int) -> Any:
     """Elementwise ``sum(col[k] for col in cols)`` over float64 numpy arrays,
     bit-identical to the builtin ``sum`` on the same Python floats.
@@ -626,8 +647,9 @@ def run_golden_fused_arrow(
     Returns ``None`` to decline (in BOTH provenance modes) -- when the config is
     not covered (`golden_fused_ready` False), when the config+`quality_scores`
     would route the reference to the polars-native fast columnar path
-    (`golden.py::_polars_native_eligible`), or when the native kernel is absent.
-    The caller then falls back to `build_golden_records_batch`.
+    (`golden.py::_polars_native_eligible`) and the loaded native lacks
+    ``golden_fused_v2`` (``_fused_owns_fast_path``), or when the native kernel
+    is absent. The caller then falls back to `build_golden_records_batch`.
     """
     from goldenmatch.core.golden import _polars_native_eligible
 
@@ -647,7 +669,14 @@ def run_golden_fused_arrow(
     # tie-break would be a risky reimplementation).
     from goldenmatch.core.frame import resolve_frame_backend
 
-    if resolve_frame_backend() != "arrow" and _polars_native_eligible(rules, quality_scores):
+    # D3: with golden_fused_v2 loaded the kernel owns these rules too (it beat
+    # or matched the polars path at 1M / 5M), so this decline only holds for an
+    # older native wheel.
+    if (
+        resolve_frame_backend() != "arrow"
+        and _polars_native_eligible(rules, quality_scores)
+        and not _fused_owns_fast_path()
+    ):
         return None
 
     fn = _native_golden_symbol()
