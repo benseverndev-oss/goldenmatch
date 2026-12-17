@@ -5,18 +5,18 @@
 [north-star-roadmap.md](./north-star-roadmap.md): *is GoldenMatch becoming the
 tool developers reach for by default?* Trend > snapshot.
 
-**Latest: 2026-12-16** (change vs the previous snapshot)
+**Latest: 2026-12-17** (change vs the previous snapshot)
 
 | Signal | Now | Change | North Star reading |
 |---|---|---|---|
 | **Stranger issues + PRs, ever** | 7 | 7 (▬0) | someone reached for it† |
-| **`goldenmatch` desktop downloads (30d)** | 63 | 63 (▲+11) | people installing it§ |
-| `goldenmatch` downloads (30d) | 2.6k | 2.6k (▲+830) | reach, mostly CI§ |
+| **`goldenmatch` desktop downloads (30d)** | 72 | 72 (▲+9) | people installing it§ |
+| `goldenmatch` downloads (30d) | 3.1k | 3.1k (▲+488) | reach, mostly CI§ |
 | GitHub stars | 142 | 142 (▬0) | discovery momentum |
-| Forks | 21 | 21 (▲+1) | intent-to-use |
+| Forks | 21 | 21 (▬0) | intent-to-use |
 | Time-to-first-success | **FAILED** (run) | — | zero-config friction‡ |
-| PyPI downloads (30d, whole suite) | 38.9k | 38.9k (▲+7353) | CI-dominated, not adoption§ |
-| npm downloads (30d, whole suite) | 6.7k | 6.7k (▲+1339) | CI-dominated, not adoption§ |
+| PyPI downloads (30d, whole suite) | 50.9k | 50.9k (▲+11965) | CI-dominated, not adoption§ |
+| npm downloads (30d, whole suite) | 7.1k | 7.1k (▲+408) | CI-dominated, not adoption§ |
 | Open issues, non-maintainer | 1 | 1 (▬0) | raw, includes promo accounts |
 
 † Issues and PRs, open or closed, from accounts that are not the maintainer,
@@ -40,6 +40,7 @@ the probe itself did not run. The two are never merged.
 
 | Date | Strangers | GM desktop 30d | GM 30d | Stars | Forks | Suite PyPI 30d | Suite npm 30d | TTFS |
 |---|---|---|---|---|---|---|---|---|
+| 2026-12-17 | 7 | 72 | 3.1k | 142 | 21 | 50.9k | 7.1k | fail:run |
 | 2026-12-16 | 7 | 63 | 2.6k | 142 | 21 | 38.9k | 6.7k | fail:run |
 | 2026-12-15 | 7 | 52 | 1.8k | 142 | 20 | 31.6k | 5.3k | fail:run |
 | 2026-12-14 | 7 | 52 | 1.5k | 142 | 19 | 25.1k | 3.8k | 34.6s |
@@ -55,7 +56,6 @@ the probe itself did not run. The two are never merged.
 | 2026-12-04 | 5 | 34 | 1.1k | 141 | 18 | 13.6k | 1.1k | 26.9s |
 | 2026-12-03 | 5 | 34 | 1.1k | 140 | 18 | — | 881 | 20.5s |
 | 2026-12-02 | 5 | 33 | 1.1k | 140 | 18 | 14.0k | 934 | 29.0s |
-| 2026-12-01 | 5 | 33 | 1.2k | 140 | 18 | — | 938 | 31.2s |
 
 ## The gates (from the roadmap)
 
