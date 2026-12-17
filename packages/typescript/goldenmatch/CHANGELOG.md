@@ -4,6 +4,17 @@ All notable changes to goldenmatch-js are documented in this file.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follows [Semantic Versioning](https://semver.org/) (strict after v1.0.0).
 
+## [2.1.0](https://github.com/benseverndev-oss/goldenmatch/compare/goldenmatch-js-v2.0.0...goldenmatch-js-v2.1.0) (2026-12-17)
+
+
+### Features
+
+* **ts:** batteries entry registers graph, fingerprint and suggest kernels ([#3474](https://github.com/benseverndev-oss/goldenmatch/issues/3474)) ([c5f818e](https://github.com/benseverndev-oss/goldenmatch/commit/c5f818e1593211acdbaea6c53bcc4fb4fd9f6d94))
+* **ts:** mergeField decides survivorship in survivorship-core ([#3452](https://github.com/benseverndev-oss/goldenmatch/issues/3452)) ([787d580](https://github.com/benseverndev-oss/goldenmatch/commit/787d580869cf15a9959cc3b8657ee7c42d0a334c))
+* **ts:** route per-pair scorers to score-core and batch matchOne ([#3458](https://github.com/benseverndev-oss/goldenmatch/issues/3458)) ([6590980](https://github.com/benseverndev-oss/goldenmatch/commit/65909808e7998617a8daed1a803feee53ee65191))
+* **ts:** route the strong-ID blocking union through autoconfig-wasm at runtime ([#3453](https://github.com/benseverndev-oss/goldenmatch/issues/3453)) ([80c3856](https://github.com/benseverndev-oss/goldenmatch/commit/80c38569b3ae7d01f48939b051aee19091038379))
+* **ts:** train EM through the shared kernel in the batteries entry ([#3447](https://github.com/benseverndev-oss/goldenmatch/issues/3447)) ([c20469c](https://github.com/benseverndev-oss/goldenmatch/commit/c20469cdd52121611e11bdc234f2d3dcc8745516))
+
 ## [2.0.0](https://github.com/benseverndev-oss/goldenmatch/compare/goldenmatch-js-v1.31.1...goldenmatch-js-v2.0.0) (2026-12-16)
 
 
