@@ -4,6 +4,26 @@ All notable changes to GoldenMatch are documented in this file.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follows [Semantic Versioning](https://semver.org/) (strict after v1.0.0).
 
+## [3.27.0](https://github.com/benseverndev-oss/goldenmatch/compare/v3.26.0...v3.27.0) (2026-12-17)
+
+
+### Features
+
+* **autoconfig:** refit rules, stop check, commit pick and health in autoconfig-core (M3) ([#3508](https://github.com/benseverndev-oss/goldenmatch/issues/3508)) ([8f095dc](https://github.com/benseverndev-oss/goldenmatch/commit/8f095dc6be4a4da6622bffa875016a41f8e5ac71))
+* **golden:** golden_fused is the default golden route for the zero-config rules when golden_fused_v2 is loaded (D3 flip) ([#3502](https://github.com/benseverndev-oss/goldenmatch/issues/3502)) ([632d496](https://github.com/benseverndev-oss/goldenmatch/commit/632d4965b4bca32f66660e782c2888fd2c6be582))
+
+
+### Bug fixes
+
+* **goldenmatch:** require goldenmatch-native &gt;= 0.5.0 ([#3515](https://github.com/benseverndev-oss/goldenmatch/issues/3515)) ([0c392f4](https://github.com/benseverndev-oss/goldenmatch/commit/0c392f471b70daa6b22cc7777336996673845ac8))
+* **goldenmatch:** require goldenmatch-native &gt;= 0.6.0 ([#3520](https://github.com/benseverndev-oss/goldenmatch/issues/3520)) ([0839290](https://github.com/benseverndev-oss/goldenmatch/commit/0839290ddf352f19038737170f3835d086acf5bd))
+
+
+### Performance
+
+* **goldenmatch:** trim the golden_fused wrapper (D3 option A) ([#3495](https://github.com/benseverndev-oss/goldenmatch/issues/3495)) ([f495fee](https://github.com/benseverndev-oss/goldenmatch/commit/f495fee44590e67902b106d82b34f4e9b59c104a))
+* **survivorship:** decide allocates nothing on the hot path ([#3507](https://github.com/benseverndev-oss/goldenmatch/issues/3507)) ([3ce07de](https://github.com/benseverndev-oss/goldenmatch/commit/3ce07de044e5db9612f616c83d35372e040c18b7))
+
 ## [3.26.0](https://github.com/benseverndev-oss/goldenmatch/compare/v3.25.1...v3.26.0) (2026-12-17)
 
 
