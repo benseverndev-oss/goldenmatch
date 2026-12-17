@@ -190,7 +190,7 @@ All drift findings carry `source="baseline_drift"` and a `metadata` dict with `"
 
 | Check | Severity | Description |
 |-------|----------|-------------|
-| `correlation_break` | WARNING | A previously strong correlation has dropped by more than 0.1. |
+| `correlation_break` | WARNING | A previously strong correlation's magnitude has dropped by more than 0.1 (negative correlations included, and a drop below the strong cutoff counts). |
 | `new_correlation` | INFO | A new strong correlation (Pearson `\|r\| >= 0.7`) has emerged between two columns that were not correlated in the baseline. |
 
 ### Semantic checks

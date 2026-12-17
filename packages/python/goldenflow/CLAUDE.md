@@ -41,7 +41,7 @@ goldenflow mcp-serve                             # MCP server for Claude Desktop
 
 ## TypeScript Package (packages/typescript/goldenflow/)
 
-Full TS port with feature parity. Edge-safe core (`goldenflow/core`) + Node layer (`goldenflow/node`). Pure-TS is the default and permanent fallback; an opt-in `enableWasm()` (async, returns `false` and stays pure-TS on failure) routes the checksummed-identifier transforms (cc/iban/isbn/ean/vat) through the `goldenflow-wasm` kernel — the TS analog of `pip install goldenflow[native]`.
+Full TS port with feature parity. Edge-safe core (`goldenflow/core`) + Node layer (`goldenflow/node`). The batteries `goldenflow` entry registers the embedded `goldenflow-core` wasm at import (default-on, #3493); `goldenflow/core` stays pure-TS and `enableWasm()` opts it in. Pure-TS is the permanent fallback.
 
 ```bash
 cd packages/typescript/goldenflow

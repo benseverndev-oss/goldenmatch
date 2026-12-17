@@ -617,7 +617,7 @@ result.manifest  # renders transform audit trail
 
 ## TypeScript / JavaScript
 
-GoldenFlow has a full TypeScript port with feature parity — same 113 transforms, same engine, same config format. The core is **edge-safe** (runs in browsers, Cloudflare Workers, Vercel Edge) with a Node layer for file I/O and CLI. Pure-TS is the default; an opt-in `enableWasm()` routes the checksummed-identifier transforms through a WASM kernel (see below).
+GoldenFlow has a full TypeScript port with feature parity — same 113 transforms, same engine, same config format. The core is **edge-safe** (runs in browsers, Cloudflare Workers, Vercel Edge) with a Node layer for file I/O and CLI. Importing `goldenflow` routes the kernel-backed transforms (dates, phone, phonetics, identifiers, names and more) through the same Rust `goldenflow-core` as embedded WASM, with no enable call; `goldenflow/core` stays pure TypeScript and `await enableWasm()` opts it in (see below).
 
 ### Install
 

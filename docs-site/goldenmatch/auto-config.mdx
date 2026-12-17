@@ -39,6 +39,8 @@ The `HeuristicRefitPolicy` applies rules such as:
 | `promote_negative_evidence` | Adds negative-evidence penalties for identity-discriminating columns (v1.11). |
 | `rule_precision_anchor_threshold_raise` | Raises the weighted threshold to 0.9 on the precision-collapse shape: near-total scored mass above the threshold on a name-dominated weighted matchkey that also carries a strong exact identity anchor. |
 
+Since goldenmatch 3.27.0 the default rules, their guards (no-op, oscillation, a rule whose last effect was negative, the blocking-key swap), the stop check, the committed-config pick and the health rollup are decided in the shared Rust `autoconfig-core` when the installed goldenmatch-native includes it (releases after 0.5.0); the Python implementation is the fallback, used with `GOLDENMATCH_NATIVE=0`, an older wheel, or a custom rule list. Both give the same configs and verdicts.
+
 Configs are ranked by a health metric: GREEN > YELLOW > RED, with the initial config as a virtual fallback.
 
 **Precision-collapse detection.** The precision-anchor rule doubles as a labels-free precision-collapse detector at commit time: once it has fired, commit selection rank-demotes any candidate config whose shape still trips the rule's trigger, and the score-distribution unimodality (dip) gate only reads RED with at least 30 scored pairs behind it (a flat dip over fewer pairs is sampling noise, not evidence). Measured on the crafted over-merge fixture: precision 0.009 -> 0.9868 at recall 1.0, with NCVR unaffected.
