@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.21.0](https://github.com/benseverndev-oss/goldenmatch/compare/goldenflow-js-v0.20.2...goldenflow-js-v0.21.0) (2026-12-17)
+
+
+### Features
+
+* **goldenflow:** route dates, phone_digits and phonetic to goldenflow-core by default ([#3462](https://github.com/benseverndev-oss/goldenmatch/issues/3462)) ([c0a82fb](https://github.com/benseverndev-oss/goldenmatch/commit/c0a82fb218f41119e96c15a323698138a911d0ca))
+
+
+### Bug fixes
+
+* **goldenflow:** TS date_shift fails out of range like Python, no 10000-01-01 ([#3505](https://github.com/benseverndev-oss/goldenmatch/issues/3505)) ([4fe2970](https://github.com/benseverndev-oss/goldenmatch/commit/4fe29702a6f2c667c731d80d05623d15cb690dbb))
+
 ## [0.20.2](https://github.com/benseverndev-oss/goldenmatch/compare/goldenflow-js-v0.20.1...goldenflow-js-v0.20.2) (2026-12-14)
 
 
