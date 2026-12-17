@@ -81,6 +81,19 @@ default_routing:
     owner_default:
       - enableEmbeddedWasm  # goldenpipe_core default-on (planner seams + repair), identical runDf output (2026-12-16)
     opt_in: []
+  ts_goldencheck_batteries:
+    entry: packages/typescript/goldencheck/src/index.ts
+    # The batteries `goldencheck` entry registers the embedded goldencheck-core wasm
+    # at import (initSync on first kernel call); this test counts the check kernel
+    # calls zero-config scanData / createBaseline / discoverDenialConstraints make
+    # with no enable call, output identical to pure TS. goldencheck/core stays lean.
+    # Measured (built package, 7 fresh Node 26 processes): zero-config scan 2k rows
+    # 777 -> 183 ms warm, 20k 618 -> 422 ms, output hash identical; lazy initSync
+    # ~1.7 ms once; cold import +1.2 ms; npm tarball 2.90 -> 2.25 MB.
+    runtime_reached_test: packages/typescript/goldencheck/tests/parity/embedded-default.test.ts
+    owner_default:
+      - enableGoldencheckWasm  # goldencheck_core default-on (freshness, sequence, age, FDs, keys, fuzzy, correlation, Benford, DC evidence) (2026-12-17)
+    opt_in: []
 
 # Severity: critical > high > medium > low
 weaknesses:
@@ -772,6 +785,7 @@ weaknesses:
     # pearson / chi2 and denial-constraint evidence; the TS checks call them whenever the
     # package's opt-in wasm subpath is enabled (pure TS stays the fallback and the default
     # until D4), held to the Python reference by check-kernels.parity.test.ts.
+    # goldencheck TS now default-routed: the batteries entry registers the embedded wasm at import (default_routing.ts_goldencheck_batteries).
     detail: >-
       goldenflow dates (Python and TS) and TS phone / phonetic never consult goldenflow-core
       although it exports dates, soundex, metaphone and phone_digits. goldencheck-core has

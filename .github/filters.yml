@@ -1141,6 +1141,7 @@ docs:
   # scripts/test_thesis_conformance.py fails if an entry is not listed here.
   - 'packages/typescript/goldenmatch/src/index.ts'
   - 'packages/typescript/goldenpipe/src/index.ts'
+  - 'packages/typescript/goldencheck/src/index.ts'
   - 'scripts/check_thesis_conformance.py'
   # Gate unit tests the job runs.
   - 'scripts/test_docs_site.py'

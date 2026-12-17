@@ -7,9 +7,11 @@
  * run, so the outputs are byte-identical across Python / Rust / TS — proven by
  * the shared golden vector (`tests/parity/goldencheck-wasm.parity.test.ts` reads
  * the fixture generated from the kernel; `goldencheck-core/tests/golden.rs`
- * checks the same one). Importing this module and calling
- * `enableGoldencheckWasm()` reroutes the relations off their hand-written TS
- * re-implementations onto this one core.
+ * checks the same one). `enableGoldencheckWasm()` reroutes the checks and
+ * relations off their hand-written TS re-implementations onto this one core.
+ * The batteries `goldencheck` entry (src/index.ts) calls it at import, so it is
+ * the default there; `goldencheck/core` stays wasm-free and this subpath is its
+ * opt-in.
  *
  * Edge-safe: no `node:*`. The wasm is inlined as base64 and instantiated
  * synchronously via wasm-bindgen's `initSync` (browsers / Workers / Node). JSON
@@ -204,15 +206,22 @@ export function dcPairEvidence(
   );
 }
 
-// ── opt-in enable / disable ──────────────────────────────────────────────────
+// ── enable / disable ─────────────────────────────────────────────────────────
+
+/** True once the embedded module has been compiled (a kernel was called). */
+export function isGoldencheckWasmInstantiated(): boolean {
+  return initialized;
+}
 
 /**
- * Route the goldencheck relations off their pure-TS re-implementations onto the
- * shared wasm core. Idempotent. Call `disableGoldencheckWasm()` to revert (test
- * isolation / opt-out).
+ * Route the goldencheck checks and relations off their pure-TS
+ * re-implementations onto the shared wasm core. Synchronous and idempotent; the
+ * wasm compiles LAZILY on the first kernel call (every wrapper above calls
+ * `ensureInit`), not here, so registering costs nothing. The batteries
+ * `goldencheck` entry calls this at import; from `goldencheck/core` it is the
+ * opt-in. Call `disableGoldencheckWasm()` to revert (test isolation / opt-out).
  */
 export function enableGoldencheckWasm(): void {
-  ensureInit();
   setGoldencheckWasmBackend({
     compositeKeySearch,
     discoverFunctionalDependencies,

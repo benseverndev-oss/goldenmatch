@@ -1,0 +1,64 @@
+#!/usr/bin/env node
+/**
+ * trim_dist.mjs — run after tsup (onSuccess), same two jobs as goldenmatch's and goldenpipe's:
+ *
+ * 1. dist/index.cjs (batteries entry) keeps core/index + the embedded kernel as
+ *    runtime imports of their sibling bundles (tsup.config.ts, batteries-siblings)
+ *    instead of a second inlined copy of ~268 KB of base64. tsup emits those as
+ *    require("./core/X.js"), the ESM files; point them at the .cjs siblings, and
+ *    fail if any is missing.
+ * 2. esbuild copies the generated base64 module (src/core/_wasm/) into every
+ *    .map's `sourcesContent`. Nobody steps through generated base64, so null
+ *    those entries; the mappings and every real source stay.
+ */
+import { readdir, readFile, writeFile } from "node:fs/promises";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const dist = join(dirname(fileURLToPath(import.meta.url)), "..", "dist");
+
+const SIBLINGS = ["index", "goldencheckWasm"];
+const cjsPath = join(dist, "index.cjs");
+let cjs = await readFile(cjsPath, "utf8");
+for (const name of SIBLINGS) {
+  const from = `require('./core/${name}.js')`;
+  if (!cjs.includes(from) && !cjs.includes(`require('./core/${name}.cjs')`)) {
+    console.error(`[trim_dist] dist/index.cjs has no require of ./core/${name}; the batteries-siblings plugin did not run`);
+    process.exit(1);
+  }
+  cjs = cjs.split(from).join(`require('./core/${name}.cjs')`);
+}
+if (/require\('\.\/core\/[^']+\.js'\)/.test(cjs)) {
+  console.error("[trim_dist] dist/index.cjs still requires an ESM ./core/*.js file");
+  process.exit(1);
+}
+await writeFile(cjsPath, cjs);
+
+const GENERATED = /(^|\/)src\/core\/_wasm\//;
+async function* maps(dir) {
+  for (const e of await readdir(dir, { withFileTypes: true })) {
+    const p = join(dir, e.name);
+    if (e.isDirectory()) yield* maps(p);
+    else if (e.name.endsWith(".map")) yield p;
+  }
+}
+let files = 0;
+let saved = 0;
+for await (const file of maps(dist)) {
+  const text = await readFile(file, "utf8");
+  const map = JSON.parse(text);
+  if (!Array.isArray(map.sourcesContent)) continue;
+  let changed = false;
+  map.sources.forEach((src, i) => {
+    if (GENERATED.test(src) && map.sourcesContent[i] != null) {
+      map.sourcesContent[i] = null;
+      changed = true;
+    }
+  });
+  if (!changed) continue;
+  const out = JSON.stringify(map);
+  saved += text.length - out.length;
+  files += 1;
+  await writeFile(file, out);
+}
+console.log(`[trim_dist] ${files} map(s), ${(saved / 1024).toFixed(0)} KB of generated wasm source dropped`);
