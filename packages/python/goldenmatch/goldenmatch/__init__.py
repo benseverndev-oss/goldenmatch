@@ -47,7 +47,7 @@ Quick start:
 All features are accessible via `import goldenmatch as gm`.
 """
 
-__version__ = "3.25.1"
+__version__ = "3.26.0"
 
 # Logs are for people debugging goldenmatch; what a USER should know arrives as a
 # notice (goldenmatch.output.contract.run, ADR 0071). Without a handler here,
