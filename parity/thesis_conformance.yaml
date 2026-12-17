@@ -865,6 +865,9 @@ weaknesses:
     # family. 16 families diverge (classify, matchkey set/fields/weights/threshold,
     # blocking, NE, exclusions, controller health/stop/decisions); sparse_person
     # v0 and the id-heavy matchkeys + NE already match. Phase 3 closes them.
+    # M3 (Python side): the refit rule table + guards, the controller stop check,
+    # the commit pick and the health rollup are now autoconfig-core (src/refit/),
+    # Python routes there by default; TS still runs its own rules (next PR).
     detail: >-
       autoconfig-core owns plan, classify, extrapolation, floors and the strong-ID blocking
       union. The decisions that most change match results (build_matchkeys scorer choice,
@@ -877,6 +880,7 @@ weaknesses:
       - packages/python/goldenmatch/goldenmatch/core/autoconfig.py
       - packages/typescript/goldenmatch/src/core/autoconfig.ts
       - packages/rust/extensions/autoconfig-core/src/lib.rs
+      - packages/rust/extensions/autoconfig-core/src/refit/mod.rs
       - packages/python/goldenmatch/scripts/emit_autoconfig_conformance.py
       - packages/typescript/goldenmatch/tests/parity/autoconfig-conformance.parity.test.ts
 

@@ -1020,8 +1020,21 @@ class AutoConfigController:
                     ))
                     continue
 
-                # Stop check
-                if profile_n.health() == HealthVerdict.GREEN:
+                # Stop check (M3: owned by autoconfig-core; the block below is
+                # the pure-Python reference it is held equal to).
+                from goldenmatch.core.autoconfig_refit_core import (
+                    NOT_ROUTED as _NOT_ROUTED,
+                )
+                from goldenmatch.core.autoconfig_refit_core import core_stop_check
+
+                _core_stop = core_stop_check(
+                    history, iteration, self.budget.converge_epsilon,
+                )
+                if _core_stop is not _NOT_ROUTED:
+                    if _core_stop is not None:
+                        history.stop_reason = _core_stop
+                        break
+                elif profile_n.health() == HealthVerdict.GREEN:
                     # Tier 1a override: even when GREEN, don't exit early on iter 0
                     # if the profile shows a "too tight" blocking signal: perfect precision
                     # (mass_above_threshold == 1.0) with very few candidates relative to
@@ -1055,12 +1068,15 @@ class AutoConfigController:
                 # lowered the threshold but the blocking key still produces the same
                 # candidates), we must still call the policy so a follow-up rule
                 # (rule_blocking_key_swap) can try a different axis of change.
-                if history.profile_distance_to_prev() < self.budget.converge_epsilon:
+                if (
+                    _core_stop is _NOT_ROUTED
+                    and history.profile_distance_to_prev() < self.budget.converge_epsilon
+                ):
                     prev_entry = history.entries[-2] if len(history.entries) >= 2 else None
                     if prev_entry is None or prev_entry.decision is None:
                         history.stop_reason = StopReason.CONVERGED
                         break
-                if history.is_oscillating():
+                if _core_stop is _NOT_ROUTED and history.is_oscillating():
                     history.stop_reason = StopReason.OSCILLATING
                     break
 
@@ -1145,6 +1161,9 @@ class AutoConfigController:
             def _demote_precision_suspect(e: HistoryEntry) -> bool:
                 return precision_anchor_would_fire(e.config, e.profile, ctx)
 
+            # Tells pick_committed this is the precision-anchor detector, which
+            # autoconfig-core evaluates itself (M3) from the entry configs + ctx.
+            _demote_precision_suspect.precision_anchor_ctx = (ctx,)  # type: ignore[attr-defined]
             _demote_suspect = _demote_precision_suspect
         best_entry = history.pick_committed(
             precision_collapse_floor=0.9,

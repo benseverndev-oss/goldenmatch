@@ -1811,3 +1811,10 @@ DEFAULT_RULES = [
     # after the controller commits a config so it never competes with structural
     # rules for the iteration budget.
 ]
+
+#: The table `autoconfig-core` owns (`refit/rules.rs::DEFAULT_RULES`, same
+#: order). `HeuristicRefitPolicy` routes to the core only when its rule list is
+#: exactly this one; any other list runs the Python loop over that list. Adding,
+#: removing or reordering a rule here means the same change in the core, or the
+#: refit parity test fails.
+CORE_OWNED_RULES: tuple[Callable[..., Any], ...] = tuple(DEFAULT_RULES)

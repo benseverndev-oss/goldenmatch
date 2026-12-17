@@ -10,13 +10,14 @@
 pub mod classify;
 pub mod extrapolate;
 pub mod planner;
+pub mod refit;
 pub mod select_blocking;
 pub mod thresholds;
 
 // Layer 1 re-exports (A3)
 pub use planner::{
-    auto_chunk_size, decide_plan, BackendName, Capabilities, ClusteringStrategy,
-    ExecutionPlan, PlannerInput, RuntimeProfile, SpillThreshold,
+    auto_chunk_size, decide_plan, BackendName, Capabilities, ClusteringStrategy, ExecutionPlan,
+    PlannerInput, RuntimeProfile, SpillThreshold,
 };
 // Layer 2 re-exports (B4)
 pub use classify::{classify_by_name, classify_columns, ColType, ColumnProfile, ColumnStats};
@@ -28,4 +29,9 @@ pub use thresholds::{exact_matchkey_floor, sparse_match_floor};
 pub use select_blocking::{
     assemble_strong_id_union, finalize_strong_id_union, BlockingColumnInput, BlockingConfigOut,
     UnionFinalizeInput, UnionPass, BLOCKING_UNION_COVERAGE_TARGET, STRONG_EXACT_TYPES,
+};
+// M3 controller decisions (refit rules, stop check, commit pick, health rollup)
+pub use refit::{
+    decide_refit, decide_stop, pick_committed, profile_health, CommitInput, CommitOutput,
+    HealthOutput, RefitInput, RefitOutput, StopInput, StopOutput,
 };

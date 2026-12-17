@@ -196,6 +196,26 @@ class RunHistory:
                 f"precision_collapse_floor must be in [0, 1]; got "
                 f"{precision_collapse_floor!r}"
             )
+        # M3: autoconfig-core owns this pick. The lex key below is the
+        # pure-Python reference. A `demote_suspect` the core can evaluate itself
+        # (the controller's precision-anchor detector, tagged with its ctx)
+        # routes too; any other callable stays here.
+        _anchor = getattr(demote_suspect, "precision_anchor_ctx", None)
+        if demote_suspect is None or _anchor is not None:
+            from goldenmatch.core.autoconfig_refit_core import (
+                NOT_ROUTED,
+                core_pick_committed,
+            )
+
+            routed = core_pick_committed(
+                self,
+                precision_collapse_floor=precision_collapse_floor,
+                use_zero_label_confidence=use_zero_label_confidence,
+                demote_precision_anchor=_anchor is not None,
+                ctx=_anchor[0] if _anchor is not None else None,
+            )
+            if routed is not NOT_ROUTED:
+                return routed
         survivors = [
             e for e in self.entries
             if e.error is None and e.profile is not None

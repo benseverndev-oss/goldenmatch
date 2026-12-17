@@ -225,6 +225,10 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
         autoconfig::autoconfig_finalize_strong_id_union,
         m
     )?)?;
+    m.add_function(wrap_pyfunction!(autoconfig::autoconfig_decide_refit, m)?)?;
+    m.add_function(wrap_pyfunction!(autoconfig::autoconfig_decide_stop, m)?)?;
+    m.add_function(wrap_pyfunction!(autoconfig::autoconfig_pick_committed, m)?)?;
+    m.add_function(wrap_pyfunction!(autoconfig::autoconfig_profile_health, m)?)?;
     m.add_function(wrap_pyfunction!(suggest::suggest_config, m)?)?;
     m.add_function(wrap_pyfunction!(documents::documents_schema_validate, m)?)?;
     m.add_function(wrap_pyfunction!(

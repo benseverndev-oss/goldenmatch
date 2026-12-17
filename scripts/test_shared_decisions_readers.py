@@ -153,6 +153,9 @@ EXPECTED_PASSES_AND_KEYS_ACCESSORS = {
     # module-local alias (`b = config.blocking`, then `b.passes`)
     "core/config_critique.py",
     "core/perceptual_autoconfig.py",  # `blk = config.blocking`
+    # resolves an autoconfig-core edit's explicit `keys[i]` / `passes[i]` reference
+    # (`_key(blocking, ref)`); the precedence decision is made in the core, not here
+    "core/autoconfig_refit_core.py",
 }
 
 

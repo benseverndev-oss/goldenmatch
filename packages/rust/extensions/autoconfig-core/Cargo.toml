@@ -10,13 +10,14 @@ version = "0.1.0"
 edition = "2021"
 license = "MIT"
 authors = ["Ben Severn <benzsevern@gmail.com>"]
-description = "Deterministic auto-config decisions (8-rule planner + column classifier, no pyo3) shared across the native ext and the WASM/TS port"
+description = "Deterministic auto-config decisions (8-rule planner, column classifier, controller refit rules; no pyo3) shared across the native ext and the WASM/TS port"
 
 [lib]
 name = "goldenmatch_autoconfig_core"
 
 [dependencies]
 fancy-regex = "0.21"
+indexmap = { version = "2", features = ["serde"] }
 once_cell = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

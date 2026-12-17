@@ -75,6 +75,15 @@ class HeuristicRefitPolicy:
         history: RunHistory,
         ctx: IndicatorContext | None = None,
     ) -> Any | None:
+        # M3: the default rule table is owned by autoconfig-core; this loop is
+        # the pure-Python reference (GOLDENMATCH_NATIVE=0, no wheel, or a
+        # caller-supplied rule list).
+        if self._uses_default_rules():
+            from goldenmatch.core.autoconfig_refit_core import NOT_ROUTED, core_propose
+
+            routed = core_propose(self, profile, current, history, ctx)
+            if routed is not NOT_ROUTED:
+                return routed
         if profile.health() == HealthVerdict.GREEN:
             return None
         for rule in self._rules:
@@ -110,6 +119,14 @@ class HeuristicRefitPolicy:
             return new_config
         # No rule fired → satisfied
         return None
+
+    def _uses_default_rules(self) -> bool:
+        # Compare against the table as imported, not the module attribute: a
+        # test that swaps `DEFAULT_RULES` for a reduced list must get the pure
+        # loop over ITS list, not the core's full one.
+        from goldenmatch.core.autoconfig_rules import CORE_OWNED_RULES
+
+        return tuple(self._rules) == CORE_OWNED_RULES
 
     @staticmethod
     def _call_rule(

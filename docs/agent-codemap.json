@@ -4,7 +4,7 @@
   "packages": {
     "goldenmatch": {
       "root": "packages/python/goldenmatch/goldenmatch",
-      "module_count": 492,
+      "module_count": 493,
       "modules": [
         {
           "module": "goldenmatch",
@@ -2156,6 +2156,7 @@
             "goldenmatch.core.autoconfig_planner",
             "goldenmatch.core.autoconfig_planner_rules",
             "goldenmatch.core.autoconfig_policy",
+            "goldenmatch.core.autoconfig_refit_core",
             "goldenmatch.core.autoconfig_rules",
             "goldenmatch.core.bench",
             "goldenmatch.core.blocker",
@@ -2237,6 +2238,7 @@
             "rule_effect_was_negative"
           ],
           "imports": [
+            "goldenmatch.core.autoconfig_refit_core",
             "goldenmatch.core.complexity_profile",
             "goldenmatch.core.execution_plan"
           ]
@@ -2363,9 +2365,41 @@
             "goldenmatch.config.schemas",
             "goldenmatch.core.autoconfig_controller",
             "goldenmatch.core.autoconfig_history",
+            "goldenmatch.core.autoconfig_refit_core",
             "goldenmatch.core.autoconfig_rules",
             "goldenmatch.core.complexity_profile",
             "goldenmatch.core.config_edits"
+          ]
+        },
+        {
+          "module": "goldenmatch.core.autoconfig_refit_core",
+          "file": "packages/python/goldenmatch/goldenmatch/core/autoconfig_refit_core.py",
+          "purpose": "Route the auto-config controller's decisions through ``autoconfig-core``.",
+          "defines": [
+            "_EditRefused",
+            "_NotRouted",
+            "_blocking_key_defaults",
+            "_ctx_dict",
+            "_decision_dict",
+            "_dumps",
+            "_kernel",
+            "_key",
+            "apply_edits",
+            "config_dict",
+            "core_pick_committed",
+            "core_profile_health",
+            "core_propose",
+            "core_stop_check",
+            "profile_dict"
+          ],
+          "imports": [
+            "goldenmatch.config.schemas",
+            "goldenmatch.core._native_loader",
+            "goldenmatch.core.autoconfig_controller",
+            "goldenmatch.core.autoconfig_history",
+            "goldenmatch.core.complexity_profile",
+            "goldenmatch.core.config_edits",
+            "goldenmatch.core.frame"
           ]
         },
         {
