@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## [1.6.0](https://github.com/benseverndev-oss/goldenmatch/compare/goldenpipe-v1.5.0...goldenpipe-v1.6.0) (2026-12-17)
+
+
+### Features
+
+* **goldenpipe:** Python repair plan asks goldenpipe-core; npm package ships the wasm ([#3469](https://github.com/benseverndev-oss/goldenmatch/issues/3469)) ([27df248](https://github.com/benseverndev-oss/goldenmatch/commit/27df248cf7c0f2edcf7f3eddab72d731c17b9f69))
+* **goldenpipe:** run the planner through goldenpipe-core by default ([#3443](https://github.com/benseverndev-oss/goldenmatch/issues/3443)) ([1f1e0d6](https://github.com/benseverndev-oss/goldenmatch/commit/1f1e0d6eeae28396a7c3034830ed2898d7482fa1))
+
 ## [1.5.0] - 2026-08-15
 
 ### Added
