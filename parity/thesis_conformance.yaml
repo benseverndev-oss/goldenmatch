@@ -823,10 +823,13 @@ weaknesses:
       - packages/typescript/goldenpipe/scripts/bench_default_routing.mjs
 
   - id: rust-kernels-with-no-caller
+    status: resolved
     tenet: T1
     severity: low
     declared: true
-    default_routed: false
+    default_routed: true   # goldencheck (#3492), infermap incl. the Hungarian solver (#3494), goldenflow (#3493) TS batteries and TS scorers (5h) default-route; Python goldenflow dates use the native kernel
+    # Not covered here: blockingUnion.ts reaches autoconfig-wasm only under enableAutoconfigWasm,
+    # which stays opt-in by decision D4; that is tracked by autoconfig-matchkey-decisions-no-owner.
     title: "Rust kernels that exist and are parity-tested but nothing calls (goldenflow, goldencheck, infermap, TS scorers)"
     # 5g done: blockingUnion.ts routes to autoconfig-wasm whenever enableAutoconfigWasm() is
     # registered (opt-in, like the planner/classifier), pure TS otherwise; parity test counts
