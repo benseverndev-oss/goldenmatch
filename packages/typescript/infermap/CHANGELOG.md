@@ -8,6 +8,19 @@ follows [Semantic Versioning](https://semver.org/).
 > This file was started at 0.7.0. Releases before that are not reconstructed
 > here — see `git log -- packages/typescript/infermap` for the earlier history.
 
+## [0.9.0](https://github.com/benseverndev-oss/goldenmatch/compare/infermap-js-v0.8.4...infermap-js-v0.9.0) (2026-12-17)
+
+
+### Features
+
+* **ts:** infermap batteries entry routes to infermap-core by default ([#3494](https://github.com/benseverndev-oss/goldenmatch/issues/3494)) ([fc266e7](https://github.com/benseverndev-oss/goldenmatch/commit/fc266e7a8e259e6ef01033656cdfc60a397e60dc))
+* **ts:** route infermap Hungarian assignment to infermap-core via wasm ([#3454](https://github.com/benseverndev-oss/goldenmatch/issues/3454)) ([89ab85d](https://github.com/benseverndev-oss/goldenmatch/commit/89ab85dd10b0d52c2878b4353d2c400a7cb8a114))
+
+
+### Bug fixes
+
+* **ts:** ship infermap/core/wasm so library users can enable the kernels ([#3464](https://github.com/benseverndev-oss/goldenmatch/issues/3464)) ([feb93ca](https://github.com/benseverndev-oss/goldenmatch/commit/feb93ca56b95f66fa757ece77ea4b36bc96005e4))
+
 ## [0.8.4](https://github.com/benseverndev-oss/goldenmatch/compare/infermap-js-v0.8.3...infermap-js-v0.8.4) (2026-12-15)
 
 
