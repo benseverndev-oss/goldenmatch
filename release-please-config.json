@@ -404,6 +404,7 @@
     },
     "packages/rust/extensions/native": {
       "component": "goldenmatch-native",
+      "release-as": "0.5.0",
       "release-type": "python",
       "extra-files": [
         {
