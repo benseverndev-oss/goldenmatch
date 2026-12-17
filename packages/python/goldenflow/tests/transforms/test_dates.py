@@ -207,3 +207,26 @@ def test_date_validate():
     assert result[2] is False
     assert result[3] is False
     assert result[4] is None
+
+
+def test_date_shift_out_of_range_is_a_transform_error():
+    """Pins the contract the TS port mirrors: a shift past 0001-01-01..9999-12-31
+    raises ``OverflowError("date value out of range")`` (scalar and series), and
+    ``transform_df`` records it as a row -1 error and keeps the column unchanged
+    (never an out-of-range string like ``10000-01-01``)."""
+    import goldenflow
+    import pytest
+    from goldenflow.config.schema import GoldenFlowConfig, TransformSpec
+    from goldenflow.transforms.dates import _date_shift_scalar, date_shift
+
+    for v, days in (("9999-12-31", 1), ("0001-01-01", -1), ("2020-01-01", 3_000_000)):
+        with pytest.raises(OverflowError, match="date value out of range"):
+            _date_shift_scalar(v, days)
+        with pytest.raises(OverflowError, match="date value out of range"):
+            date_shift(pl.Series([v]), days)
+
+    cfg = GoldenFlowConfig(transforms=[TransformSpec(column="d", ops=["date_shift:1"])])
+    result = goldenflow.transform_df(pl.DataFrame({"d": ["9999-12-31", "2020-05-05"]}), config=cfg)
+    assert result.df["d"].to_list() == ["9999-12-31", "2020-05-05"]
+    errs = [(e.column, e.transform, e.row, e.error) for e in result.manifest.errors]
+    assert errs == [("d", "date_shift", -1, "date value out of range")]

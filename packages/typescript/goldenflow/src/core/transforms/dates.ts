@@ -542,12 +542,17 @@ function dateShift(
 ): ColumnValue[] {
   const shift = typeof days === "number" ? days : Number(days) || 0;
   // Mirror of Python `date + timedelta(days=...)` then `.isoformat()`; a miss
-  // passes the value through.
+  // passes the value through. Python's `date` only spans 0001-01-01..9999-12-31
+  // and the addition raises `OverflowError("date value out of range")` past it
+  // (the engine then records the error and keeps the column); `setUTCFullYear`
+  // would instead emit 10000-01-01 or 0000-12-31, so throw the same error.
   return _mapPacked(
     values,
     (y, m, d) => {
       const dt = _utcDate(y, m, d, shift);
-      return `${pad4(dt.getUTCFullYear())}-${pad2(dt.getUTCMonth() + 1)}-${pad2(dt.getUTCDate())}`;
+      const yy = dt.getUTCFullYear();
+      if (!(yy >= 1 && yy <= 9999)) throw new RangeError("date value out of range");
+      return `${pad4(yy)}-${pad2(dt.getUTCMonth() + 1)}-${pad2(dt.getUTCDate())}`;
     },
     (v) => v,
   );
