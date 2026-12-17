@@ -299,9 +299,13 @@ def age_reference_cases(rng: random.Random) -> list[dict]:
           "dob": ["1990-01-01"] * 3}, ["dob"]),
     ]
     # Malformed strings are not dates, so the next column decides.
-    for bad in ("2024-001-05", "2024--05", "2024-01-", "2024-01-005", "-2024-01-05", "2024/01/05"):
+    for bad in ("2024-001-05", "2024--05", "2024-01-", "2024-01-005", "2024/01/05"):
         cases.append((f"malformed {bad!r} skipped",
                       {"a": [bad], "visit": ["2012-12-12"], "dob": ["1990-01-01"]}, ["dob"]))
+    # chrono `%Y` parses these, but a date before 0001-01-01 is not a reference.
+    for early in ("-2024-01-05", "0000-06-01"):
+        cases.append((f"pre-year-1 {early!r} skipped",
+                       {"a": [early], "visit": ["2012-12-12"], "dob": ["1990-01-01"]}, ["dob"]))
     cases.append(("year below 100 is not remapped",
                   {"visit": ["0050-03-01"], "dob": ["1990-01-01"]}, ["dob"]))
     base = dt.date(1900, 1, 1)
@@ -319,7 +323,11 @@ def age_reference_cases(rng: random.Random) -> list[dict]:
 
     out = []
     for name, cols, dob_cols in cases:
-        frame = to_frame(pa.table({k: pa.array(v, type=pa.string()) for k, v in cols.items()}))
+        # The Polars seam: what `read_file` hands the scanner, and the chrono
+        # `%Y-%m-%d` the goldencheck-core `str_to_date` kernel owns. (The Arrow
+        # seam's pyarrow strptime is narrower: no sign or leading whitespace.)
+        frame = to_frame(pl.DataFrame({k: v for k, v in cols.items()},
+                                      schema={k: pl.Utf8 for k in cols}))
         ref = _reference_date(frame, dob_cols, today)
         out.append({
             "name": name,
@@ -362,6 +370,35 @@ def drift_cramers_cases(rng: random.Random) -> list[dict]:
     return out
 
 
+# Hand-listed (no rng): the two-digit / ``00xx`` year cases the TS DOB parser
+# used to remap to 19xx, plus chrono's whitespace / sign / range / validity edges.
+_DOB_STRINGS = [
+    "1990-01-02", "1990-1-2", "0050-03-04", "50-03-04", "5-03-04", "05-03-04",
+    "0099-12-31", "99-12-31", "0000-01-01", "00-01-01", "0-01-01", "0001-01-01",
+    "950-03-04", "+1990-01-02", "+0050-03-04", "-050-01-01", "-0001-03-01",
+    "+19900-01-02", "19900-01-02", "  1990-01-02", "\t1990-01-02", "\u00a01990-01-02",
+    "\u20031990-01-02", "\ufeff1990-01-02", "\u00851990-01-02", "1990- 1- 2",
+    "1990 -01-02", "1990-01-02 ", "1990-01-02\n", "1990-01-02T00:00:00",
+    "1990-02-30", "1900-02-29", "2000-02-29", "0000-02-29", "-4-02-29",
+    "-100-02-29", "-400-02-29", "1990-00-10", "1990-12-00", "1990-001-02",
+    "1990-01-002", "1990--01-02", "- 50-01-01", "+ 1990-01-02", "01/01/50",
+    "03/04/1950", "", "-", "+262142-12-31", "+262143-01-01", "-262143-01-01",
+    "-262144-01-01", "1990-01-0\uff12",
+]
+
+
+def dob_parse_cases() -> list[dict]:
+    """Python's DOB/reference-date parse (``age_validation._parse_date32``:
+    ``str.to_date("%Y-%m-%d", strict=False)`` on the Polars seam, chrono ``%Y``):
+    epoch days, or None when not a date."""
+    import pyarrow.compute as pc
+    from goldencheck.relations.age_validation import _parse_date32
+
+    frame = to_frame(pl.DataFrame({"dob": _DOB_STRINGS}, schema={"dob": pl.Utf8}))
+    days = pc.cast(_parse_date32(frame.column("dob")), pa.int32()).to_pylist()
+    return [{"s": s, "expected": d} for s, d in zip(_DOB_STRINGS, days)]
+
+
 def build() -> dict:
     rng = random.Random(20261216)
     return {
@@ -377,6 +414,7 @@ def build() -> dict:
         # Appended with their own seeds so the sections above stay byte-identical.
         "ageReference": age_reference_cases(random.Random(3457_1)),
         "driftCramers": drift_cramers_cases(random.Random(3457_2)),
+        "dobParse": dob_parse_cases(),
     }
 
 

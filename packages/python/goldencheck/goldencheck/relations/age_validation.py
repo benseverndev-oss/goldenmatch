@@ -90,6 +90,10 @@ def _reference_date(frame, dob_cols, today: datetime.date) -> datetime.date:
     import pyarrow.compute as pc
 
     today_scalar = pa.scalar(today, type=pa.date32())
+    # chrono `%Y` reads year 0 and signed years (`-2024-01-05`), which a
+    # `datetime.date` can't hold: `.as_py()` on such a max raised OverflowError
+    # and took the whole profiler down. They can't be a reference date.
+    min_scalar = pa.scalar(datetime.date.min, type=pa.date32())
     for col_name in frame.columns:
         if col_name in dob_cols:
             continue
@@ -102,7 +106,9 @@ def _reference_date(frame, dob_cols, today: datetime.date) -> datetime.date:
         nn = pc.drop_null(d32)
         if len(nn) == 0:
             continue
-        keep = pc.filter(nn, pc.less_equal(nn, today_scalar))
+        keep = pc.filter(
+            nn, pc.and_(pc.less_equal(nn, today_scalar), pc.greater_equal(nn, min_scalar))
+        )
         if len(keep) == 0:
             continue
         mx = pc.max(keep).as_py()

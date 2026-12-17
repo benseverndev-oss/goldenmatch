@@ -104,3 +104,34 @@ def test_multiple_mismatches():
     findings = AgeValidationProfiler().profile(df)
     assert len(findings) == 1
     assert findings[0].affected_rows == 2
+
+
+def _cross(df: pl.DataFrame) -> list:
+    return [f for f in AgeValidationProfiler().profile(df) if f.check == "cross_column"]
+
+
+def test_two_digit_dob_year_is_literal_not_19xx():
+    """`90-01-01` / `0090-01-01` are the year 90 (chrono `%Y`, no century pivot).
+
+    Pins the rule the TS port now matches: age 30 at a 2020 visit mismatches a
+    year-90 DOB, and matches a 1990 one.
+    """
+    for dob, expect in (("1990-01-01", 0), ("0090-01-01", 40), ("90-01-01", 40)):
+        df = pl.DataFrame({"age": [30] * 40, "dob": [dob] * 40, "visit": ["2020-01-01"] * 40})
+        found = _cross(df)
+        assert (found[0].affected_rows if found else 0) == expect, dob
+
+
+def test_pre_year_one_reference_value_does_not_crash():
+    """A reference column whose only past date is before 0001-01-01 is skipped.
+
+    Regression: chrono `%Y` reads signed years (`-2024-01-05`) and year 0; the
+    max went through `.as_py()`, which raised OverflowError and took the whole
+    profiler down. The next date column decides instead.
+    """
+    for early in ("-2024-01-05", "0000-06-01"):
+        df = pl.DataFrame({
+            "age": [30] * 40, "a": [early] * 40,
+            "visit": ["2020-01-01"] * 40, "dob": ["1990-01-01"] * 40,
+        })
+        assert _cross(df) == [], early
