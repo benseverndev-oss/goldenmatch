@@ -18,6 +18,17 @@
 //! first-seen order, and `sorted(..., reverse=True)` is stable. Every tally below
 //! is an insertion-ordered `Vec` and every arg-max keeps the first maximum
 //! ([`first_max_idx`]), never Rust's `max_by_key` (which keeps the last).
+//!
+//! # Allocation
+//!
+//! A golden stage calls this once per (cluster, field), so a heap allocation per
+//! call is a real cost (it was most of TS's golden-stage overhead through wasm).
+//! The hot-path entry points, [`decide_with`] and [`decide_non_null_with`], take
+//! a caller-owned [`DecideScratch`] and allocate nothing once its buffers have
+//! grown to the largest field seen: the non-null list and the vote tallies live
+//! there, every other strategy works over indices into the caller's slices.
+//! [`decide`] and [`decide_non_null`] are the same with a throwaway scratch, for
+//! callers that decide once.
 
 /// A survivorship strategy. The discriminants are the strategy ids shared with
 /// Python's `_GOLDEN_STRATEGY_IDS` (the fused kernel's wire format).
@@ -98,23 +109,66 @@ pub struct ClusterField<'a, L: Fn(usize) -> usize> {
     pub edges: &'a [(usize, usize, f64)],
 }
 
+/// Caller-owned working memory for [`decide_with`] / [`decide_non_null_with`]:
+/// reuse one across calls (one per thread) and a decision allocates nothing once
+/// it has grown to the largest field seen.
+///
+/// Nothing in it carries over between calls: every buffer is cleared before it
+/// is read, so a scratch reused across fields of any size decides exactly what a
+/// fresh one does (`tests::reused_scratch_matches_fresh_across_sizes`).
+#[derive(Debug, Default)]
+pub struct DecideScratch {
+    /// The non-null members `(local_idx, code)`, for [`decide_with`].
+    non_null: Vec<(usize, i64)>,
+    /// `(code, first member, tally)` in first-seen order, for the vote strategies.
+    tally: Vec<(i64, usize, f64)>,
+}
+
+impl DecideScratch {
+    /// An empty scratch; it allocates on first use.
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
 /// The non-null members as `(local_idx, code)`, in member order.
 pub fn non_null(codes: &[i64]) -> Vec<(usize, i64)> {
-    codes
-        .iter()
-        .enumerate()
-        .filter(|&(_, &c)| c != -1)
-        .map(|(l, &c)| (l, c))
-        .collect()
+    let mut out = Vec::new();
+    fill_non_null(codes, &mut out);
+    out
+}
+
+/// [`non_null`] into a reused buffer (cleared first).
+pub fn fill_non_null(codes: &[i64], out: &mut Vec<(usize, i64)>) {
+    out.clear();
+    out.extend(
+        codes
+            .iter()
+            .enumerate()
+            .filter(|&(_, &c)| c != -1)
+            .map(|(l, &c)| (l, c)),
+    );
 }
 
 /// Decide one field: `(winning local member index, confidence)`, with `-1` for
-/// no winner (a null golden value).
+/// no winner (a null golden value). Allocates a throwaway scratch; a caller
+/// deciding many fields wants [`decide_with`].
 pub fn decide<L: Fn(usize) -> usize>(
     strategy: Strategy,
     field: &ClusterField<'_, L>,
 ) -> (i64, f64) {
-    decide_non_null(strategy, field, &non_null(field.codes))
+    decide_with(strategy, field, &mut DecideScratch::new())
+}
+
+/// [`decide`] over a reused [`DecideScratch`]: no allocation once it has grown.
+pub fn decide_with<L: Fn(usize) -> usize>(
+    strategy: Strategy,
+    field: &ClusterField<'_, L>,
+    scratch: &mut DecideScratch,
+) -> (i64, f64) {
+    let DecideScratch { non_null, tally } = scratch;
+    fill_non_null(field.codes, non_null);
+    decide_core(strategy, field, non_null, tally)
 }
 
 /// [`decide`] with the non-null members already computed (`non_null(field.codes)`),
@@ -123,6 +177,26 @@ pub fn decide_non_null<L: Fn(usize) -> usize>(
     strategy: Strategy,
     field: &ClusterField<'_, L>,
     non_null: &[(usize, i64)],
+) -> (i64, f64) {
+    decide_non_null_with(strategy, field, non_null, &mut DecideScratch::new())
+}
+
+/// [`decide_non_null`] over a reused [`DecideScratch`] (its own non-null buffer
+/// is not used; `non_null` is the caller's).
+pub fn decide_non_null_with<L: Fn(usize) -> usize>(
+    strategy: Strategy,
+    field: &ClusterField<'_, L>,
+    non_null: &[(usize, i64)],
+    scratch: &mut DecideScratch,
+) -> (i64, f64) {
+    decide_core(strategy, field, non_null, &mut scratch.tally)
+}
+
+fn decide_core<L: Fn(usize) -> usize>(
+    strategy: Strategy,
+    field: &ClusterField<'_, L>,
+    non_null: &[(usize, i64)],
+    tally: &mut Vec<(i64, usize, f64)>,
 ) -> (i64, f64) {
     // merge_field's two early-outs, before any strategy: all null -> no winner;
     // one distinct non-null value -> its first member at full confidence.
@@ -139,14 +213,16 @@ pub fn decide_non_null<L: Fn(usize) -> usize>(
             longest_pick(field, non_null, 0.7, WeightedTieConf::ScaledByWeight)
         }
         Strategy::LongestValue => longest_pick(field, non_null, 0.5, WeightedTieConf::Flat),
-        Strategy::MajorityVote => majority_vote(non_null, w),
+        Strategy::MajorityVote => majority_vote(non_null, w, tally),
         Strategy::SourcePriority => source_priority(field),
         Strategy::MostRecent => most_recent(field),
         Strategy::FirstNonNull => first_non_null(non_null, w),
         // Members disagree (the unanimous case returned above): null, on purpose.
         // The strategy is for fields where a guessed value is worse than none.
         Strategy::UnanimousOrNull => (-1, 0.0),
-        Strategy::ConfidenceMajority => confidence_majority(field.codes, non_null, field.edges, w),
+        Strategy::ConfidenceMajority => {
+            confidence_majority(field.codes, non_null, field.edges, w, tally)
+        }
     }
 }
 
@@ -190,18 +266,33 @@ fn longest_pick<L: Fn(usize) -> usize>(
 ) -> (i64, f64) {
     let len = &field.char_len;
     let max_len = non_null.iter().map(|&(l, _)| len(l)).max().unwrap_or(0);
-    let longest: Vec<usize> = non_null
-        .iter()
-        .filter(|&&(l, _)| len(l) == max_len)
-        .map(|&(l, _)| l)
-        .collect();
-    if longest.len() == 1 {
-        return (longest[0] as i64, 1.0);
+    // One pass over the longest members, in member order: how many there are,
+    // the first, and (weighted) the first of the heaviest -- the reference's
+    // `longest[0]` and `max(longest, key=weight)`, without building `longest`.
+    let mut n_longest = 0usize;
+    let mut first = 0usize;
+    let mut heaviest = 0usize;
+    for &(l, _) in non_null {
+        if len(l) != max_len {
+            continue;
+        }
+        if n_longest == 0 {
+            first = l;
+            heaviest = l;
+        } else if let Some(w) = field.weights {
+            if weight(w, l) > weight(w, heaviest) {
+                heaviest = l;
+            }
+        }
+        n_longest += 1;
+    }
+    if n_longest == 1 {
+        return (first as i64, 1.0);
     }
     match field.weights {
-        None => (longest[0] as i64, tie_conf),
+        None => (first as i64, tie_conf),
         Some(w) => {
-            let best = longest[first_max_idx(longest.len(), |i| weight(w, longest[i]))];
+            let best = heaviest;
             let conf = match wtie {
                 WeightedTieConf::ScaledByWeight => (0.7 * weight(w, best)).min(1.0),
                 WeightedTieConf::Flat => 0.7,
@@ -215,9 +306,13 @@ fn longest_pick<L: Fn(usize) -> usize>(
 /// count tie, `conf = count / n_non_null`. Weighted: the heaviest weight-sum wins,
 /// first-seen on a tie, `conf = winner / total` (0.0 when total is 0). The winner
 /// member is the winning code's first occurrence.
-fn majority_vote(non_null: &[(usize, i64)], weights: Option<&[f64]>) -> (i64, f64) {
+fn majority_vote(
+    non_null: &[(usize, i64)],
+    weights: Option<&[f64]>,
+    order: &mut Vec<(i64, usize, f64)>,
+) -> (i64, f64) {
     // (code, first member, tally) in first-seen order.
-    let mut order: Vec<(i64, usize, f64)> = Vec::new();
+    order.clear();
     for &(l, c) in non_null {
         let add = weights.map_or(1.0, |w| weight(w, l));
         match order.iter_mut().find(|e| e.0 == c) {
@@ -257,17 +352,14 @@ fn first_non_null(non_null: &[(usize, i64)], weights: Option<&[f64]>) -> (i64, f
 /// non-null value wins at `max(0.1, 1.0 - rank * 0.1)`. A later member of the same
 /// source never stands in for a null first member. No match: no winner.
 fn source_priority<L: Fn(usize) -> usize>(field: &ClusterField<'_, L>) -> (i64, f64) {
-    let mut first: Vec<(i64, usize)> = Vec::new();
-    for (l, &sc) in field.sources.iter().enumerate().take(field.codes.len()) {
-        if sc >= 0 && !first.iter().any(|&(s, _)| s == sc) {
-            first.push((sc, l));
-        }
-    }
+    // A source's first member is the first `l` (within the members) carrying it;
+    // found by scanning, so nothing is collected.
+    let members = field.sources.len().min(field.codes.len());
     for (rank, &pc) in field.priority.iter().enumerate() {
         if pc < 0 {
             continue;
         }
-        if let Some(&(_, l)) = first.iter().find(|&&(s, _)| s == pc) {
+        if let Some(l) = field.sources[..members].iter().position(|&s| s == pc) {
             if field.codes[l] != -1 {
                 return (l as i64, (1.0 - rank as f64 * 0.1).max(0.1));
             }
@@ -314,8 +406,9 @@ fn confidence_majority(
     non_null: &[(usize, i64)],
     edges: &[(usize, usize, f64)],
     weights: Option<&[f64]>,
+    order: &mut Vec<(i64, usize, f64)>,
 ) -> (i64, f64) {
-    let mut order: Vec<(i64, usize, f64)> = Vec::new();
+    order.clear();
     for &(a, b, s) in edges {
         let (Some(&va), Some(&vb)) = (codes.get(a), codes.get(b)) else {
             continue;
@@ -329,7 +422,7 @@ fn confidence_majority(
         }
     }
     if order.is_empty() {
-        return majority_vote(non_null, weights);
+        return majority_vote(non_null, weights, order);
     }
     let best = first_max_idx(order.len(), |i| order[i].2);
     let total: f64 = order.iter().map(|e| e.2).sum();
