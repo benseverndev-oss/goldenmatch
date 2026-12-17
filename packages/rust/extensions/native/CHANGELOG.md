@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/benseverndev-oss/goldenmatch/compare/goldenmatch-native-v0.4.0...goldenmatch-native-v0.5.0) (2026-12-17)
+
+
+### Performance
+
+* **goldenmatch:** trim the golden_fused wrapper (D3 option A) ([#3495](https://github.com/benseverndev-oss/goldenmatch/issues/3495)) ([f495fee](https://github.com/benseverndev-oss/goldenmatch/commit/f495fee44590e67902b106d82b34f4e9b59c104a))
+
 ## [0.4.0](https://github.com/benseverndev-oss/goldenmatch/compare/goldenmatch-native-v0.3.0...goldenmatch-native-v0.4.0) (2026-12-17)
 
 
