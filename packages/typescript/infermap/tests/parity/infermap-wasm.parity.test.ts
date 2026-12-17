@@ -4,13 +4,15 @@
  * pure-TS reimplementation. This gate asserts they agree byte-for-byte over a
  * synthetic domain corpus (the Wave-1 kernel-parity cases, non-empty columns).
  *
- * Skipped when the built artifact is absent (default checkout / no toolchain);
- * the CI `infermap_wasm` lane builds it first and runs this un-skipped. Any
+ * Always runs: the kernel is the committed embedded build
+ * (src/core/_wasm/, scripts/build_embedded_wasm.mjs), so a stale embedded wasm
+ * fails here, and the CI `infermap_wasm` lane re-runs it after rebuilding the
+ * wasm from the live infermap-core. Any
  * DISAGREEMENT is a real TS-vs-Rust `detect` drift finding (hintMatches token
  * logic, tie order) — WASM is the reference; surface it, don't skip it.
  */
 import { describe, it, expect, afterAll } from "vitest";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { scoreDomains } from "../../src/core/detect.js";
 import {
@@ -33,10 +35,7 @@ import { scorePair } from "../../src/core/scorers/initialism.js";
 import { _profileScorePure } from "../../src/core/scorers/profile.js";
 import { _matchTypesPure } from "../../src/core/scorers/pattern-type.js";
 
-const artifact = fileURLToPath(
-  new URL("../../src/core/wasm/artifacts/infermap_wasm_bg.wasm", import.meta.url),
-);
-const d = existsSync(artifact) ? describe : describe.skip;
+const d = describe;
 
 // (columns, domains [name,hints[]][], minScore) — non-empty columns only.
 // Mirrors infermap Python test_native_parity._CASES (minus the empty-columns case).
@@ -55,7 +54,7 @@ const CASES: Case[] = [
 d("infermap detect WASM-vs-pure parity", () => {
   afterAll(() => disableInfermapWasm());
 
-  it("enableInfermapWasm() succeeds in this lane (artifact present)", async () => {
+  it("enableInfermapWasm() succeeds (embedded build)", async () => {
     disableInfermapWasm();
     const ok = await enableInfermapWasm({ require: true });
     expect(ok).toBe(true);

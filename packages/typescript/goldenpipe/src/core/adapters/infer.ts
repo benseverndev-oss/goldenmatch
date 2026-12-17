@@ -22,7 +22,7 @@ import {
   map,
   DomainPackTarget,
   type MapResult,
-} from "infermap";
+} from "infermap/core";
 
 import type { PipeContext, Stage, StageResult } from "../models.js";
 import { StageStatus } from "../models.js";

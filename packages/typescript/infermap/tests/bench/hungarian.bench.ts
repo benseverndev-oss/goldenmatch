@@ -5,8 +5,8 @@
  * 1 - score with scores on a 0.01 grid, so ties occur the way real score
  * matrices produce them.
  *
- * Not part of `pnpm test` (vitest only collects *.test.ts). Run after
- * infermap-wasm/build_wasm.sh:
+ * Not part of `pnpm test` (vitest only collects *.test.ts). Uses the committed
+ * embedded build (scripts/build_embedded_wasm.mjs):
  *   pnpm --filter infermap exec vitest bench --run tests/bench/hungarian.bench.ts
  */
 import { bench, describe } from "vitest";

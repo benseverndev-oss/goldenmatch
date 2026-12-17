@@ -45,21 +45,38 @@ function _matchTypesBatch(stripped: string[]): number[] {
     : stripped.map(_matchTypesPure);
 }
 
+// Per-sample-list mask cache. The scorer classifies BOTH fields of every
+// (source, target) pair, so an M x N map asked for 2*M*N classifications of only
+// M+N distinct sample lists; on the kernel path each one carried every sample
+// across the wasm boundary (7200 crossings of 1000 strings at 60 x 60 columns,
+// ~75% of the map wall). Keyed by the sampleValues array itself (FieldInfo
+// treats it as immutable; map() builds fresh ones per call), so the masks are
+// computed once per field per map. A WeakMap: nothing outlives the FieldInfo.
+const _maskCache = new WeakMap<readonly string[], { masks: number[]; n: number }>();
+
+function _fieldMasks(sampleValues: readonly string[]): { masks: number[]; n: number } {
+  let hit = _maskCache.get(sampleValues);
+  if (hit === undefined) {
+    const samples = cleanSamples(sampleValues).map((s) => String(s).trim());
+    hit = { masks: samples.length === 0 ? [] : _matchTypesBatch(samples), n: samples.length };
+    _maskCache.set(sampleValues, hit);
+  }
+  return hit;
+}
+
 function classifyWithPct(
   field: FieldInfo,
   threshold = 0.6
 ): { type: string | null; pct: number } {
-  const samples = cleanSamples(field.sampleValues).map((s) => String(s).trim());
-  if (samples.length === 0) return { type: null, pct: 0 };
-
-  const masks = _matchTypesBatch(samples);
+  const { masks, n } = _fieldMasks(field.sampleValues);
+  if (n === 0) return { type: null, pct: 0 };
   const names = Object.keys(SEMANTIC_TYPES);
   let bestType: string | null = null;
   let bestPct = 0;
   for (let i = 0; i < names.length; i++) {
     let matches = 0;
     for (const m of masks) if (m & (1 << i)) matches++;
-    const pct = matches / samples.length;
+    const pct = matches / n;
     if (pct > bestPct) {
       bestPct = pct;
       bestType = names[i]!;

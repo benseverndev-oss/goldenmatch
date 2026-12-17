@@ -71,8 +71,8 @@ profile, pattern-type) and domain detection share a pyo3-free Rust core
 compiled kernels — no code change, byte-identical output (CI parity-gated). This
 is governed by `INFERMAP_NATIVE`: `auto` (default; use the native wheel when
 importable, else pure Python), `1` (require native, raise if absent), `0` (force
-pure Python). The TypeScript package runs the same kernels via an opt-in WASM
-backend (`enableInfermapWasm()`).
+pure Python). The TypeScript package runs the same kernels as embedded WASM, on
+by default from the `infermap` entry (`infermap/core` stays pure TS).
 
 ### TypeScript / Next.js
 

@@ -13,22 +13,17 @@
 // package's own `exports` map (a package self-reference), the same resolution a
 // consumer's `import "infermap/core/wasm"` takes.
 //
-// The kernel legs need the built artifact (dist/core/wasm/artifacts/). Without it
-// they skip, unless INFERMAP_WASM_REQUIRED=1 (set by the `infermap_wasm` CI lane,
-// which builds the artifact first), where a missing artifact is a failure.
+// The kernel legs use the embedded infermap-core build every bundle shares
+// (dist/core/wasm/infermap_wasm_bytes.cjs), so they always run.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 
 const require = createRequire(import.meta.url);
 const dist = resolve(dirname(fileURLToPath(import.meta.url)), "../../dist");
-const ARTIFACT = `${dist}/core/wasm/artifacts/infermap_wasm_bg.wasm`;
-const HAVE_ARTIFACT = existsSync(ARTIFACT);
-const REQUIRED = process.env.INFERMAP_WASM_REQUIRED === "1";
-
 // Must match createBackendRegistry("infermap.mapping.v2") in src/core/wasm/backend.ts.
 const SLOT = Symbol.for("goldenmatch-wasm-runtime:infermap.mapping.v2");
 const slot = () => globalThis[SLOT] ?? null;
@@ -59,7 +54,7 @@ function counting(real) {
 // the Jaro-Winkler kernel and the pure port differ in the last ulp.
 const decided = (r) => r.mappings.map((m) => [m.source, m.target, m.confidence]);
 
-const kernelLeg = HAVE_ARTIFACT || REQUIRED ? test : test.skip;
+const kernelLeg = test;
 
 test("infermap/core/wasm resolves through the exports map (ESM + CJS)", async () => {
   const esm = await import("infermap/core/wasm");
@@ -103,7 +98,6 @@ test("disable from the subpath clears the slot infermap/core reads", async () =>
 });
 
 kernelLeg("ESM: enableInfermapWasm() makes linearSumAssignment and map() reach the kernel", async () => {
-  assert.ok(HAVE_ARTIFACT, `INFERMAP_WASM_REQUIRED=1 but ${ARTIFACT} is missing`);
   const { enableInfermapWasm, disableInfermapWasm } = await import("infermap/core/wasm");
   const { linearSumAssignment, optimalAssign, map } = await import("infermap");
   disableInfermapWasm();
@@ -135,7 +129,6 @@ kernelLeg("ESM: enableInfermapWasm() makes linearSumAssignment and map() reach t
 });
 
 kernelLeg("CJS: enableInfermapWasm() makes map() reach the kernel", async () => {
-  assert.ok(HAVE_ARTIFACT, `INFERMAP_WASM_REQUIRED=1 but ${ARTIFACT} is missing`);
   const { enableInfermapWasm, disableInfermapWasm } = require("infermap/core/wasm");
   const { map } = require("infermap");
   disableInfermapWasm();
@@ -149,17 +142,25 @@ kernelLeg("CJS: enableInfermapWasm() makes map() reach the kernel", async () => 
   disableInfermapWasm();
 });
 
-kernelLeg("every bundle that loads the artifact has it beside it", () => {
-  // `./artifacts/` resolves next to each bundle (one per tsup entry), so a
-  // bundle with no copy beside it silently falls back to pure TS. This is how
-  // the `infermap-mcp` bin ran pure TS from dist while the MCP docs said wasm.
-  const readers = readdirSync(dist, { recursive: true })
-    .filter((f) => /\.(c?js)$/.test(f) && !f.includes("artifacts"))
-    .filter((f) => readFileSync(`${dist}/${f}`, "utf8").includes("./artifacts/infermap_wasm_bg.wasm"));
-  assert.ok(readers.includes("core/wasm/index.js"), `unexpected readers: ${readers}`);
-  for (const f of readers) {
-    const dir = dirname(`${dist}/${f}`);
-    assert.ok(existsSync(`${dir}/artifacts/infermap_wasm_bg.wasm`), `${f}: no wasm beside it`);
-    assert.ok(existsSync(`${dir}/artifacts/infermap_wasm.js`), `${f}: no glue beside it`);
+test("the wasm ships once: one bytes file, no bundle inlines it, no .wasm", () => {
+  // tsup.config.ts + scripts/trim_dist.mjs: every bundle that reaches the
+  // kernel imports dist/core/wasm/infermap_wasm_bytes.cjs instead of carrying
+  // its own base64 (the package used to ship the wasm three times as files).
+  const bytesFile = readFileSync(`${dist}/core/wasm/infermap_wasm_bytes.cjs`, "utf8");
+  const b64 = bytesFile.match(/INFERMAP_WASM_BASE64 = "([^"]+)"/)[1];
+  assert.ok(b64.length > 100_000, "bytes file holds no wasm");
+  const probe = b64.slice(5000, 5064);
+  const files = readdirSync(dist, { recursive: true }).filter((f) => !f.endsWith("/") && /\.[a-z.]+$/.test(f));
+  assert.deepEqual(files.filter((f) => f.endsWith(".wasm")), []);
+  const carriers = files.filter((f) => readFileSync(`${dist}/${f}`, "utf8").includes(probe));
+  assert.deepEqual(carriers, ["core/wasm/infermap_wasm_bytes.cjs"]);
+  const importers = files
+    .filter((f) => /\.(c?js)$/.test(f) && f !== "core/wasm/infermap_wasm_bytes.cjs")
+    .filter((f) => readFileSync(`${dist}/${f}`, "utf8").includes("infermap_wasm_bytes.cjs"));
+  for (const f of ["index.js", "index.cjs", "core/wasm/index.js", "core/wasm/index.cjs", "node/mcp/server.cjs", "cli.cjs"]) {
+    assert.ok(importers.includes(f), `${f} does not import the shared bytes (${importers})`);
+  }
+  for (const f of ["core/index.js", "core/index.cjs"]) {
+    assert.ok(!importers.includes(f), `${f} (lean entry) imports the wasm`);
   }
 });

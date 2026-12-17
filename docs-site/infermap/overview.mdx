@@ -27,8 +27,9 @@ Python database extras: `infermap[postgres]`, `infermap[mysql]`, `infermap[duckd
 core (`infermap-core`). Install `infermap[native]` to auto-dispatch to the
 compiled kernels: byte-identical output (CI parity-gated), governed by
 `INFERMAP_NATIVE` (`auto` / `1` / `0`). The TypeScript package runs the same
-kernels via an opt-in WASM backend (`enableInfermapWasm()`); the MCP
-`infermap://scorer-info` resource reports the active backend.
+kernels as embedded WASM, on by default from the `infermap` entry
+(`infermap/core` is the lean pure-TS entry; `enableInfermapWasm()` opts it in);
+the MCP `infermap://scorer-info` resource reports the active backend.
 </Note>
 
 ## Quickstart
