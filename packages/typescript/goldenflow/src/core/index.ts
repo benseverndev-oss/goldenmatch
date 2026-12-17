@@ -87,7 +87,8 @@ export { applyLlmCorrections, prepareLlmCorrections } from "./llm/index.js";
 // Notebook
 export { transformResultToHtml, manifestToHtml, profileToHtml } from "./notebook.js";
 
-// Opt-in WASM acceleration for the identifier transforms (pure-TS stays the
-// default + permanent fallback). Mirrors goldenmatch's public enableWasm surface.
+// goldenflow-core kernels via WASM: on by default from the batteries `goldenflow`
+// entry (embedded kernel), opt-in here via enableWasm(); pure-TS is the
+// conformance-tested fallback. Mirrors goldenmatch's public enableWasm surface.
 export { enableWasm, disableWasm, isWasmEnabled } from "./wasm/index.js";
 export type { FlowWasmBackend, EnableWasmOptions } from "./wasm/index.js";

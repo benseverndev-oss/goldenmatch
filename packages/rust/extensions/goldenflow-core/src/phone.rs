@@ -43,7 +43,16 @@ pub fn country_code(region: Option<country::Id>, s: &str, nanp_only: bool) -> Op
 /// pinned parity contract; a Unicode digit would be kept by Python's `\d` but is
 /// dropped here).
 pub fn phone_digits(s: &str) -> String {
-    s.chars().filter(|c| c.is_ascii_digit()).collect()
+    let mut out = String::with_capacity(s.len());
+    phone_digits_into(s, &mut out);
+    out
+}
+
+/// [`phone_digits`] appended to `out`: the column kernels (`phone_digits_joined`
+/// in goldenflow-wasm) write every value into one buffer instead of allocating a
+/// `String` per value.
+pub fn phone_digits_into(s: &str, out: &mut String) {
+    out.extend(s.chars().filter(|c| c.is_ascii_digit()));
 }
 
 pub fn valid(region: Option<country::Id>, s: &str, nanp_only: bool) -> Option<bool> {

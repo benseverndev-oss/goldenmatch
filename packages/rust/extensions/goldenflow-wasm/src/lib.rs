@@ -596,9 +596,20 @@ mod wasm {
     // phone_digits 249 ms as Vec<String> vs 203 ms per value vs 77 ms pure TS). These
     // exports instead take the column as ONE string, the values joined by NUL
     // (U+0000), and hand back one NUL-joined string (or a packed Int32Array), so the
-    // boundary costs one UTF-8 encode and one decode per column. The TS caller only
-    // takes this path when no value contains NUL; the kernels never emit NUL for a
-    // NUL-free input, so the output splits back into exactly one value per input.
+    // boundary costs one UTF-8 encode and one decode per column. The joined column
+    // arrives as UTF-8 BYTES (`&[u8]`, the caller's `TextEncoder.encode`), not
+    // `&str`: wasm-bindgen copies a byte array in with one memcpy, where a `&str`
+    // argument is encoded by a per-char JS loop (~10 ms per 1M phone numbers, more
+    // than the kernel). A value containing NUL splits into extra pieces, so the TS
+    // caller checks the piece count and falls back per value; the kernels never
+    // emit NUL for a NUL-free input.
+
+    /// The joined column as `&str`. `TextEncoder` output is always valid UTF-8, so
+    /// the error is unreachable from the TS adapter.
+    fn joined_str(joined: &[u8]) -> Result<&str, JsError> {
+        std::str::from_utf8(joined)
+            .map_err(|e| JsError::new(&format!("joined column is not UTF-8: {e}")))
+    }
 
     /// Output of [`apply_chain_joined`]: the NUL-joined transformed values plus the
     /// per-kernel affected counts (same contract as [`ChainOut`]).
@@ -622,8 +633,12 @@ mod wasm {
 
     /// [`apply_chain`] over a NUL-joined column of NON-NULL values.
     #[wasm_bindgen]
-    pub fn apply_chain_joined(joined: &str, names: Vec<String>) -> Result<ChainJoinedOut, JsError> {
+    pub fn apply_chain_joined(
+        joined: &[u8],
+        names: Vec<String>,
+    ) -> Result<ChainJoinedOut, JsError> {
         use goldenflow_core::chain::Kernel;
+        let joined = joined_str(joined)?;
         let mut kernels = Vec::with_capacity(names.len());
         for n in &names {
             kernels.push(
@@ -641,15 +656,16 @@ mod wasm {
 
     /// `phone_digits` over a NUL-joined column of NON-NULL values; NUL-joined out.
     #[wasm_bindgen]
-    pub fn phone_digits_joined(joined: &str) -> String {
+    pub fn phone_digits_joined(joined: &[u8]) -> Result<String, JsError> {
+        let joined = joined_str(joined)?;
         let mut out = String::with_capacity(joined.len());
         for (i, v) in joined.split('\0').enumerate() {
             if i > 0 {
                 out.push('\0');
             }
-            out.push_str(&phone::phone_digits(v));
+            phone::phone_digits_into(v, &mut out);
         }
-        out
+        Ok(out)
     }
 
     /// Packed `parse_date` over a NUL-joined column of NON-NULL values:
@@ -659,11 +675,11 @@ mod wasm {
     /// `age_from_dob`, `date_shift`, `extract_day_of_week`); the TS caller does
     /// only the arithmetic. `Int32Array` out (max 99_991_231 fits).
     #[wasm_bindgen]
-    pub fn parse_date_joined(joined: &str) -> Vec<i32> {
-        joined
+    pub fn parse_date_joined(joined: &[u8]) -> Result<Vec<i32>, JsError> {
+        Ok(joined_str(joined)?
             .split('\0')
             .map(|v| dates::parse_date_packed(v).map_or(0, |p| p as i32))
-            .collect()
+            .collect())
     }
 
     /// The fusable no-arg kernel names the WASM chain supports — mirror of the TS

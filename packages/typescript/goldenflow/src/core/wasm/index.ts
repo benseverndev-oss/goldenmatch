@@ -1,14 +1,15 @@
 /**
- * Public opt-in WASM API for the goldenflow identifier kernel. enableWasm()
- * is async (browsers ban sync instantiation >4KB); after it resolves, the
- * identifier transforms (cc/iban/isbn/ean/vat) consult the registered
- * backend instead of their pure-TS implementations. Pure-TS stays the
- * default + fallback.
+ * Public WASM API for the goldenflow-core transform kernels. The batteries
+ * `goldenflow` entry registers the embedded kernel at import (see
+ * ./embedded.ts), so it is on by default there. From the lean `goldenflow/core`
+ * entry, enableWasm() is the async opt-in (browsers ban sync instantiation
+ * >4KB): after it resolves, the kernel-backed transforms consult the registered
+ * backend instead of pure-TS. disableWasm() returns either entry to pure-TS, the
+ * conformance-tested fallback.
  *
  * Plumbing (byte loader + enable skeleton + backend registry) lives in the
- * shared `goldenmatch-wasm-runtime` package; this module owns the identifier
- * backend + the artifact URL (resolved here so `import.meta.url` points at
- * this package's own dist).
+ * shared `goldenmatch-wasm-runtime` package; this module owns the artifact URL
+ * (resolved here so `import.meta.url` points at this package's own dist).
  */
 import { enableWasmBackend, type EnableOptions } from "goldenmatch-wasm-runtime";
 import { setFlowWasmBackend, getFlowWasmBackend } from "./backend.js";
@@ -27,7 +28,9 @@ let _enabled = false;
  * in-flight dedupe); call disableWasm() first to load different bytes.
  */
 export async function enableWasm(opts: EnableWasmOptions = {}): Promise<boolean> {
-  if (_enabled) return true;
+  // Already routed (e.g. the batteries `goldenflow` entry registered the
+  // embedded kernel at import): keep that backend instead of reloading.
+  if (_enabled || getFlowWasmBackend() !== null) return true;
   try {
     // Lazy: default (pure-TS) users never load the glue. loader.js's
     // instantiateBackend does the wasm-bindgen glue import inside itself;

@@ -101,6 +101,15 @@ default_routing:
     runtime_reached_test: packages/typescript/infermap/tests/parity/embedded-default.test.ts
     owner_default:
       - enableEmbeddedWasm  # infermap_core default-on (scorers, detect, layers, Hungarian), same mappings as pure TS; map() warm wall +2% at 60x1000 cols x rows (2026-12-17)
+  ts_goldenflow_batteries:
+    entry: packages/typescript/goldenflow/src/index.ts
+    # The batteries `goldenflow` entry registers the embedded goldenflow-core wasm
+    # at import; this test counts the kernel calls a zero-config transformDf (type
+    # inference, fused cleanup chains, dates) and a phone_digits / soundex /
+    # extract_year run make with no enable call. goldenflow/core stays lean + opt-in.
+    runtime_reached_test: packages/typescript/goldenflow/tests/parity/embedded-default.test.ts
+    owner_default:
+      - enableEmbeddedWasm  # goldenflow_core default-on (every kernel-backed transform), identical output; zero-config transformDf -14..-17% at 10k-1M rows, phone_digits +7% at 1M (2026-12-17)
     opt_in: []
 
 # Severity: critical > high > medium > low
@@ -828,6 +837,7 @@ weaknesses:
     # until D4), held to the Python reference by check-kernels.parity.test.ts.
     # goldencheck TS now default-routed: the batteries entry registers the embedded wasm at import (default_routing.ts_goldencheck_batteries).
     # infermap TS default-routed: the batteries entry registers embedded infermap-core (default_routing.ts_infermap_batteries).
+    # goldenflow TS default-on: the batteries `goldenflow` entry registers the embedded goldenflow-core wasm at import (default_routing.ts_goldenflow_batteries).
     detail: >-
       goldenflow dates (Python and TS) and TS phone / phonetic never consult goldenflow-core
       although it exports dates, soundex, metaphone and phone_digits. goldencheck-core has
