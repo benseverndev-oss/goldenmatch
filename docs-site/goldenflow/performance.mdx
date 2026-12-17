@@ -124,10 +124,16 @@ families); older wheels fall back gracefully.
 
 ## Cross-surface (WASM / TypeScript)
 
-The identifier kernels also compile to WebAssembly (`goldenflow-wasm`). The
-TypeScript package keeps pure-TS as the default and permanent fallback; an
-opt-in `enableWasm()` (async, stays pure-TS on failure) routes the identifier
-transforms through the WASM kernel: the TS analog of `goldenflow[native]`. One
+The kernels also compile to WebAssembly (`goldenflow-wasm`). Importing the
+TypeScript package's `goldenflow` entry routes the kernel-backed transforms
+(dates, `phone_digits`, phonetics, identifiers, names, email, URL, address, text
+cleanup, numeric, categorical) and zero-config type inference to that wasm by
+default: it is embedded in the package and compiles on the first transform, with
+no enable call. Column transforms such as `null_standardize` and `strip_titles`
+cross into the wasm once per column, not once per value. `goldenflow/core` stays
+pure TypeScript (use it on Cloudflare Workers, which ban runtime wasm
+compilation), and `await enableWasm()` opts it in; `disableWasm()` turns the
+kernels off on `goldenflow`. Pure TypeScript remains the tested fallback, and one
 shared oracle corpus is asserted byte-identical across native, WASM-TS, and
 pure-Python.
 

@@ -128,20 +128,16 @@ default pipeline — same free trigger, same verify path, same bounded heal loop
 every surface (core, CLI, MCP `review_config`, A2A `review_config`).
 
 ```typescript
-import { dedupe } from "goldenmatch";
-import { enableSuggestWasm } from "goldenmatch/core/suggest-wasm";
-
-enableSuggestWasm();                                   // opt-in (the [native] analog)
+import { dedupe } from "goldenmatch";   // registers the suggest-core kernel at import
 
 const free = await dedupe(rows);          // free.suggestions (verified: false) when the trigger fires
 const verified = await dedupe(rows, { suggest: true }); // verified: true
 const healed = await dedupe(rows, { heal: true });      // healed.config + healTrail
 ```
 
-- **Opt-in WASM kernel.** The healer reaches the kernel through a lean registry; the
-  heavy WASM module is behind the opt-in subpath `goldenmatch/core/suggest-wasm`.
-  `enableSuggestWasm()` registers it — the exact TS analog of `pip install
-  goldenmatch[native]`. Default bundles stay lean (no inlined wasm) and edge-safe.
+- **WASM kernel on by default.** The `goldenmatch` entry registers the suggest-core
+  kernel at import. The lean `goldenmatch/core` entry carries no wasm: import
+  `goldenmatch/core/suggest-wasm` and call `enableSuggestWasm()` there.
 - **Graceful-empty.** With no backend registered, every healer surface returns `[]` /
   `undefined` and never throws; `dedupe()` works exactly as before.
 - **Kill-switch.** The free suggestion pass honors `GOLDENMATCH_SUGGEST_ON_DEDUPE=0`

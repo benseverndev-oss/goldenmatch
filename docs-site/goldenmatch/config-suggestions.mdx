@@ -124,26 +124,23 @@ bounded heal loop. Every TS surface (core, CLI, MCP `review_config`, A2A
 
 ```typescript
 import { dedupe } from "goldenmatch";
-import { enableSuggestWasm } from "goldenmatch/core/suggest-wasm";
-
-// The WASM kernel is OPT-IN: the analog of `pip install goldenmatch[native]`.
-// Until you enable it the healer is gracefully empty (see below).
-enableSuggestWasm();
+// The `goldenmatch` entry registers the suggest-core WASM kernel at import,
+// so the healer runs by default. (From `goldenmatch/core`, see below.)
 
 const free = await dedupe(rows);          // free.suggestions: verified=false
 const verified = await dedupe(rows, { suggest: true });  // verified=true
 const healed = await dedupe(rows, { heal: true });       // healed.config + healTrail
 ```
 
-- **Opt-in kernel.** The always-on healer surface reaches the kernel through a tiny
-  lean registry; the heavy WASM module is behind the opt-in subpath
-  `goldenmatch/core/suggest-wasm`. Importing it and calling `enableSuggestWasm()`
-  registers the backend. This is the exact TS analog of the Python `[native]` extra:
-  it keeps default bundles lean (no inlined wasm) and edge-safe. `disableSuggestWasm()`
-  unregisters it again.
-- **Graceful-empty without the kernel.** With no backend registered, every TS healer
-  surface returns `[]` / `undefined` and never throws: `dedupe()` works exactly as
-  before, just without suggestions. There is no hard failure for not opting in.
+- **On by default from `goldenmatch`.** The batteries entry registers the
+  suggest-core kernel at import; the wasm compiles on first use. The lean
+  `goldenmatch/core` entry carries no wasm: there, import
+  `goldenmatch/core/suggest-wasm` and call `enableSuggestWasm()` to register it.
+  `disableSuggestWasm()` unregisters it again.
+- **Graceful-empty without the kernel.** With no backend registered (for example on
+  `goldenmatch/core` without the enable call), every TS healer surface returns `[]` /
+  `undefined` and never throws: `dedupe()` works exactly as before, just without
+  suggestions.
 - **Kill-switch / explicit options.** The default suggestion pass honors
   `GOLDENMATCH_SUGGEST_ON_DEDUPE` (set `0` to disable) where a Node-style `process.env`
   is available; `{ suggest: true }` / `{ heal: true }` are explicit and always run.
