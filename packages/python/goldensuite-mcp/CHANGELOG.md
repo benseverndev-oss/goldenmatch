@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## [0.9.0](https://github.com/benseverndev-oss/goldenmatch/compare/goldensuite-mcp-v0.8.0...goldensuite-mcp-v0.9.0) (2026-12-17)
+
+
+### Features
+
+* **ts:** mergeField decides survivorship in survivorship-core ([#3452](https://github.com/benseverndev-oss/goldenmatch/issues/3452)) ([787d580](https://github.com/benseverndev-oss/goldenmatch/commit/787d580869cf15a9959cc3b8657ee7c42d0a334c))
+
+
+### Performance
+
+* **goldenmatch:** trim the golden_fused wrapper (D3 option A) ([#3495](https://github.com/benseverndev-oss/goldenmatch/issues/3495)) ([f495fee](https://github.com/benseverndev-oss/goldenmatch/commit/f495fee44590e67902b106d82b34f4e9b59c104a))
+
 ## [0.8.0](https://github.com/benseverndev-oss/goldenmatch/compare/goldensuite-mcp-v0.7.0...goldensuite-mcp-v0.8.0) (2026-12-16)
 
 
