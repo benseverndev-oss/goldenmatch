@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.4.1](https://github.com/benseverndev-oss/goldenmatch/compare/goldenflow-v2.4.0...goldenflow-v2.4.1) (2026-12-17)
+
+
+### Bug fixes
+
+* **goldenflow:** TS date_shift fails out of range like Python, no 10000-01-01 ([#3505](https://github.com/benseverndev-oss/goldenmatch/issues/3505)) ([4fe2970](https://github.com/benseverndev-oss/goldenmatch/commit/4fe29702a6f2c667c731d80d05623d15cb690dbb))
+
 ## [2.4.0](https://github.com/benseverndev-oss/goldenmatch/compare/goldenflow-v2.3.0...goldenflow-v2.4.0) (2026-12-17)
 
 
