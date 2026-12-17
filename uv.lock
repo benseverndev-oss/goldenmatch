@@ -1197,7 +1197,7 @@ provides-extras = ["dev", "check", "polars", "excel", "parquet", "db", "mcp", "l
 
 [[package]]
 name = "goldenflow-native"
-version = "0.28.0"
+version = "0.29.0"
 source = { directory = "packages/rust/extensions/native-flow" }
 dependencies = [
     { name = "pyarrow" },

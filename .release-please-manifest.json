@@ -11,7 +11,7 @@
   "packages/python/goldenflow": "2.3.0",
   "packages/rust/extensions/goldenflow-duckdb": "0.1.1",
   "packages/typescript/goldenflow": "0.20.2",
-  "packages/rust/extensions/native-flow": "0.28.0",
+  "packages/rust/extensions/native-flow": "0.29.0",
   "packages/rust/extensions/goldenfuzz-py": "0.2.0",
   "packages/rust/extensions/goldenfuzz-core": "0.1.2",
   "packages/python/goldengraph": "0.2.0",
