@@ -3,7 +3,7 @@
   "packages/python/goldenanalysis": "0.5.0",
   "packages/typescript/goldenanalysis": "0.5.2",
   "packages/rust/extensions/analysis-native": "0.2.0",
-  "packages/python/goldencheck": "3.7.0",
+  "packages/python/goldencheck": "3.7.1",
   "packages/typescript/goldencheck": "0.10.0",
   "packages/rust/extensions/goldencheck-native": "0.2.0",
   "packages/python/goldencheck-types": "0.3.0",
