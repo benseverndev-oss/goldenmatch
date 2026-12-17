@@ -207,15 +207,100 @@ def _counting(monkeypatch, name):
     return calls
 
 
-def test_zero_config_rules_keep_the_polars_columnar_path(monkeypatch):
-    """With polars installed, the zero-config rules stay on the polars columnar
-    path: measured 2-3x faster than golden_fused at 1M / 5M (step 4 D3), and
-    pinned to merge_field by the survivorship conformance corpus."""
+def _v2_present() -> bool:
+    from goldenmatch.core.golden_fused import _native_golden_symbol
+
+    return _native_golden_symbol("golden_fused_v2") is not None
+
+
+def _counting_kernels(monkeypatch, *, hide_v2: bool = False) -> dict[str, int]:
+    """Count calls into the native golden kernels the wrapper looks up.
+    ``hide_v2`` makes the loaded native look like a wheel older than
+    goldenmatch-native 0.5.0 (no ``golden_fused_v2``)."""
+    import goldenmatch.core.golden_fused as gf
+
+    real_lookup = gf._native_golden_symbol
+    calls = {"golden_fused": 0, "golden_fused_v2": 0}
+
+    def lookup(name="golden_fused"):
+        if hide_v2 and name == "golden_fused_v2":
+            return None
+        fn = real_lookup(name)
+        if fn is None:
+            return None
+
+        def counted(*a, **k):
+            calls[name] += 1
+            return fn(*a, **k)
+
+        return counted
+
+    monkeypatch.setattr(gf, "_native_golden_symbol", lookup)
+    return calls
+
+
+def _run_source(tmp_path, source):
+    if source == "df":
+        def run(c):
+            return run_dedupe_df(_string_dupes_df(), c)
+    else:
+        csv_path = tmp_path / "people.csv"
+        _write_nonstring_csv(csv_path)
+
+        def run(c):
+            return run_dedupe([(str(csv_path), "people")], c)
+    return run
+
+
+requires_v2 = pytest.mark.skipif(
+    not _v2_present(), reason="goldenmatch-native without golden_fused_v2 (< 0.5.0)"
+)
+
+
+@requires_v2
+@pytest.mark.parametrize("source", ["df", "file"])
+def test_zero_config_rules_route_to_fused_with_v2(tmp_path, monkeypatch, source):
+    """Step 4 D3 flip: with golden_fused_v2 loaded, the zero-config rules build
+    golden through the kernel even with polars installed (64 GB runner: 0.54 vs
+    0.98 s at 1M, within noise at 5M, lower peak RSS). The polars columnar
+    path is the fallback, and the kernel's frame equals it: values, confidence
+    and dtypes (the kill-switch run takes the polars path)."""
+    run = _run_source(tmp_path, source)
+    cfg = _zero_config_rules_config()
     columnar = _counting(monkeypatch, "build_golden_records_df")
+    kernels = _counting_kernels(monkeypatch)
+
+    monkeypatch.delenv("GOLDENMATCH_GOLDEN_FUSED", raising=False)
+    fused = run(cfg.model_copy(deep=True))
+    assert fused["golden_fused_used"] is True
+    assert kernels == {"golden_fused": 0, "golden_fused_v2": 1}, kernels
+    assert columnar[0] == 0, "the polars columnar path ran ahead of the kernel"
+
+    monkeypatch.setenv("GOLDENMATCH_GOLDEN_FUSED", "0")
+    polars_path = run(cfg.model_copy(deep=True))
+    assert polars_path["golden_fused_used"] is False
+    assert columnar[0] == 1, "the kill-switch run did not take the polars path"
+    assert kernels["golden_fused_v2"] == 1
+
+    a = pl.from_arrow(fused["golden"]).sort("__cluster_id__")
+    b = pl.from_arrow(polars_path["golden"]).sort("__cluster_id__")
+    assert a.height > 0
+    # Column order too: a written golden file must not change shape.
+    assert_frame_equal(a, b)
+
+
+@requires_kernel
+def test_zero_config_rules_keep_the_polars_path_without_v2(monkeypatch):
+    """With an older goldenmatch-native (no golden_fused_v2) the kernel path is
+    1.65x-2.25x the polars wall at 1M / 5M (step 4 D3), so the zero-config rules
+    stay on the polars columnar path and no kernel is called."""
+    columnar = _counting(monkeypatch, "build_golden_records_df")
+    kernels = _counting_kernels(monkeypatch, hide_v2=True)
     monkeypatch.delenv("GOLDENMATCH_GOLDEN_FUSED", raising=False)
     res = run_dedupe_df(_string_dupes_df(), _zero_config_rules_config())
     assert res["golden_fused_used"] is False
     assert columnar[0] == 1
+    assert kernels == {"golden_fused": 0, "golden_fused_v2": 0}, kernels
 
 
 @requires_kernel

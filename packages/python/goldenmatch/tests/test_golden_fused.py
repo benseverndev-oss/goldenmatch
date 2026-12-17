@@ -98,7 +98,43 @@ def test_run_declines_fast_path_eligible_simple_config(monkeypatch):
     df = _cluster_frame()
     # simple most_complete default, no field_rules/groups/overrides, no quality_scores
     rules = GoldenRulesConfig(default_strategy="most_complete")
+    # Step 4 D3: the decline holds only for a native without golden_fused_v2
+    # (there the polars columnar path is faster); with v2 the kernel owns it.
+    _hide_golden_fused_v2(monkeypatch)
     assert run_golden_fused_arrow(df, rules) is None  # routes to fast columnar path
+
+
+def _hide_golden_fused_v2(monkeypatch):
+    import goldenmatch.core.golden_fused as gf
+
+    real = gf._native_golden_symbol
+    monkeypatch.setattr(
+        gf,
+        "_native_golden_symbol",
+        lambda name="golden_fused": None if name == "golden_fused_v2" else real(name),
+    )
+
+
+def test_run_takes_fast_path_eligible_config_with_v2(monkeypatch):
+    """Step 4 D3 flip: with golden_fused_v2 loaded the kernel no longer declines
+    the zero-config rules on the polars lane, and answers like the polars
+    columnar path (values and confidence)."""
+    import goldenmatch.core.golden_fused as gf
+    from goldenmatch.core.golden import build_golden_records_df
+
+    if gf._native_golden_symbol("golden_fused_v2") is None:
+        pytest.skip("goldenmatch-native without golden_fused_v2")
+    monkeypatch.setenv("GOLDENMATCH_FRAME", "polars")
+    monkeypatch.delenv("GOLDENMATCH_GOLDEN_FUSED", raising=False)
+    df = _cluster_frame()
+    rules = GoldenRulesConfig(default_strategy="most_complete")
+    got = run_golden_fused_arrow(df, rules)
+    assert got is not None
+    want = build_golden_records_df(df, rules)
+    assert sorted(got.rows()) == sorted(want.select(got.columns).rows())
+    # The kill-switch keeps the polars path first, kernel present or not.
+    monkeypatch.setenv("GOLDENMATCH_GOLDEN_FUSED", "0")
+    assert run_golden_fused_arrow(df, rules) is None
 
 
 def test_most_complete_matches_reference():
@@ -629,6 +665,7 @@ def test_quality_scores_forces_off_fast_path(monkeypatch):
         {"__row_id__": [0, 1], "__cluster_id__": [1, 1], "name": ["aa", "bb"]}
     )
     rules = GoldenRulesConfig(default_strategy="most_complete")
+    _hide_golden_fused_v2(monkeypatch)  # the fast-path decline is pre-v2 only (D3)
     assert run_golden_fused_arrow(df, rules) is None  # no quality_scores -> fast path
     qs = {(0, "name"): 0.5, (1, "name"): 0.9}
     assert run_golden_fused_arrow(df, rules, quality_scores=qs) is not None
@@ -2209,9 +2246,14 @@ def test_fused_takes_simple_configs_on_arrow_backend(monkeypatch):
         }
     )
 
-    # polars backend: decline stands (returns None -> polars fast path).
+    # polars backend: with a pre-v2 native the decline stands (returns None ->
+    # polars fast path); with golden_fused_v2 the kernel takes it too (D3).
     monkeypatch.setenv("GOLDENMATCH_FRAME", "polars")
+    v2 = golden_fused._native_golden_symbol("golden_fused_v2") is not None
+    assert (golden_fused.run_golden_fused_arrow(df, rules, None) is None) is not v2
+    _hide_golden_fused_v2(monkeypatch)
     assert golden_fused.run_golden_fused_arrow(df, rules, None) is None
+    monkeypatch.undo()
 
     # arrow backend: the kernel takes it, and matches the fast path's output.
     monkeypatch.setenv("GOLDENMATCH_FRAME", "arrow")

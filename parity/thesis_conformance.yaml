@@ -666,10 +666,11 @@ weaknesses:
       - packages/typescript/goldenmatch/tests/parity/fs-em-iterate.parity.test.ts
 
   - id: survivorship-strategy-semantics-fanned-out
+    status: resolved
     tenet: T1
     severity: medium
     declared: true
-    default_routed: opt-in   # D3: the polars fast path stays default with polars installed (measured; see below)
+    default_routed: true   # D3 flip: golden_fused (v2) is the default golden route with polars installed too (measured; see below)
     title: "Golden-record survivorship semantics live in five places (Python merge_field, polars path, golden_fused, survivorship-core, TS golden.ts)"
     # Step 4 PR 1: a conformance corpus (480 cases from merge_field) now holds all
     # five to one answer. golden_fused and the per-cluster path match every case;
@@ -727,6 +728,26 @@ weaknesses:
     # -34% at 300k. With an older goldenmatch-native (no v2) the Python trim alone
     # gives 0.158 s at 300k. The 1M / 5M verdict needs the 64 GB runner
     # (golden-default-route); the default stays polars until it shows parity.
+    # D3 flip (resolved): bench.yml golden-default-route, 64 GB runner, run
+    # 50098571097, the #3495 trim, 5 fresh runs per arm, medians: 1M polars
+    # 0.977 s vs golden_fused 0.539 s (peak RSS 1074 vs 792 MB); 5M polars 4.665 s
+    # vs golden_fused 4.681 s, within noise (runs 4.65-4.79 vs 4.51-5.04; peak
+    # 3549 vs 3048 MB). Values identical, 0 confidence rows differing,
+    # deterministic per arm. So the zero-config rules go to golden_fused first,
+    # polars installed or not, whenever the loaded native exposes golden_fused_v2
+    # (goldenmatch-native 0.5.0+; golden_fused._fused_owns_fast_path). The polars
+    # columnar path is the classified, corpus-pinned fallback: kernel absent or
+    # declining, an older native without v2 (where the kernel is 1.65x-2.25x its
+    # wall), or the GOLDENMATCH_GOLDEN_FUSED=0 kill-switch. Pinned by
+    # test_survivorship_conformance::test_default_route_for_zero_config_rules
+    # (every eligible corpus case through the pipeline router, kernel calls
+    # counted, v2 loaded and hidden) and test_pipeline_fused_golden's
+    # zero-config route tests. Golden output keeps the polars path's dtypes and
+    # column order; the cluster confidence now matches merge_field / the batch
+    # builder bit for bit (the polars mean was 1 ulp off on ~2% of clusters
+    # locally at 100k). Local sanity (M-series, 5 fresh runs): golden stage
+    # 0.091 -> 0.051 s at 100k, 0.175 -> 0.080 s at 300k; whole dedupe within
+    # noise. Every default golden path now asks survivorship-core.
     detail: >-
       three-golden-record-implementations (resolved) made Python's core.golden the single
       Python owner, and the identity rollup delegates to it. Across engines the strategy

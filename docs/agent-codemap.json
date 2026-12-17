@@ -3546,6 +3546,7 @@
             "_build_provenance_records",
             "_factorize_codes",
             "_factorize_with_map",
+            "_fused_owns_fast_path",
             "_gather_with_nulls",
             "_is_internal",
             "_most_recent_order_safe_dtypes",
