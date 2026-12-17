@@ -2,6 +2,18 @@
 
 All notable changes to GoldenCheck will be documented in this file.
 
+## [3.7.0](https://github.com/benseverndev-oss/goldenmatch/compare/goldencheck-v3.6.0...goldencheck-v3.7.0) (2026-12-17)
+
+
+### Features
+
+* **ts:** route goldencheck's five checks to goldencheck-core through wasm ([#3457](https://github.com/benseverndev-oss/goldenmatch/issues/3457)) ([9a017b8](https://github.com/benseverndev-oss/goldenmatch/commit/9a017b8b9531320cd67f253cf6b1bd59d83955e6))
+
+
+### Bug fixes
+
+* **ts:** goldencheck age reference date and drift Cramer's V match Python ([#3465](https://github.com/benseverndev-oss/goldenmatch/issues/3465)) ([a63fca2](https://github.com/benseverndev-oss/goldenmatch/commit/a63fca2ae3166073c37458b56c13b43058666499))
+
 ## [Unreleased]
 
 ## [3.6.0] - 2026-09-24
