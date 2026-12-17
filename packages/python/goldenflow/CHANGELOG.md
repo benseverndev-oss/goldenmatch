@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.4.0](https://github.com/benseverndev-oss/goldenmatch/compare/goldenflow-v2.3.0...goldenflow-v2.4.0) (2026-12-17)
+
+
+### Features
+
+* **goldenflow:** route dates, phone_digits and phonetic to goldenflow-core by default ([#3462](https://github.com/benseverndev-oss/goldenmatch/issues/3462)) ([c0a82fb](https://github.com/benseverndev-oss/goldenmatch/commit/c0a82fb218f41119e96c15a323698138a911d0ca))
+
+
+### Bug fixes
+
+* **goldenflow:** require goldenflow-native &gt;= 0.29.0 ([#3479](https://github.com/benseverndev-oss/goldenmatch/issues/3479)) ([2643b27](https://github.com/benseverndev-oss/goldenmatch/commit/2643b27936a9cc2aadd6c1502a233ae5da28f0b4))
+
 ## [2.3.0](https://github.com/benseverndev-oss/goldenmatch/compare/goldenflow-v2.2.0...goldenflow-v2.3.0) (2026-12-15)
 
 
