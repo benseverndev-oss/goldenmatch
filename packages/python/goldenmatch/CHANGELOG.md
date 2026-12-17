@@ -4,6 +4,23 @@ All notable changes to GoldenMatch are documented in this file.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follows [Semantic Versioning](https://semver.org/) (strict after v1.0.0).
 
+## [3.26.0](https://github.com/benseverndev-oss/goldenmatch/compare/v3.25.1...v3.26.0) (2026-12-17)
+
+
+### Features
+
+* **fs:** run the default EM iteration in the kernel ([#3441](https://github.com/benseverndev-oss/goldenmatch/issues/3441)) ([78a3f13](https://github.com/benseverndev-oss/goldenmatch/commit/78a3f1362072ca15a1716ad884e85f84666b8681))
+* **survivorship:** merge_field asks survivorship-core ([#3451](https://github.com/benseverndev-oss/goldenmatch/issues/3451)) ([84e0503](https://github.com/benseverndev-oss/goldenmatch/commit/84e0503d3f9f519bdc9beea6f4b49df0c003f985))
+
+
+### Bug fixes
+
+* **golden:** keep the polars fast path exact; polars-free installs build golden through the kernel (D3) ([#3470](https://github.com/benseverndev-oss/goldenmatch/issues/3470)) ([84716c8](https://github.com/benseverndev-oss/goldenmatch/commit/84716c89e112a3ed064594fb3b6bee42f485c183))
+* **goldenmatch:** require goldenmatch-native &gt;= 0.4.0 ([#3480](https://github.com/benseverndev-oss/goldenmatch/issues/3480)) ([2153907](https://github.com/benseverndev-oss/goldenmatch/commit/2153907ea12fb9d998bfa3f697feec6346dcb74d))
+* **identity:** give the golden rollup member sources and dates ([#3450](https://github.com/benseverndev-oss/goldenmatch/issues/3450)) ([e00ac35](https://github.com/benseverndev-oss/goldenmatch/commit/e00ac357760a0ac86e8f096feba561cc8caa827b))
+* **identity:** one deterministic-merge survivor rule, decided in identity-core for every backend ([#3439](https://github.com/benseverndev-oss/goldenmatch/issues/3439)) ([4e8abee](https://github.com/benseverndev-oss/goldenmatch/commit/4e8abee04746f01a04b4f4b9af0ff322db9b2a29))
+* **tests:** stop the from_splink polars-free test poisoning its xdist worker ([#3440](https://github.com/benseverndev-oss/goldenmatch/issues/3440)) ([d97d76f](https://github.com/benseverndev-oss/goldenmatch/commit/d97d76ff6a4de64c7c15c7af87c37927440320b9))
+
 ## [3.25.1](https://github.com/benseverndev-oss/goldenmatch/compare/v3.25.0...v3.25.1) (2026-12-16)
 
 
