@@ -235,7 +235,7 @@ impl Kernel {
             Kernel::EmailNormalize => out.push_str(&email::email_normalize(s)),
             Kernel::EmailCanonical => out.push_str(&email::email_canonical(s)),
             Kernel::NameTransliterate => out.push_str(&names::name_transliterate(s)),
-            Kernel::StripTitles => out.push_str(&names::strip_titles(s)),
+            Kernel::StripTitles => out.push_str(names::strip_titles_str(s)),
             Kernel::StripSuffixes => out.push_str(&names::strip_suffixes(s)),
             Kernel::NameProper => out.push_str(&names::name_proper(s)),
             Kernel::NicknameStandardize => out.push_str(&names::nickname_standardize(s)),

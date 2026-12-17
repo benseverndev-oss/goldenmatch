@@ -16,6 +16,9 @@
  *    of phone_digits / soundex / extract_year makes exactly one column call
  *    each; both outputs (rows AND manifest) equal the pure-TS run. A run that
  *    bypassed the kernel would count 0 and fail.
+ *  - Column crossings against the Python reference: phone_digits, strip_titles
+ *    and null_standardize replay their identifiers_corpus.jsonl rows (plus
+ *    non-string cells) through ONE column call each.
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -176,10 +179,14 @@ describe("default transformDf reaches the kernel (counted) and matches pure TS",
         // one fused cleanup chain (strip .. collapse_whitespace) for each of the
         // five text columns, plus signup_date's date_iso8601
         applyChainJoined: 6,
-        nullStandardize: 5 * n,
+        // one column call per string column, never one per value
+        nullStandardizeColumn: 5,
+        stripTitlesColumn: 2, // first_name / last_name
         buildCanonicalMap: 2, // category_auto_correct on first_name / last_name
         zipNormalize: n,
       });
+      expect(c.counts.nullStandardize ?? 0).toBe(0);
+      expect(c.counts.stripTitles ?? 0).toBe(0);
     });
   }
 
@@ -200,5 +207,46 @@ describe("default transformDf reaches the kernel (counted) and matches pure TS",
 
     expect(comparable(viaKernel)).toEqual(comparable(viaPure));
     expect(c.counts).toMatchObject({ phoneDigitsColumn: 1, applyChainJoined: 1, parseDateColumn: 1 });
+  });
+});
+
+type IdRow = { transform: string; input: string | null; expected: string | boolean | null };
+const ID_CORPUS: IdRow[] = readFileSync(resolve(here, "identifiers_corpus.jsonl"), "utf8")
+  .split("\n")
+  .filter((l) => l.trim().length > 0)
+  .map((l) => JSON.parse(l) as IdRow);
+
+describe("column crossings == the Python reference (identifiers_corpus)", () => {
+  const COLUMN_CALL: Array<[string, keyof FlowWasmBackend]> = [
+    ["phone_digits", "phoneDigitsColumn"],
+    ["strip_titles", "stripTitlesColumn"],
+    ["null_standardize", "nullStandardizeColumn"],
+  ];
+  for (const [op, call] of COLUMN_CALL) {
+    it(`${op}: every corpus row in one ${call} call`, () => {
+      const rows = ID_CORPUS.filter((r) => r.transform === op);
+      expect(rows.length).toBeGreaterThan(5);
+      // non-string cells ride along and keep their slots
+      const inputs: ColumnValue[] = [...rows.map((r) => r.input), 42, true];
+      const expected: ColumnValue[] = [...rows.map((r) => r.expected as ColumnValue), 42, true];
+      const c = counting(embeddedFlowBackend);
+      setFlowWasmBackend(c.backend);
+      expect(runOp(op, inputs)).toEqual(expected);
+      expect(c.counts[call]).toBe(1);
+      // and an all-string column (the no-scatter fast path)
+      const strs = rows.filter((r) => r.input !== null);
+      expect(runOp(op, strs.map((r) => r.input))).toEqual(strs.map((r) => r.expected));
+      expect(c.counts[call]).toBe(2);
+    });
+  }
+
+  it("strip_titles / null_standardize decline on a NUL value and still match pure TS", () => {
+    for (const op of ["strip_titles", "null_standardize"]) {
+      const inputs: ColumnValue[] = ["Dr. A\u0000B", "N/A", " Mrs Jones ", "x\u0000"];
+      const viaKernel = runOp(op, inputs);
+      disableWasm();
+      expect(viaKernel).toEqual(runOp(op, inputs));
+      enableEmbeddedWasm();
+    }
   });
 });

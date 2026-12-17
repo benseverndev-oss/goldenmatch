@@ -6,6 +6,7 @@
 import type { ColumnValue, Row } from "../types.js";
 import { registerTransform } from "./registry.js";
 import { getFlowWasmBackend, type FlowWasmBackend } from "../wasm/backend.js";
+import { mapStringColumn } from "../wasm/column.js";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -157,6 +158,11 @@ export function stripTitlesTs(s: string): string {
 
 function stripTitles(values: readonly ColumnValue[]): ColumnValue[] {
   const backend: FlowWasmBackend | null = getFlowWasmBackend();
+  if (backend !== null) {
+    // One crossing per column; per value only if the column call declines.
+    const res = mapStringColumn(values, (strs) => backend.stripTitlesColumn(strs));
+    if (res !== null) return res;
+  }
   return mapStrings(values, backend ? (s) => backend.stripTitles(s) : stripTitlesTs);
 }
 

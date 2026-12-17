@@ -22,6 +22,7 @@
 import type { ColumnValue } from "../types.js";
 import { registerTransform } from "./registry.js";
 import { getFlowWasmBackend, type FlowWasmBackend } from "../wasm/backend.js";
+import { nullMaskedColumn } from "../wasm/column.js";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -114,6 +115,11 @@ function nullStandardizeTs(s: string): string | undefined {
 
 function nullStandardize(values: readonly ColumnValue[]): ColumnValue[] {
   const backend: FlowWasmBackend | null = getFlowWasmBackend();
+  if (backend !== null) {
+    // One crossing per column, a mask back; per value only if it declines.
+    const res = nullMaskedColumn(values, (strs) => backend.nullStandardizeColumn(strs));
+    if (res !== null) return res;
+  }
   return values.map((v) => {
     if (v === null) return null;
     if (typeof v !== "string") return v;

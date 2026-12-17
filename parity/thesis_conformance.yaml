@@ -109,7 +109,7 @@ default_routing:
     # extract_year run make with no enable call. goldenflow/core stays lean + opt-in.
     runtime_reached_test: packages/typescript/goldenflow/tests/parity/embedded-default.test.ts
     owner_default:
-      - enableEmbeddedWasm  # goldenflow_core default-on (every kernel-backed transform), identical output; zero-config transformDf -14..-17% at 10k-1M rows, phone_digits +7% at 1M (2026-12-17)
+      - enableEmbeddedWasm  # goldenflow_core default-on (every kernel-backed transform), identical output; zero-config transformDf -14..-17% at 10k-1M rows, phone_digits +7% at 1M (2026-12-17); null_standardize/strip_titles column crossings: zero-config a further -22..-28%, phone_digits 0.1% vs pure TS (2026-12-17)
     opt_in: []
 
 # Severity: critical > high > medium > low

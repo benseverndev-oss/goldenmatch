@@ -13,7 +13,7 @@ import { dirname, resolve } from "node:path";
 const dist = resolve(dirname(fileURLToPath(import.meta.url)), "../../dist");
 const require = createRequire(import.meta.url);
 // Must match the key in src/core/wasm/backend.ts.
-const SLOT = Symbol.for("goldenmatch-wasm-runtime:goldenflow.identifiers.v2");
+const SLOT = Symbol.for("goldenmatch-wasm-runtime:goldenflow.identifiers.v3");
 
 const rows = Array.from({ length: 30 }, (_, i) => ({
   name: [" John", "jane  ", "O'Brien", "Mr. Lee"][i % 4],
@@ -44,9 +44,16 @@ for (const [label, load] of [
     assert.equal(zero.rows[1].signup_date, "2021-02-15");
     assert.equal(calls.inferType, 3, `inferType was called ${calls.inferType ?? 0} times, expected 3`);
     assert.ok((calls.applyChainJoined ?? 0) >= 3, "the cleanup chains / date parse did not reach the kernel");
+    // null_standardize crosses once per column, not once per value
+    assert.ok((calls.nullStandardizeColumn ?? 0) >= 1, "null_standardize did not reach the column kernel");
+    assert.equal(calls.nullStandardize ?? 0, 0, "a per-value null_standardize crossing remains");
     const cfg = new flow.TransformEngine({ transforms: [{ column: "phone", ops: ["phone_digits"] }] }).transformDf(rows);
     assert.equal(cfg.rows[0].phone, "5551002000");
     assert.equal(calls.phoneDigitsColumn, 1);
+    const titled = new flow.TransformEngine({ transforms: [{ column: "name", ops: ["strip_titles"] }] }).transformDf(rows);
+    assert.equal(titled.rows[3].name, "Lee");
+    assert.equal(calls.stripTitlesColumn, 1);
+    assert.equal(calls.stripTitles ?? 0, 0, "a per-value strip_titles crossing remains");
     flow.disableWasm();
     assert.equal(globalThis[SLOT] ?? null, null);
   });

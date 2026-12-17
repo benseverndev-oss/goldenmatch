@@ -1,6 +1,8 @@
 //! Arrow shims over goldenflow_core::names. Bytes in, kernel per element,
 //! bytes out; GIL released. All logic lives in the core.
-use crate::util::{map_str_to_bool, map_str_to_str, map_str_to_str_pair, zip_str_to_str};
+use crate::util::{
+    map_str_columnar, map_str_to_bool, map_str_to_str, map_str_to_str_pair, zip_str_to_str,
+};
 use arrow::array::ArrayData;
 use arrow::pyarrow::PyArrowType;
 use goldenflow_core::names;
@@ -51,9 +53,12 @@ pub fn strip_titles_arrow(
     py: Python,
     array: PyArrowType<ArrayData>,
 ) -> PyResult<PyArrowType<ArrayData>> {
-    Ok(PyArrowType(map_str_to_str(py, array.0, |s| {
-        Some(names::strip_titles(s))
-    })?))
+    Ok(PyArrowType(map_str_columnar(
+        py,
+        array.0,
+        |s, buf| buf.push_str(names::strip_titles_str(s)),
+        names::strip_titles,
+    )?))
 }
 
 #[pyfunction]

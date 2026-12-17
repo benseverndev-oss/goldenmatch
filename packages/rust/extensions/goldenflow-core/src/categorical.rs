@@ -65,11 +65,26 @@ pub fn gender_standardize(s: &str) -> String {
 /// passes through as `Some(original)` -- mirrors the Python
 /// `None if key in NULL_VALUES else val` semantics.
 pub fn null_standardize(s: &str) -> Option<String> {
-    let key = category_normalize_key(s);
-    if NULL_VALUES.contains(&key.as_str()) {
+    if is_null_sentinel(s) {
         None
     } else {
         Some(s.to_string())
+    }
+}
+
+/// True iff [`null_standardize`] maps `s` to `None`, without allocating. The
+/// column kernels (`null_standardize_joined` in goldenflow-wasm, the native-flow
+/// arrow kernel) only need this bit: a non-sentinel passes through unchanged, so
+/// the caller keeps its own copy of the value. An ASCII value compares
+/// ASCII-case-insensitively, which equals `to_lowercase` on ASCII; anything else
+/// takes the full Unicode `category_normalize_key` path, so the result is
+/// identical to the allocating form for every input.
+pub fn is_null_sentinel(s: &str) -> bool {
+    let t = s.trim();
+    if t.is_ascii() {
+        NULL_VALUES.iter().any(|v| t.eq_ignore_ascii_case(v))
+    } else {
+        NULL_VALUES.contains(&category_normalize_key(s).as_str())
     }
 }
 
@@ -115,6 +130,41 @@ mod tests {
         // Unrecognized: passes through UNCHANGED (original, not lowercased).
         assert_eq!(gender_standardize("Nonbinary"), "Nonbinary");
         assert_eq!(gender_standardize(""), "");
+    }
+
+    #[test]
+    fn is_null_sentinel_matches_the_allocating_key() {
+        // Every case the allocating `category_normalize_key` lookup decides,
+        // including non-ASCII (the Kelvin sign lowercases to ASCII `k`; dotted
+        // capital I lowercases to two chars), must agree with the fast path.
+        for s in [
+            "N/A",
+            " nUlL ",
+            "NONE",
+            "Na",
+            "NIL",
+            "NaN",
+            "-",
+            "",
+            "   ",
+            "\t-\n",
+            "n/a ",
+            "value",
+            "nulls",
+            "nann",
+            "--",
+            "Ñ/A",
+            "\u{212A}",
+            "İ",
+            "\u{00A0}na\u{00A0}",
+            "\u{2003}",
+            "ＮＵＬＬ",
+        ] {
+            let slow = NULL_VALUES.contains(&category_normalize_key(s).as_str());
+            assert_eq!(is_null_sentinel(s), slow, "{s:?}");
+        }
+        assert!(is_null_sentinel("\u{00A0}na\u{00A0}")); // Unicode whitespace trims
+        assert!(!is_null_sentinel("value"));
     }
 
     #[test]

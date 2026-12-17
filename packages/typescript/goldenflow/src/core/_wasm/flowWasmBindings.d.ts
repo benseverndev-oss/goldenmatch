@@ -184,6 +184,14 @@ export function npi_validate(s: string): boolean;
 
 export function null_standardize(s: string): string | undefined;
 
+/**
+ * `null_standardize` over a NUL-joined column of NON-NULL values, as a
+ * mask: `1` where the value is a null sentinel (the transform yields null),
+ * `0` where it passes through unchanged. Unchanged values are the caller's
+ * own strings, so nothing is decoded on the way back (`Uint8Array` out).
+ */
+export function null_standardize_joined(joined: Uint8Array | number[]): Uint8Array;
+
 export function ordinal_to_int(s: string): number | undefined;
 
 export function pad_left(s: string, width: number, pad: string): string;
@@ -259,6 +267,13 @@ export function strip_middle(s: string): string;
 export function strip_suffixes(s: string): string;
 
 export function strip_titles(s: string): string;
+
+/**
+ * `strip_titles` over a NUL-joined column of NON-NULL values; NUL-joined out.
+ * A lone `strip_titles` (zero-config runs it on every name column) is not a
+ * fusable run of two, so without this it crossed once per value.
+ */
+export function strip_titles_joined(joined: Uint8Array | number[]): string;
 
 export function swift_format(s: string): string | undefined;
 

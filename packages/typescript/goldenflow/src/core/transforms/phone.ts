@@ -9,6 +9,7 @@
 import type { ColumnValue } from "../types.js";
 import { registerTransform } from "./registry.js";
 import { getFlowWasmBackend } from "../wasm/backend.js";
+import { mapStringColumn } from "../wasm/column.js";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -77,41 +78,15 @@ export function phoneDigitsTs(val: string): string {
 /**
  * `phone_digits` routes to the goldenflow-core kernel (one crossing per column)
  * when the WASM backend is active; pure TS otherwise. Non-string cells pass
- * through on both paths. Measured cost (plan step 5d, 1M values, median of 5):
- * pure TS 82 ms, kernel 125 ms. The kernel path is the owner, so it wins on conformity;
- * the remaining gap is the NUL-joined string marshal, not the kernel.
+ * through on both paths. Measured (2026-12-17, 1M values, built package, fresh
+ * processes): transformDf 158 ms kernel vs 158 ms pure TS; the column call alone
+ * is ~60 ms vs ~74 ms for the per-value regex, half of it the output `split`.
  */
 function phoneDigits(values: readonly ColumnValue[]): ColumnValue[] {
   const b = getFlowWasmBackend();
   if (b !== null) {
-    // An all-string column (the usual case) crosses as-is; otherwise only its
-    // string cells cross and the rest keep their slots.
-    let allStrings = true;
-    for (const v of values) {
-      if (typeof v !== "string") {
-        allStrings = false;
-        break;
-      }
-    }
-    if (allStrings) {
-      const res = b.phoneDigitsColumn(values as string[]);
-      if (res !== null && res.length === values.length) return res;
-    } else {
-      const idx: number[] = [];
-      const strs: string[] = [];
-      values.forEach((v, i) => {
-        if (typeof v === "string") {
-          idx.push(i);
-          strs.push(v);
-        }
-      });
-      const res = b.phoneDigitsColumn(strs);
-      if (res !== null && res.length === strs.length) {
-        const out = values.slice();
-        for (let k = 0; k < idx.length; k++) out[idx[k]!] = res[k]!;
-        return out;
-      }
-    }
+    const res = mapStringColumn(values, (strs) => b.phoneDigitsColumn(strs));
+    if (res !== null) return res;
   }
   return values.map((v) => (v === null || typeof v !== "string" ? v : phoneDigitsTs(v)));
 }
