@@ -6,6 +6,10 @@ use goldenmatch_autoconfig_core::{
     extrapolate_pair_count, finalize_strong_id_union, sparse_match_floor, BlockingColumnInput,
     ColumnStats, ExtrapolationInput, PlannerInput, UnionFinalizeInput,
 };
+use goldenmatch_autoconfig_core::{
+    decide_refit, decide_stop, pick_committed, profile_health, refit::ComplexityProfile,
+    CommitInput, RefitInput, StopInput,
+};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
@@ -78,4 +82,39 @@ pub fn autoconfig_finalize_strong_id_union(input_json: &str) -> PyResult<String>
         .map_err(|e| PyValueError::new_err(format!("bad UnionFinalizeInput json: {e}")))?;
     let out = finalize_strong_id_union(&input);
     serde_json::to_string(&out).map_err(|e| PyValueError::new_err(e.to_string()))
+}
+
+/// M3: the controller's refit decision (`HeuristicRefitPolicy.propose` over
+/// `DEFAULT_RULES`). JSON `RefitInput` -> JSON `RefitOutput`
+/// (`satisfied` / `propose` / `need`).
+#[pyfunction]
+pub fn autoconfig_decide_refit(input_json: &str) -> PyResult<String> {
+    let input: RefitInput = serde_json::from_str(input_json)
+        .map_err(|e| PyValueError::new_err(format!("bad RefitInput json: {e}")))?;
+    serde_json::to_string(&decide_refit(&input)).map_err(|e| PyValueError::new_err(e.to_string()))
+}
+
+/// M3: the controller's per-iteration stop check. JSON `StopInput` -> JSON `StopOutput`.
+#[pyfunction]
+pub fn autoconfig_decide_stop(input_json: &str) -> PyResult<String> {
+    let input: StopInput = serde_json::from_str(input_json)
+        .map_err(|e| PyValueError::new_err(format!("bad StopInput json: {e}")))?;
+    serde_json::to_string(&decide_stop(&input)).map_err(|e| PyValueError::new_err(e.to_string()))
+}
+
+/// M3: `RunHistory.pick_committed`. JSON `CommitInput` -> JSON `{"index": i|null}`.
+#[pyfunction]
+pub fn autoconfig_pick_committed(input_json: &str) -> PyResult<String> {
+    let input: CommitInput = serde_json::from_str(input_json)
+        .map_err(|e| PyValueError::new_err(format!("bad CommitInput json: {e}")))?;
+    serde_json::to_string(&pick_committed(&input)).map_err(|e| PyValueError::new_err(e.to_string()))
+}
+
+/// M3: the `ComplexityProfile` health rollup. JSON profile -> JSON
+/// `{"health": ..., "red_reasons": [...]}`.
+#[pyfunction]
+pub fn autoconfig_profile_health(profile_json: &str) -> PyResult<String> {
+    let p: ComplexityProfile = serde_json::from_str(profile_json)
+        .map_err(|e| PyValueError::new_err(format!("bad ComplexityProfile json: {e}")))?;
+    serde_json::to_string(&profile_health(&p)).map_err(|e| PyValueError::new_err(e.to_string()))
 }

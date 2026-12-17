@@ -153,6 +153,12 @@ def test_post_step_receives_full_count_not_sample_on_green(monkeypatch):
     # flaky). The iter-0 GREEN branch rebinds the loop-local `n_rows` to the SAMPLE
     # height at controller line 837 -- the bug's trigger.
     monkeypatch.setattr(ComplexityProfile, "health", lambda self: HealthVerdict.GREEN)
+    # The stop check is owned by autoconfig-core (M3), which computes health
+    # from the profile itself; keep this test on the Python reference so the
+    # patched verdict is the one that drives it.
+    monkeypatch.setattr(
+        "goldenmatch.core.autoconfig_refit_core._kernel", lambda _symbol: None
+    )
 
     # Force sampling: full (1800) > sample (400).
     controller = AutoConfigController(
