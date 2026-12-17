@@ -144,3 +144,76 @@ def render_table(rows: list[dict]) -> str:
             f"{mark.get(r['status'], '?')} ({r['status']})"
         )
     return "\n".join(lines) if lines else "(no differences)"
+
+
+_STRATEGIES = (("f1", "default"), ("f1_probabilistic", "probabilistic"))
+
+
+def _fmt(x: Any) -> str:
+    return f"{x:.4f}" if isinstance(x, (int, float)) else "-"
+
+
+def render_quality_markdown(base: dict, head: dict) -> str:
+    """Markdown F1 / precision / recall table, base vs head, per dataset and
+    strategy (default = zero-config ``dedupe_df``, probabilistic = forced FS).
+    A dataset that errored or was skipped on one side shows ``-`` there."""
+    b_ds = base.get("datasets", {})
+    h_ds = head.get("datasets", {})
+    lines = [
+        "| dataset | strategy | base F1 | head F1 | delta F1 | base P | head P | base R | head R |",
+        "|---|---|---|---|---|---|---|---|---|",
+    ]
+    for name in sorted(set(b_ds) | set(h_ds)):
+        for key, label in _STRATEGIES:
+            b = (b_ds.get(name) or {}).get(key) or {}
+            h = (h_ds.get(name) or {}).get(key) or {}
+            if not b and not h:
+                continue
+            bf, hf = b.get("f1"), h.get("f1")
+            delta = f"{hf - bf:+.4f}" if bf is not None and hf is not None else "-"
+            lines.append(
+                f"| {name} | {label} | {_fmt(bf)} | {_fmt(hf)} | {delta} | "
+                f"{_fmt(b.get('precision'))} | {_fmt(h.get('precision'))} | "
+                f"{_fmt(b.get('recall'))} | {_fmt(h.get('recall'))} |"
+            )
+    return "\n".join(lines)
+
+
+def read_ts_tsv(path: str) -> dict[str, dict[str, float | str]]:
+    """Read the TS evaluate TSV the dispatch workflow writes: one line per dataset,
+    ``name<TAB>precision<TAB>recall<TAB>f1<TAB>wall_s``, or ``name<TAB>error<TAB>msg``.
+    A missing or empty path reads as no rows."""
+    from pathlib import Path
+
+    rows: dict[str, dict[str, float | str]] = {}
+    if not path or not Path(path).exists():
+        return rows
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        parts = line.split("\t")
+        if len(parts) >= 3 and parts[1] == "error":
+            rows[parts[0]] = {"error": parts[2]}
+        elif len(parts) == 5:
+            p, r, f, w = (float(x) for x in parts[1:])
+            rows[parts[0]] = {"precision": p, "recall": r, "f1": f, "wall_s": w}
+    return rows
+
+
+def render_ts_markdown(base: dict, head: dict) -> str:
+    """Markdown table of TS zero-config F1 / P / R / wall, base vs head."""
+    lines = [
+        "| dataset | base F1 | head F1 | delta F1 | base P | head P | base R | head R | base wall s | head wall s |",
+        "|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for name in sorted(set(base) | set(head)):
+        b, h = base.get(name, {}), head.get(name, {})
+        bf, hf = b.get("f1"), h.get("f1")
+        delta = (f"{hf - bf:+.4f}" if isinstance(bf, float) and isinstance(hf, float)
+                 else "-")
+        lines.append(
+            f"| {name} | {_fmt(bf) if 'error' not in b else 'error'} | "
+            f"{_fmt(hf) if 'error' not in h else 'error'} | {delta} | "
+            f"{_fmt(b.get('precision'))} | {_fmt(h.get('precision'))} | "
+            f"{_fmt(b.get('recall'))} | {_fmt(h.get('recall'))} | "
+            f"{_fmt(b.get('wall_s'))} | {_fmt(h.get('wall_s'))} |"
+        )
+    return "\n".join(lines)

@@ -13,6 +13,15 @@ The two scheduled gates that guard ER quality rather than correctness -- `bench-
 > locally; restoring a gate means reverting the deletion PR, which brings the
 > bill back. The sections below describe the gates as they ran.
 
+> **One-off replacement (2026-12-17):** `.github/workflows/autoconfig-quality-dispatch.yml`
+> is `workflow_dispatch`-only on `large-new-64GB` (no schedule, no push trigger).
+> It runs `scripts.autoconfig_quality report --corpus design` on the base and head
+> of a branch plus a TS `goldenmatch-js evaluate` pass, and fails only when a
+> Python F1 drops more than 0.01. Each auto-config ownership PR (M1..M10 of
+> `docs/superpowers/specs/2026-12-16-autoconfig-decision-ownership-design.md`)
+> dispatches it once: `ghx gh workflow run autoconfig-quality-dispatch.yml
+> -R benseverndev-oss/goldenmatch --ref <branch>`.
+
 > Extracted from the root `CLAUDE.md` so it is read when relevant rather than
 > loaded into every session. Linked from the map at the bottom of that file.
 

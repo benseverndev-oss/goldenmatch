@@ -1386,6 +1386,8 @@ jobs:
           workspaces: packages/rust/extensions/native
       - name: Build native ext (reference mode -> gate runs on the native path)
         run: uv run python scripts/build_native.py
+      - name: Harness unit tests (corpus selection, compare, tables)
+        run: uv run python -m pytest -q scripts/autoconfig_quality/tests/test_diff.py scripts/autoconfig_quality/tests/test_main_cap.py
       - name: Run auto-config quality gate
         shell: bash
         env:
