@@ -442,6 +442,65 @@ def test_detects_correlation_break():
     assert f.metadata["drift_type"] == "correlation_break"
 
 
+def test_cramers_v_strong_to_weak_reports_break():
+    """A strong Cramer's V that collapses to weak must report a break.
+
+    Regression: the drift path read ``_cramers_v(...).value``, which is ``None``
+    below the moderate cutoff, so the strongest possible drop (strong -> weak)
+    was skipped as "not computable" and reported nothing.
+    """
+    entry = CorrelationEntry(
+        columns=["a", "b"], measure="cramers_v", value=0.95, strength="strong",
+    )
+    baseline = _make_baseline(correlations=[entry])
+    # 3x3 with every cell populated equally: V == 0 (independent).
+    a = [x for x in ["p", "q", "r"] for _ in range(3)] * 10
+    b = ["u", "v", "w"] * 30
+    df = pl.DataFrame({"a": a, "b": b})
+
+    findings = [f for f in run_drift_checks(df, baseline) if f.check == "correlation_break"]
+    assert len(findings) == 1
+    f = findings[0]
+    assert f.severity == Severity.WARNING
+    assert f.metadata["current_value"] < 0.4
+    assert f.metadata["drop"] > 0.1
+
+
+def test_negative_pearson_strong_to_weak_reports_break():
+    """A strong NEGATIVE correlation that weakens must report a break.
+
+    Strength is classified on |r| (``_strength``), so the drop is measured on
+    magnitude too: baseline -0.95 -> current ~0 is a 0.95 drop, not -0.95.
+    """
+    entry = CorrelationEntry(
+        columns=["x", "y"], measure="pearson", value=-0.95, strength="strong",
+    )
+    baseline = _make_baseline(correlations=[entry])
+    rng = _rng()
+    df = pl.DataFrame({
+        "x": rng.normal(0, 1, 300).tolist(),
+        "y": rng.normal(0, 1, 300).tolist(),
+    })
+
+    findings = [f for f in run_drift_checks(df, baseline) if f.check == "correlation_break"]
+    assert len(findings) == 1
+    assert findings[0].metadata["drop"] > 0.1
+
+
+def test_strong_correlation_held_reports_no_break():
+    """No break when a strong negative correlation holds (sign is not a drop)."""
+    entry = CorrelationEntry(
+        columns=["x", "y"], measure="pearson", value=-0.95, strength="strong",
+    )
+    baseline = _make_baseline(correlations=[entry])
+    rng = _rng()
+    x = rng.normal(0, 1, 300).tolist()
+    df = pl.DataFrame({"x": x, "y": [-2.0 * v + rng.normal(0, 0.1) for v in x]})
+
+    findings = [f for f in run_drift_checks(df, baseline) if f.check == "correlation_break"]
+    assert findings == []
+
+
 # ---------------------------------------------------------------------------
 # Semantic checks
 # ---------------------------------------------------------------------------

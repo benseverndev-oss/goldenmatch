@@ -5,8 +5,8 @@
  *   before today in the first other date column that has one
  *   (`age_validation._reference_date`), not at today.
  * - The drift detector's Cramer's V: Python's drift `_compute_correlation` reads
- *   `_cramers_v(...).value` (Yates for 2x2, Bergsma-Wicher bias correction,
- *   rounded, null when weak); TS used an uncorrected V.
+ *   `_cramers_v_value` (Yates for 2x2, Bergsma-Wicher bias correction,
+ *   rounded; weak values included since the strong-to-weak break fix, null\n *   only when undefined); TS used an uncorrected V.
  *
  * Vectors are emitted by the Python reference
  * (`packages/python/goldencheck/scripts/gen_check_kernel_vectors_js.py`,

@@ -9848,6 +9848,7 @@
           "purpose": "Correlation analyzer — Pearson (numeric-numeric) and Cramer's V (categorical-categorical).",
           "defines": [
             "_cramers_v",
+            "_cramers_v_value",
             "_pearson_entry",
             "_strength",
             "analyze_correlations"

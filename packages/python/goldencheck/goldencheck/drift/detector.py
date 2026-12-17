@@ -17,7 +17,7 @@ from goldencheck._polars_lazy import pl
 from goldencheck.baseline._ks import kstest as _owned_kstest
 from goldencheck.baseline._owned_stats import chi2_gof as _owned_chi2_gof
 from goldencheck.baseline._owned_stats import pearson_r as _owned_pearson_r
-from goldencheck.baseline.correlation import _cramers_v
+from goldencheck.baseline.correlation import _cramers_v_value
 from goldencheck.baseline.models import BaselineProfile
 from goldencheck.baseline.patterns import _induce_column_grammars
 from goldencheck.baseline.semantic import infer_semantic_types
@@ -637,9 +637,14 @@ def _check_correlations(df: pl.DataFrame, baseline: BaselineProfile) -> list[Fin
         if current_value is None:
             continue
 
-        # correlation_break: WARNING if strong correlation drops > 0.1
-        if base_entry.strength == "strong" and (base_entry.value - current_value) > _CORR_DROP_THRESHOLD:
-            drop = base_entry.value - current_value
+        # correlation_break: WARNING if a strong correlation's MAGNITUDE drops by
+        # more than _CORR_DROP_THRESHOLD. Magnitude, because strength is classified
+        # on |value| (baseline `_strength`) and `new_correlation` below fires on
+        # |r| >= _CORR_STRONG_THRESHOLD: a strong -0.95 that decays to ~0 is a
+        # 0.95 drop, not -0.95. A strong-to-weak drop always clears the bar
+        # (strong >= 0.7, weak < 0.4).
+        drop = abs(base_entry.value) - abs(current_value)
+        if base_entry.strength == "strong" and drop > _CORR_DROP_THRESHOLD:
             findings.append(Finding(
                 severity=Severity.WARNING,
                 column=col_a,
@@ -734,8 +739,10 @@ def _compute_correlation(
             return None
 
     if measure == "cramers_v":
-        entry = _cramers_v(df, col_a, col_b)
-        return entry.value if entry is not None else None
+        # The raw value, weak included: `_cramers_v` returns None below the
+        # moderate cutoff, which used to hide exactly the strong-to-weak break.
+        v = _cramers_v_value(df, col_a, col_b)
+        return round(v, 6) if v is not None else None
 
     return None
 
