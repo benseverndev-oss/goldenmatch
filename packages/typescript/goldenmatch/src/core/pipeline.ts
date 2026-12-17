@@ -59,6 +59,11 @@ export interface DedupeOptions {
   readonly derivedDataset?: string;
   /** Collects this run's notices for its summary (ADR 0071). */
   readonly runContext?: RunContext;
+  /** Receives the row count of every block each blocked matchkey builds (the
+   *  auto-config controller's `BlockingProfile` input). Called once per
+   *  `buildBlocks`, so the last blocked matchkey wins, as Python's emitter does.
+   *  Unset (every non-controller run) costs nothing. */
+  readonly onBlockSizes?: (sizes: readonly number[]) => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -473,6 +478,7 @@ export async function runDedupePipeline(
     } else if (mk.type === "weighted") {
       // Phase 2: weighted fuzzy matching — block then score
       const blocks = buildBlocks(processed, blockingConfig, blockingStats);
+      options?.onBlockSizes?.(blocks.map((b) => b.rows.length));
 
       const pairs = scoreBlocksSequential(blocks, mk, matchedPairKeys, {
         acrossFilesOnly,
@@ -485,6 +491,7 @@ export async function runDedupePipeline(
     } else {
       // Phase 2b: genuine Fellegi-Sunter training + blocked scoring.
       const blocks = buildBlocks(processed, blockingConfig, blockingStats);
+      options?.onBlockSizes?.(blocks.map((b) => b.rows.length));
       const probabilistic = scoreProbabilisticBlocks(
         processed,
         blocks,

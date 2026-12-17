@@ -181,6 +181,45 @@ export function makeBlockingProfile(p: Partial<BlockingProfile> = {}): BlockingP
   };
 }
 
+/** q-th percentile of a sorted list: `xs[ceil(q*n) - 1]`, clamped. Python
+ *  `blocker._percentile`, so both surfaces grade the same block sizes alike. */
+export function sortedPercentile(xs: readonly number[], q: number): number {
+  if (xs.length === 0) return 0;
+  const idx = Math.max(0, Math.min(xs.length - 1, Math.ceil(q * xs.length) - 1));
+  return xs[idx]!;
+}
+
+/** A measured `BlockingProfile` from the rows-per-block of one blocking pass.
+ *  Python `blocker._emit_blocking_profile`: comparisons are within-block pairs,
+ *  the reduction is against all `nRows` choose 2. */
+export function blockingProfileFromSizes(
+  nRows: number,
+  sizes: readonly number[],
+  maxBlockSize: number,
+): BlockingProfile {
+  const sorted = [...sizes].sort((a, b) => a - b);
+  let total = 0;
+  let singletons = 0;
+  let oversized = 0;
+  for (const s of sorted) {
+    total += (s * (s - 1)) / 2;
+    if (s === 1) singletons += 1;
+    if (s > maxBlockSize) oversized += 1;
+  }
+  const maxPairs = (nRows * (nRows - 1)) / 2;
+  return makeBlockingProfile({
+    nBlocks: sorted.length,
+    totalComparisons: total,
+    reductionRatio: 1 - total / Math.max(1, maxPairs),
+    blockSizesP50: sortedPercentile(sorted, 0.5),
+    blockSizesP95: sortedPercentile(sorted, 0.95),
+    blockSizesP99: sortedPercentile(sorted, 0.99),
+    blockSizesMax: sorted.length > 0 ? sorted[sorted.length - 1]! : 0,
+    singletonBlockCount: singletons,
+    oversizedBlockCount: oversized,
+  });
+}
+
 /** Blocking-skew RED thresholds. Parity with the Python
  *  `complexity_profile._LARGEST_BLOCK_*` constants -- both surfaces must grade
  *  the same profile identically. */

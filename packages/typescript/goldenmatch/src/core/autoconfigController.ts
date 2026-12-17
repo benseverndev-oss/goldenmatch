@@ -17,7 +17,8 @@
  * Edge-safe: no `node:` imports.
  */
 
-import type { GoldenMatchConfig, Row, ScoredPair } from "./types.js";
+import type { ClusterInfo, GoldenMatchConfig, Row, ScoredPair } from "./types.js";
+import { clusterTransitivityRate } from "./transitivity.js";
 import {
   type ComplexityProfile,
   type StopReason as StopReasonType,
@@ -31,6 +32,7 @@ import {
   makeDataProfile,
   makeProfileMeta,
   makeScoringProfile,
+  blockingProfileFromSizes,
 } from "./complexityProfile.js";
 import {
   RunHistory,
@@ -406,9 +408,14 @@ export class AutoConfigController {
     let blocking = makeBlockingProfile();
     let cluster = makeClusterProfile();
     try {
-      const result = await runDedupePipeline(sample, config);
+      let blockSizes: readonly number[] | null = null;
+      const result = await runDedupePipeline(sample, config, {
+        onBlockSizes: (sizes) => {
+          blockSizes = sizes;
+        },
+      });
       scoring = this._scoringFromPairs(result.scoredPairs, config);
-      blocking = this._blockingFromResult(sample.length, result.scoredPairs);
+      blocking = this._blockingFromResult(sample.length, result.scoredPairs, blockSizes, config);
       cluster = this._clusterFromResult(result.clusters);
     } catch (err) {
       // Re-throw so the controller records an error entry.
@@ -482,28 +489,30 @@ export class AutoConfigController {
   private _blockingFromResult(
     nRows: number,
     pairs: readonly ScoredPair[],
+    blockSizes: readonly number[] | null,
+    config: GoldenMatchConfig,
   ): ReturnType<typeof makeBlockingProfile> {
-    // We don't have direct access to block stats from runDedupePipeline.
-    // Use pair count as a coarse proxy for total comparisons; reductionRatio
-    // estimates how many of the N*(N-1)/2 possible pairs were excluded.
-    const possible = (nRows * (nRows - 1)) / 2;
-    const totalCmp = Math.max(1, pairs.length);
-    const reduction = possible > 0 ? 1 - totalCmp / possible : 0;
-    return makeBlockingProfile({
-      nBlocks: Math.max(1, Math.floor(nRows / Math.max(1, totalCmp))),
-      totalComparisons: totalCmp,
-      reductionRatio: Math.max(0, Math.min(1, reduction)),
-      blockSizesP50: 1,
-      blockSizesP95: 1,
-      blockSizesP99: 1,
-      blockSizesMax: 1,
-      singletonBlockCount: 0,
-      oversizedBlockCount: 0,
-    });
+    if (blockSizes === null) {
+      // No blocked matchkey ran (exact-only config): Python's emitter never
+      // fires either. Keep a neutral profile sized from the pair count.
+      const possible = (nRows * (nRows - 1)) / 2;
+      const totalCmp = Math.max(1, pairs.length);
+      const reduction = possible > 0 ? 1 - totalCmp / possible : 0;
+      return makeBlockingProfile({
+        nBlocks: Math.max(1, Math.floor(nRows / Math.max(1, totalCmp))),
+        totalComparisons: totalCmp,
+        reductionRatio: Math.max(0, Math.min(1, reduction)),
+        blockSizesP50: 1,
+        blockSizesP95: 1,
+        blockSizesP99: 1,
+        blockSizesMax: 1,
+      });
+    }
+    return blockingProfileFromSizes(nRows, blockSizes, config.blocking?.maxBlockSize ?? 5000);
   }
 
   private _clusterFromResult(
-    clusters: ReadonlyMap<number, { members: readonly number[]; size: number }>,
+    clusters: ReadonlyMap<number, ClusterInfo>,
   ): ReturnType<typeof makeClusterProfile> {
     const sizes: number[] = [];
     let max = 0;
@@ -519,7 +528,7 @@ export class AutoConfigController {
       clusterSizeP50: p50,
       clusterSizeP99: p99,
       clusterSizeMax: max,
-      transitivityRate: 1.0,  // tracked at union-find level; approximate as healthy
+      transitivityRate: clusterTransitivityRate(clusters),
       oversizedClusterCount: 0,
     });
   }

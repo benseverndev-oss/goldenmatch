@@ -54,6 +54,23 @@ export interface ClusterWasmBackend {
     edges: readonly (readonly [number, number, number])[],
     size: number,
   ): ClusterConfidenceTuple;
+
+  /**
+   * In-cluster triangle agreement (cluster-core `transitivity_rate`): clusters as
+   * CSR (`offsets` into `members`), in-cluster edges as parallel arrays with
+   * `edgesA < edgesB`. Optional so a backend registered by an older bundle still
+   * satisfies the slot; `clusterTransitivityRate` falls back to pure TS then.
+   */
+  transitivityRate?(
+    offsets: Uint32Array,
+    members: Int32Array,
+    edgesA: Int32Array,
+    edgesB: Int32Array,
+    edgesW: Float64Array,
+    threshold: number,
+    maxSamples: number,
+    seed: number,
+  ): number;
 }
 
 const _slot = kernelSlot<ClusterWasmBackend>("cluster");
