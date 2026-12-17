@@ -4,6 +4,14 @@ All notable changes to goldenmatch-js are documented in this file.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follows [Semantic Versioning](https://semver.org/) (strict after v1.0.0).
 
+## [2.1.1](https://github.com/benseverndev-oss/goldenmatch/compare/goldenmatch-js-v2.1.0...goldenmatch-js-v2.1.1) (2026-12-17)
+
+
+### Performance
+
+* **survivorship:** decide allocates nothing on the hot path ([#3507](https://github.com/benseverndev-oss/goldenmatch/issues/3507)) ([3ce07de](https://github.com/benseverndev-oss/goldenmatch/commit/3ce07de044e5db9612f616c83d35372e040c18b7))
+* **ts:** graph-core components cross back as an Int32Array, not JSON ([#3504](https://github.com/benseverndev-oss/goldenmatch/issues/3504)) ([faaaad3](https://github.com/benseverndev-oss/goldenmatch/commit/faaaad3140612570c9bf5bd3200f4eb4f1e850c1))
+
 ## [2.1.0](https://github.com/benseverndev-oss/goldenmatch/compare/goldenmatch-js-v2.0.0...goldenmatch-js-v2.1.0) (2026-12-17)
 
 
