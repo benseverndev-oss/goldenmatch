@@ -694,6 +694,18 @@ weaknesses:
     # golden_fused's Python wrapper (sort, factorize, per-cluster confidence mean,
     # gather) is trimmed to within noise; the kernel itself is ~20% of its stage
     # wall.
+    # D3 option A (wrapper trimmed): the wrapper sorts only the two key columns
+    # and reads user columns through that permutation (no wide gather);
+    # golden_fused_v2 takes text in original row order, derives string codes in
+    # Rust (no dictionary encode), resolves independent columns on scoped threads
+    # and returns Arrow arrays; the cluster confidence is a numpy fold
+    # bit-identical to the builtin sum. Output identical (values and
+    # confidences). Measured locally (M-series Mac, bench script child, 5 fresh
+    # runs, zero-config rules): golden stage 0.173 -> 0.071 s at 300k (polars
+    # path 0.171 s), 0.071 -> 0.048 s at 100k (polars 0.088 s); stage RSS delta
+    # -34% at 300k. With an older goldenmatch-native (no v2) the Python trim alone
+    # gives 0.158 s at 300k. The 1M / 5M verdict needs the 64 GB runner
+    # (golden-default-route); the default stays polars until it shows parity.
     detail: >-
       three-golden-record-implementations (resolved) made Python's core.golden the single
       Python owner, and the identity rollup delegates to it. Across engines the strategy

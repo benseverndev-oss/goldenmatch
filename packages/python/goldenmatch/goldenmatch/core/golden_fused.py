@@ -318,20 +318,149 @@ def _is_internal(col: str) -> bool:
     return _gi(col)
 
 
-def _native_golden_symbol() -> Any | None:
+def _native_golden_symbol(name: str = "golden_fused") -> Any | None:
     # Narrow catch (cf. fused_match._match_fused_symbol): a missing/unbuilt
     # extension is an ImportError; a not-yet-published symbol is an
     # AttributeError. Anything else is a real loader bug and should surface, not
-    # degrade to a silent decline.
+    # degrade to a silent decline. ``golden_fused_v2`` (text in original row
+    # order, codes derivable in Rust, Arrow results) is newer than
+    # ``golden_fused``: an older goldenmatch-native lacks it and the wrapper
+    # keeps calling ``golden_fused``.
     try:
         from goldenmatch.core._native_loader import native_module
 
-        return getattr(native_module(), "golden_fused", None)
+        return getattr(native_module(), name, None)
     except (ImportError, AttributeError):
         return None
 
 
-def _gather_with_nulls(series: pl.Series, idx: list[int]) -> pl.Series:
+def _py_float_sum(cols: list[Any], n: int) -> Any:
+    """Elementwise ``sum(col[k] for col in cols)`` over float64 numpy arrays,
+    bit-identical to the builtin ``sum`` on the same Python floats.
+
+    The builtin is not a plain left-to-right add on every supported Python:
+    from 3.12 it sums floats with Neumaier compensation (CPython
+    ``builtin_sum_impl``), and 3.11 adds left to right. Both start from ``0``
+    (``0 + x == x`` exactly, and an empty sum is ``0``), which the zeros start
+    reproduces.
+    """
+    import sys
+
+    import numpy as np
+
+    total = np.zeros(n, dtype=np.float64)
+    if sys.version_info < (3, 12):
+        for x in cols:
+            total = total + x
+        return total
+    comp = np.zeros(n, dtype=np.float64)
+    for x in cols:
+        t = total + x
+        comp = comp + np.where(np.abs(total) >= np.abs(x), (total - t) + x, (x - t) + total)
+        total = t
+    # CPython adds the compensation only when it is nonzero and finite.
+    return np.where((comp != 0.0) & np.isfinite(comp), total + comp, total)
+
+
+def _single_array(arr: Any) -> Any:
+    """One contiguous ``pa.Array`` from an Array / ChunkedArray."""
+    import pyarrow as pa
+
+    if isinstance(arr, pa.ChunkedArray):
+        # combine_chunks returns an Array on some pyarrow versions and a
+        # single-chunk ChunkedArray on others -- normalize to one Array.
+        arr = arr.combine_chunks()
+        if isinstance(arr, pa.ChunkedArray):
+            arr = arr.chunk(0) if arr.num_chunks else pa.array([], type=arr.type)
+    return arr
+
+
+def _sorted_multi_member_perm(fr: Any, sort_cols: list[str]) -> Any | None:
+    """Row positions of ``fr`` in ``(__cluster_id__, __row_id__)`` order with
+    singleton clusters dropped, as an int64 numpy array -- or ``None`` to decline
+    (a null cluster id, which the reference handles and this path does not).
+
+    The sort runs on the two key columns only (a stable ``sort_indices``, nulls
+    first as on both frame lanes); the size > 1 filter is a numpy run-length
+    mask over the sorted cluster ids. Nothing wide is gathered here: the user
+    columns stay in their original order and are read through this permutation.
+    """
+    import numpy as np
+    import pyarrow as pa
+    import pyarrow.compute as pc
+
+    from goldenmatch.core.frame import (
+        _ARROW_SORT_KEY_SUFFIX,
+        _ARROW_SORT_OPTIONS,
+        PolarsFrame,
+    )
+
+    def _key(name: str) -> Any:
+        if isinstance(fr, PolarsFrame):
+            arr = fr.native.get_column(name).to_arrow()
+        else:
+            arr = fr.native.column(name)
+        return pc.cast(_single_array(arr), pa.int64())
+
+    keys = {c: _key(c) for c in sort_cols}
+    if keys["__cluster_id__"].null_count:
+        return None
+    idx = pc.sort_indices(
+        pa.table(keys),
+        sort_keys=[(c, *_ARROW_SORT_KEY_SUFFIX) for c in sort_cols],
+        **_ARROW_SORT_OPTIONS,
+    ).to_numpy()
+    if len(idx) == 0:
+        return idx.astype(np.int64)
+    cid = keys["__cluster_id__"].to_numpy()[idx]
+    starts = np.flatnonzero(np.concatenate(([True], cid[1:] != cid[:-1])))
+    sizes = np.diff(np.append(starts, len(cid)))
+    if (sizes > 1).all():
+        return idx.astype(np.int64, copy=False)
+    return idx[np.repeat(sizes > 1, sizes)].astype(np.int64, copy=False)
+
+
+class _SortedView:
+    """``fr`` in kernel order (``perm``), materialized a column set at a time.
+
+    The default config reads no sorted column beyond the two keys, so nothing
+    wide is gathered; a side channel (``__source__``, a date column, quality
+    weights, pair-score edges, provenance) gathers just the columns it reads.
+    ``sub(cols)`` returns a real seam Frame, so the channel builders keep their
+    lane dispatch unchanged.
+    """
+
+    def __init__(self, fr: Any, perm: Any) -> None:
+        self._fr = fr
+        self._perm = perm
+        self._cache: dict[tuple[str, ...], Any] = {}
+        self.columns = list(fr.columns)
+        self.height = len(perm)
+
+    def sub(self, cols: list[str]) -> Any:
+        from goldenmatch.core.frame import PolarsFrame, to_frame
+
+        key = tuple(cols)
+        got = self._cache.get(key)
+        if got is None:
+            native = self._fr.native
+            if isinstance(self._fr, PolarsFrame):
+                got = to_frame(native.select(list(cols))[pl.Series(self._perm)])
+            else:
+                import pyarrow as pa
+
+                got = to_frame(native.select(list(cols)).take(pa.array(self._perm)))
+            self._cache[key] = got
+        return got
+
+    def column(self, name: str) -> Any:
+        return self.sub([name]).column(name)
+
+    def full(self) -> Any:
+        return self.sub(self.columns)
+
+
+def _gather_with_nulls(series: pl.Series, idx: Any) -> pl.Series:
     """Gather ``series`` at positional ``idx`` (per output cluster), mapping the
     ``-1`` sentinel to null while preserving the source column's native dtype."""
     idx_s = pl.Series("__idx__", idx, dtype=pl.Int64)
@@ -540,42 +669,30 @@ def run_golden_fused_arrow(
     _is_pl = isinstance(fr, PolarsFrame)
 
     # Spec 4.3: within-cluster members must be __row_id__-ascending for the
-    # kernel's first-occurrence tie-breaks to match the reference.
+    # kernel's first-occurrence tie-breaks to match the reference. ``perm`` is
+    # that order (singletons dropped, mirroring _multi_df_from_frames' size > 1
+    # filter); the frame itself is never gathered wide (see _SortedView).
     sort_cols = ["__cluster_id__", "__row_id__"] if "__row_id__" in fr.columns else ["__cluster_id__"]
     from goldenmatch.core.bench import stage as _bench_stage
     with _bench_stage("golden_fused_sort_filter"):
-        if _is_pl:
-            _sdf_native = fr.native.sort(sort_cols)
-            # Drop singletons (size <= 1), mirroring _multi_df_from_frames'
-            # size > 1 filter. The window filter preserves the sort order.
-            _sdf_native = _sdf_native.filter(pl.len().over("__cluster_id__") > 1)
-            sdf = to_frame(_sdf_native)
-        else:
-            sdf = fr.sort(sort_cols)
-            # Sorted input -> run_lengths gives per-cluster sizes in order; the
-            # repeated size>1 mask is the window filter's arrow twin.
-            _sizes = sdf.run_lengths("__cluster_id__")
-            if any(sz <= 1 for sz in _sizes):
-                import pyarrow as pa
+        perm = _sorted_multi_member_perm(fr, sort_cols)
+    if perm is None:
+        return None
+    sdf = _SortedView(fr, perm)
 
-                _mask: list[bool] = []
-                for sz in _sizes:
-                    _mask.extend([sz > 1] * sz)
-                sdf = to_frame(sdf.native.filter(pa.array(_mask)))
-
-    user_cols = [c for c in sdf.columns if not _is_internal(c) and c != "__cluster_id__"]
+    user_cols = [c for c in fr.columns if not _is_internal(c) and c != "__cluster_id__"]
 
     if sdf.height == 0 or not user_cols:
         # Nothing to build -- an empty golden frame with the expected columns.
         if _is_pl:
-            empty = {c: pl.Series(c, [], dtype=sdf.native[c].dtype) for c in user_cols}
+            empty = {c: pl.Series(c, [], dtype=fr.native[c].dtype) for c in user_cols}
             empty["__cluster_id__"] = pl.Series("__cluster_id__", [], dtype=pl.Int64)
             empty["__golden_confidence__"] = pl.Series("__golden_confidence__", [], dtype=pl.Float64)
             empty_df: Any = pl.DataFrame(empty)
         else:
             import pyarrow as pa
 
-            _tbl = sdf.native
+            _tbl = fr.native
             _arrays = [pa.array([], type=_tbl.schema.field(c).type) for c in user_cols]
             _names = list(user_cols)
             _arrays += [pa.array([], type=pa.int64()), pa.array([], type=pa.float64())]
@@ -684,62 +801,60 @@ def run_golden_fused_arrow(
                     (int(ov_cid), ci, _GOLDEN_STRATEGY_IDS[ov_rule.strategy])
                 )
 
+    import numpy as np
     import pyarrow as pa
-
-    def _col_i64_arrow(name: str) -> Any:
-        if _is_pl:
-            return sdf.native.get_column(name).cast(pl.Int64).to_arrow()
-        import pyarrow.compute as pc
-
-        return pc.cast(sdf.native.column(name).combine_chunks(), pa.int64())
+    import pyarrow.compute as _pc_fac
 
     n = sdf.height
-    if "__row_id__" in sdf.columns:
-        row_ids_arr = _col_i64_arrow("__row_id__")
+    perm_arr = pa.array(perm)
+
+    def _key_i64(name: str) -> Any:
+        arr = fr.column(name).to_arrow()
+        return _pc_fac.cast(_single_array(arr), pa.int64()).take(perm_arr)
+
+    if "__row_id__" in fr.columns:
+        row_ids_arr = _key_i64("__row_id__")
     else:
         row_ids_arr = pa.array(range(n), type=pa.int64())
-    cluster_ids_arr = _col_i64_arrow("__cluster_id__")
+    cluster_ids_arr = _key_i64("__cluster_id__")
 
-    # Build the comparable keys per column from the RAW Python values:
+    # golden_fused_v2 reads the text columns in their ORIGINAL row order through
+    # ``perm`` and can derive a string column's codes itself; an older native
+    # wheel has only golden_fused, which needs both gathered into kernel order.
+    fn_v2 = _native_golden_symbol("golden_fused_v2")
+
+    # Build the comparable keys per column from the RAW values, in the frame's
+    # original row order (``perm`` maps kernel order onto it):
     #   text = Python `str(v)` (byte-identical to the reference's `str(v)`;
     #          polars' Utf8 cast can format numbers/dates differently),
-    #   code = `_factorize_codes(v)` (raw-value equality, the grouping key for
-    #          the short-circuit / majority / unanimous).
-    # Codes are passed for EVERY column (the universal short-circuit needs them),
-    # text only matters for most_complete/longest_value but is cheap to carry.
+    #   code = raw-value equality, the grouping key for the short-circuit /
+    #          majority / unanimous. The kernel compares codes only for equality
+    #          within a cluster, so the code NUMBERING is free: factorizing the
+    #          unsorted column and gathering the codes decides exactly what
+    #          factorizing the sorted column did.
     text_cols: list[Any] = []
     code_cols: list[Any] = []
     # Per-column raw value -> code map (Stage 6): reused by the conditional
     # predicate lowering's `code_of` so a `when:` literal resolves to the SAME
     # code space as the referenced column's factorized winner value.
     col_maps: dict[str, dict] = {}
-    # Stage-1 factorization: produce the per-column integer code array (grouping
-    # key for equality/majority/unanimous; null -> -1) + the raw-value->code map
-    # (col_maps, for conditional predicate lowering) + the text array (str form,
-    # for longest_value/most_complete tie-breaks).
     #
     # STRING columns (the FS hot path -- dedupe_df pre-casts every user column to
-    # Utf8) take the arrow-native route: pyarrow.compute.dictionary_encode does
-    # the factorization in C. It is BYTE-IDENTICAL to the Python reference
-    # _factorize_with_map -- pyarrow builds the dictionary in first-appearance
-    # order, so the codes match exactly, and nulls become the -1 sentinel via
-    # fill_null (verified across nulls / repeats / string-numerics). str(v) == v
-    # for strings, so `text` is the column itself. This drops the ~N*user_cols
-    # Python .to_list() + str() + dict-factorize (measured ~7-8s / 5M).
+    # Utf8) take the arrow-native route: str(v) == v, so `text` is the column
+    # itself. Their codes come from pyarrow.compute.dictionary_encode (C,
+    # byte-equality grouping, nulls -> -1) -- or, under golden_fused_v2 with no
+    # conditional rules, from the kernel itself (byte equality within each
+    # cluster span), which drops the encode entirely.
     #
     # NON-STRING columns (file-based dedupe with native dtypes) keep the exact
     # Python str() formatting -- pyarrow's string cast diverges from Python str()
     # for floats/bools/etc., so that path stays on the reference loop.
     # col_maps (raw value -> code) is read ONLY by the conditional predicate
     # lowering's _code_of (Stage 6); with no list-form field_rules there are no
-    # conditionals and it is never consulted. Building it means a Python dict of
-    # size = #distinct values -- ~N for high-cardinality columns (name/email),
-    # i.e. the same O(N) Python work dictionary_encode just moved into C. So build
-    # it ONLY when conditionals exist; otherwise skip and use the map-less factor.
+    # conditionals and it is never consulted, so it is built only then.
     _needs_col_maps = any(isinstance(e, list) for e in rules.field_rules.values())
-    import pyarrow.compute as _pc_fac
+    empty_i64 = pa.array([], type=pa.int64())
 
-    from goldenmatch.core.bench import stage as _bench_stage
     from goldenmatch.core.frame import is_polars_dataframe as _ipd_fac
 
     # dictionary_encode is byte-identical to the reference _factorize_with_map
@@ -747,47 +862,50 @@ def run_golden_fused_arrow(
     # and str "1" together) is coerced to string by .to_arrow() (both -> "1"),
     # collapsing codes the reference keeps distinct (1 != "1") and flipping
     # unanimous_or_null. Restrict the fast path to real Utf8 columns; everything
-    # else uses the EXACT reference path over `sdf.column(c).to_list()` (raw seam
-    # values, no arrow coercion). Arrow-frame string columns are always genuine
-    # (arrow has no object type; to_list == to_arrow there).
+    # else uses the EXACT reference path over the raw seam values (no arrow
+    # coercion). Arrow-frame string columns are always genuine (arrow has no
+    # object type; to_list == to_arrow there).
     _pl_str_cols = None
-    if _ipd_fac(sdf.native):
+    if _ipd_fac(fr.native):
         import polars as _pl_fac
 
         _pl_str_cols = {
-            _n for _n, _dt in sdf.native.schema.items() if _dt == _pl_fac.String
+            _n for _n, _dt in fr.native.schema.items() if _dt == _pl_fac.String
         }
     with _bench_stage("golden_fused_factorize"):
         for c in user_cols:
-            _arr = sdf.column(c).to_arrow()
-            if isinstance(_arr, pa.ChunkedArray):
-                # combine_chunks returns an Array on some pyarrow versions and a
-                # single-chunk ChunkedArray on others -- normalize to one Array.
-                _arr = _arr.combine_chunks()
-                if isinstance(_arr, pa.ChunkedArray):
-                    _arr = _arr.chunk(0) if _arr.num_chunks else pa.array([], type=_arr.type)
+            _arr = _single_array(fr.column(c).to_arrow())
             _genuine_str = (
                 pa.types.is_string(_arr.type) or pa.types.is_large_string(_arr.type)
             ) and (_pl_str_cols is None or c in _pl_str_cols)
             if _genuine_str:
+                if fn_v2 is not None and not _needs_col_maps:
+                    text_cols.append(_arr)
+                    code_cols.append(empty_i64)  # the kernel derives them
+                    continue
                 _dic = _pc_fac.dictionary_encode(_arr)
                 if _needs_col_maps:
                     col_maps[c] = {v: i for i, v in enumerate(_dic.dictionary.to_pylist())}
-                text_cols.append(_pc_fac.cast(_arr, pa.string()))
-                code_cols.append(_pc_fac.fill_null(_dic.indices.cast(pa.int64()), -1))
+                text_cols.append(_arr)
+                code_cols.append(
+                    _pc_fac.fill_null(_dic.indices.take(perm_arr).cast(pa.int64()), -1)
+                )
             else:
-                values = sdf.column(c).to_list()
-                text = [None if v is None else str(v) for v in values]
+                values = fr.column(c).to_list()
+                text_cols.append(
+                    pa.array([None if v is None else str(v) for v in values], type=pa.string())
+                )
                 if _needs_col_maps:
                     codes, vmap = _factorize_with_map(values)
                     col_maps[c] = vmap
                 else:
                     codes = _factorize_codes(values)
-                text_cols.append(pa.array(text, type=pa.string()))
-                code_cols.append(pa.array(codes, type=pa.int64()))
+                code_cols.append(pa.array(codes, type=pa.int64()).take(perm_arr))
+        if fn_v2 is None:
+            # golden_fused reads text in kernel order.
+            text_cols = [_pc_fac.cast(t.take(perm_arr), pa.string()) for t in text_cols]
 
     # ── Stage 2: source_priority + most_recent extra keys ────────────────────
-    empty_i64 = pa.array([], type=pa.int64())
 
     # source_code: factorized __source__ (shared across all columns AND groups).
     # Built when some scalar column OR some field_group uses source_priority; if
@@ -823,6 +941,11 @@ def run_golden_fused_arrow(
     # (1 = null-date). Non-most_recent columns get empty arrays. A conditional
     # column may hold >1 most_recent clause but only ONE per-column date channel
     # exists -- decline on conflicting date columns.
+    def _sorted_date_arrays(date_col: str | None) -> tuple[Any, Any] | None:
+        if not date_col or date_col not in sdf.columns:
+            return None  # absent: the reference raises; decline
+        return _build_date_arrays(sdf.sub([date_col]), date_col)
+
     date_cols: list[Any] = [empty_i64 for _ in user_cols]
     date_null_masks: list[Any] = [empty_i64 for _ in user_cols]
     for ci, rlist in enumerate(candidate_rules):
@@ -832,7 +955,7 @@ def run_golden_fused_arrow(
         date_columns = {r.date_column for r in mr}
         if len(date_columns) != 1:
             return None
-        built = _build_date_arrays(sdf, mr[0].date_column)
+        built = _sorted_date_arrays(mr[0].date_column)
         if built is None:
             # Absent (merge_field would raise) or non-order-preserving physical
             # repr (string/float dates): decline so the caller falls back.
@@ -862,15 +985,8 @@ def run_golden_fused_arrow(
 
         from goldenmatch.core.bench import stage as _bench_stage
         with _bench_stage("golden_qweights_build_fused"):
-            if "__row_id__" in sdf.columns:
-                _rid_qw = sdf.column("__row_id__").to_arrow()
-                if isinstance(_rid_qw, pa.ChunkedArray):
-                    _rid_qw = _rid_qw.combine_chunks()
-                    if isinstance(_rid_qw, pa.ChunkedArray):
-                        _rid_qw = _rid_qw.chunk(0) if _rid_qw.num_chunks else pa.array([], type=pa.int64())
-                _rid_qw = _pc_qw.cast(_rid_qw, pa.int64())
-            else:
-                _rid_qw = pa.array(range(n), type=pa.int64())
+            # Kernel-order row ids (range(n) without __row_id__), as above.
+            _rid_qw = row_ids_arr
             # One pass over the SPARSE dict, grouped by column (not N*cols).
             _col_pos = {c: ci for ci, c in enumerate(user_cols)}
             _by_col: dict[int, tuple[list[int], list[float]]] = {}
@@ -913,8 +1029,8 @@ def run_golden_fused_arrow(
         and "__row_id__" in sdf.columns
         and any(r.strategy == "confidence_majority" for rlist in candidate_rules for r in rlist)
     ):
-        cid_list = sdf.column("__cluster_id__").to_list()
-        rid_list = sdf.column("__row_id__").to_list()
+        cid_list = cluster_ids_arr.to_pylist()
+        rid_list = row_ids_arr.to_pylist()
         pos = 0
         n_local = len(cid_list)
         while pos < n_local:
@@ -954,7 +1070,7 @@ def run_golden_fused_arrow(
             # GoldenGroupRule permits them but a priority list is an ordered set.
             gspec_priority = [src_map.get(s, -1) for s in (g.source_priority or [])]
         elif g.strategy == "most_recent":
-            built = _build_date_arrays(sdf, g.date_column)
+            built = _sorted_date_arrays(g.date_column)
             if built is None:
                 return None
             gspec_date, gspec_date_mask = built
@@ -1059,62 +1175,86 @@ def run_golden_fused_arrow(
         ),
     )
     with _bench_stage("golden_fused_kernel"):
-        winner_idx, field_conf, group_conf, cluster_ids_out = fn(
-            row_ids_arr,
-            cluster_ids_arr,
-            len(user_cols),
-            strategy_ids,
-            text_cols,
-            code_cols,
-            side,
-        )
+        if fn_v2 is not None:
+            w_arrs, fc_arrs, gc_arrs, cid_arr = fn_v2(
+                row_ids_arr,
+                cluster_ids_arr,
+                len(user_cols),
+                strategy_ids,
+                text_cols,
+                code_cols,
+                perm_arr,
+                side,
+            )
+            winner_np = [pa.array(a).to_numpy() for a in w_arrs]
+            field_np = [pa.array(a).to_numpy() for a in fc_arrs]
+            group_np = [pa.array(a).to_numpy() for a in gc_arrs]
+            cluster_ids_np = pa.array(cid_arr).to_numpy()
+        else:
+            winner_idx, field_conf, group_conf, cluster_ids_out = fn(
+                row_ids_arr,
+                cluster_ids_arr,
+                len(user_cols),
+                strategy_ids,
+                text_cols,
+                code_cols,
+                side,
+            )
+            winner_np = [np.asarray(w, dtype=np.int64) for w in winner_idx]
+            field_np = [np.asarray(f, dtype=np.float64) for f in field_conf]
+            group_np = [np.asarray(g, dtype=np.float64) for g in group_conf]
+            cluster_ids_np = np.asarray(cluster_ids_out, dtype=np.int64)
 
     # __golden_confidence__ = mean of per-UNIT confidences. A resolution unit is a
     # scalar column OR a whole group (resolve.py:100/149) -- so the denominator is
     # `n_scalar_cols + n_groups`, NOT n_output_cols: each group contributes exactly
     # ONE confidence (group_conf[g][k]), regardless of how many columns it spans,
     # and group-owned columns are EXCLUDED from the per-field scalar sum.
-    n_clusters = len(cluster_ids_out)
+    n_clusters = len(cluster_ids_np)
     n_groups = len(group_specs)
     scalar_col_indices = [ci for ci in range(len(user_cols)) if ci not in grouped_col_idx]
     denom = len(scalar_col_indices) + n_groups
     # denom >= 1: user_cols is non-empty (early return), and every user column is
     # either a scalar unit or owned by one of the >=1 groups.
-    # Bench diagnostic: per-cluster confidence mean (2.6M * scalar_cols Python
-    # sums) + per-column winner gather. Timed to separate it from factorize/kernel.
     with _bench_stage("golden_fused_gather"):
-        gconf = [
-            (
-                sum(field_conf[ci][k] for ci in scalar_col_indices)
-                + sum(group_conf[g][k] for g in range(n_groups))
-            )
-            / denom
-            for k in range(n_clusters)
-        ]
+        # Vectorized twin of the per-cluster
+        #   (sum(field_conf[ci][k] for ci in scalar) + sum(group_conf[g][k] ...)) / denom
+        # bit for bit (_py_float_sum mirrors the builtin sum), so the
+        # confidences match the per-cluster Python loop this replaced.
+        fsum = _py_float_sum([field_np[ci] for ci in scalar_col_indices], n_clusters)
+        gsum = _py_float_sum([group_np[g] for g in range(n_groups)], n_clusters)
+        gconf_np = (fsum + gsum) / denom
+
+        # Winner sorted positions -> rows of the ORIGINAL frame (-1 stays the
+        # null sentinel), so each column is gathered once, from where it already
+        # lives, at its native dtype.
+        src_rows = []
+        for w in winner_np:
+            null = w < 0
+            src_rows.append((np.where(null, -1, perm[np.where(null, 0, w)]), null))
 
         if _is_pl:
             out: dict[str, pl.Series] = {}
             for ci, c in enumerate(user_cols):
-                out[c] = _gather_with_nulls(sdf.native.get_column(c), list(winner_idx[ci]))
+                out[c] = _gather_with_nulls(fr.native.get_column(c), src_rows[ci][0])
             result: Any = pl.DataFrame(out)
             result = result.with_columns(
-                pl.Series("__cluster_id__", list(cluster_ids_out), dtype=pl.Int64)
+                pl.Series("__cluster_id__", cluster_ids_np, dtype=pl.Int64)
             )
             result = result.with_columns(
-                pl.Series("__golden_confidence__", gconf, dtype=pl.Float64)
+                pl.Series("__golden_confidence__", gconf_np, dtype=pl.Float64)
             )
         else:
             # Arrow gather twin (probed): take() with null indices yields nulls --
             # the -1 sentinel maps to None, preserving the source dtype exactly.
-            _tbl = sdf.native
+            _tbl = fr.native
             _arrays = []
             for ci, c in enumerate(user_cols):
-                _idx = pa.array(
-                    [int(i) if i >= 0 else None for i in winner_idx[ci]], type=pa.int64()
-                )
-                _arrays.append(_tbl.column(c).combine_chunks().take(_idx))
-            _arrays.append(pa.array([int(x) for x in cluster_ids_out], type=pa.int64()))
-            _arrays.append(pa.array(gconf, type=pa.float64()))
+                rows_np, null = src_rows[ci]
+                _idx = pa.array(rows_np, mask=null) if null.any() else pa.array(rows_np)
+                _arrays.append(_single_array(_tbl.column(c)).take(_idx))
+            _arrays.append(pa.array(cluster_ids_np, type=pa.int64()))
+            _arrays.append(pa.array(gconf_np, type=pa.float64()))
             result = pa.Table.from_arrays(
                 _arrays, names=[*user_cols, "__cluster_id__", "__golden_confidence__"]
             )
@@ -1125,15 +1265,15 @@ def run_golden_fused_arrow(
     # ── Stage 8: per-field provenance (assembled from data the kernel already
     # returns -- no kernel change). See _build_provenance_records for the mapping.
     records = _build_provenance_records(
-        sdf=sdf.native,
+        sdf=sdf.full().native,
         n=n,
         user_cols=user_cols,
         out=out,
-        winner_idx=winner_idx,
-        field_conf=field_conf,
-        group_conf=group_conf,
+        winner_idx=[w.tolist() for w in winner_np],
+        field_conf=[f.tolist() for f in field_np],
+        group_conf=[g.tolist() for g in group_np],
         group_col_lists=group_col_lists,
-        cluster_ids_out=cluster_ids_out,
-        gconf=gconf,
+        cluster_ids_out=cluster_ids_np.tolist(),
+        gconf=gconf_np.tolist(),
     )
     return result, records

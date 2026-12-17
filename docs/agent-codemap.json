@@ -3541,6 +3541,7 @@
             "_GoldenFusedGroupSpec",
             "_GoldenFusedResolutionPlan",
             "_GoldenFusedSideChannels",
+            "_SortedView",
             "_build_date_arrays",
             "_build_provenance_records",
             "_factorize_codes",
@@ -3549,7 +3550,10 @@
             "_is_internal",
             "_most_recent_order_safe_dtypes",
             "_native_golden_symbol",
+            "_py_float_sum",
             "_rule_covered",
+            "_single_array",
+            "_sorted_multi_member_perm",
             "golden_fused_ready",
             "run_golden_fused_arrow"
           ],
