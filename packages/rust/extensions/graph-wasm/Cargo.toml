@@ -21,7 +21,6 @@ crate-type = ["cdylib"]
 [dependencies]
 wasm-bindgen = "0.2"
 goldenmatch-graph-core = { path = "../graph-core", default-features = false }
-serde_json = "1"
 
 [profile.release]
 opt-level = "s"

@@ -12,11 +12,13 @@
  *
  * Edge-safe: no `node:*`. The wasm is inlined as base64 and instantiated
  * synchronously via `initSync` on first use. Row ids are small (0-based positions), so edges
- * cross as `Int32Array`s; the ragged `number[][]` result crosses back as JSON.
+ * cross as `Int32Array`s and the components cross back as ONE `Int32Array` of
+ * length-prefixed runs (`[len0, m.., len1, m.., ...]`), decoded here without
+ * a JSON round trip.
  */
 import {
   initSync,
-  connected_components,
+  connected_components_flat,
 } from "./_wasm/graphWasmBindings.js";
 import { GRAPH_WASM_BASE64 } from "./_wasm/graphWasmBytes.js";
 import { setGraphWasmBackend, disableGraphWasm } from "./graphWasmBackend.js";
@@ -55,7 +57,15 @@ export function connectedComponents(
     b[i] = pairs[i]![1];
   }
   const ids = Int32Array.from(allIds);
-  return JSON.parse(connected_components(a, b, ids));
+  const flat = connected_components_flat(a, b, ids);
+  const comps: number[][] = [];
+  for (let i = 0; i < flat.length; ) {
+    const len = flat[i++]!;
+    const c = new Array<number>(len);
+    for (let k = 0; k < len; k++) c[k] = flat[i++]!;
+    comps.push(c);
+  }
+  return comps;
 }
 
 /**
