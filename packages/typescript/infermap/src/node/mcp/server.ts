@@ -442,13 +442,13 @@ export function readResource(uri: string): string {
     const scorers = defaultScorers().map((s) => ({ name: s.name, weight: s.weight }));
     // Report the active backend so humans + agents can see whether the Rust
     // infermap-core kernels are running. The server enables the WASM backend
-    // best-effort at startup; with the artifact bundled the scorers dispatch to
-    // the Rust kernels (byte-identical to pure-TS), else pure-TS.
+    // at startup from the embedded wasm, so the scorers dispatch to the Rust
+    // kernels; pure-TS only if wasm could not compile.
     const backend = getInfermapBackend() ? "wasm" : "pure-ts";
     const note =
       backend === "wasm"
-        ? "Scorers run the Rust infermap-core kernels via WASM; byte-identical to the pure-TS reference."
-        : "Scorers run the pure-TS reference (WASM artifact not bundled). Identical results; the built WASM artifact activates the Rust kernels automatically.";
+        ? "Scorers run the Rust infermap-core kernels via WASM: the same mappings as the pure-TS reference, and the raw fuzzy score Python returns."
+        : "Scorers run the pure-TS reference (this runtime could not compile the embedded WASM). Same mappings; the Rust kernels activate wherever wasm compiles.";
     return JSON.stringify({ scorers, backend, note }, null, 2);
   }
   if (uri === "infermap://last-mapping/report") {
@@ -599,10 +599,11 @@ function writeMessage(msg: Record<string, unknown>): void {
 export function startMcpServer(): void {
   const rl = createInterface({ input: process.stdin, terminal: false });
 
-  // Best-effort: activate the Rust infermap-core kernels via the opt-in WASM
-  // backend when the artifact is bundled. enableInfermapWasm() resolves false
-  // (pure-TS stays active + identical results) when the artifact is absent — it
-  // never throws here (no `require`), and the extra .catch is belt-and-suspenders.
+  // Activate the Rust infermap-core kernels from the embedded wasm (the same
+  // build the batteries `infermap` entry registers). enableInfermapWasm()
+  // resolves false (pure-TS stays active) only if the runtime refuses to compile
+  // wasm; it never throws here (no `require`), and the extra .catch is
+  // belt-and-suspenders.
   // Mirrors the Python MCP server auto-dispatching to the native wheel under
   // INFERMAP_NATIVE=auto. Awaited before each request (below) so the backend state
   // is settled + consistent for every tool call and resource read.

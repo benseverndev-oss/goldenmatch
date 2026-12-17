@@ -72,7 +72,7 @@
     "dev": "tsup --watch",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:dist": "node --test tests/built/wasm-subpath.built.mjs",
+    "test:dist": "node --test tests/built/wasm-subpath.built.mjs tests/built/default-routing.built.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
     "clean": "rimraf dist"

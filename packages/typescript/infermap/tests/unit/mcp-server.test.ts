@@ -233,9 +233,9 @@ describe("MCP server — resources", () => {
   });
 
   it("Scorer Pipeline resource reports the active backend (wasm | pure-ts)", () => {
-    // Makes the WASM-vs-pure state legible to humans + agents. No artifact is
-    // bundled in the test env, so the backend is "pure-ts" here; the field +
-    // note are always present regardless.
+    // Makes the WASM-vs-pure state legible to humans + agents. Which one this
+    // test sees depends on registry state left by other tests; the field + note
+    // are always present regardless.
     const data = JSON.parse(readResource("infermap://scorer-info"));
     expect(["wasm", "pure-ts"]).toContain(data.backend);
     expect(typeof data.note).toBe("string");

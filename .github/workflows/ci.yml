@@ -2201,8 +2201,12 @@ jobs:
   infermap_wasm:
     needs: changes
     if: needs.changes.outputs.infermap_wasm == 'true' || needs.changes.outputs.force_all == 'true'
-    # Opt-in WASM detect lane: builds the infermap-wasm artifact, then runs the
-    # detect parity test UN-skipped (skips elsewhere with no artifact). Advisory.
+    # The batteries `infermap` entry ships infermap-core as committed, embedded
+    # wasm (src/core/_wasm/). This lane rebuilds it from the LIVE infermap-core and
+    # holds the fresh build to the pure-TS ports + shared oracles and the
+    # default-routing tests, so a core change the committed wasm doesn't carry
+    # fails here (the wasm bytes vary by toolchain, so they aren't diffed; the
+    # always-run vitest suite checks the committed bytes). Advisory.
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -2219,25 +2223,24 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Build WASM artifact (installs the matching wasm-bindgen-cli)
-        run: bash packages/rust/extensions/infermap-wasm/build_wasm.sh
+      - name: Rebuild the embedded wasm from the live infermap-core
+        working-directory: packages/typescript/infermap
+        run: |
+          command -v wasm-pack >/dev/null 2>&1 || curl -sSf https://rustwasm.github.io/wasm-pack/installer/init.sh | sh
+          node scripts/build_embedded_wasm.mjs
       - name: Build shared wasm-runtime (the parity test imports goldenmatch-wasm-runtime)
         run: pnpm --filter goldenmatch-wasm-runtime build
       - name: Build infermap's sibling deps (detect.ts imports goldencheck-types)
         run: pnpm --filter "infermap^..." build
-      - name: WASM detect parity (un-skipped — artifact now present) [THE GATE]
-        run: pnpm --filter infermap exec vitest run tests/parity/infermap-wasm.parity.test.ts
-      - name: dist-path validation (enableInfermapWasm() must resolve the bundled artifact)
+      - name: Kernel parity + default routing on the fresh build [THE GATE]
+        run: pnpm --filter infermap exec vitest run tests/parity/infermap-wasm.parity.test.ts tests/parity/embedded-default.test.ts
+      # Through the published entries, ESM + CJS: importing `infermap` must route
+      # map() to the kernel with no enable call, `infermap/core/wasm` must enable
+      # it, `infermap/core` must stay wasm-free, and the wasm must ship once.
+      - name: built package reaches the kernel (batteries default + infermap/core/wasm)
         run: |
           pnpm --filter infermap build
-      # Through the published `infermap/core/wasm` export, ESM + CJS: enable must
-      # return true, map() must cross into the kernel, and every bundle that loads
-      # the artifact must have a copy beside it. REQUIRED=1 turns "no artifact"
-      # into a failure instead of a skip.
-      - name: built package reaches the kernel via infermap/core/wasm
-        env:
-          INFERMAP_WASM_REQUIRED: "1"
-        run: pnpm --filter infermap run test:dist
+          pnpm --filter infermap run test:dist
 
   wasm_flow:
     needs: changes

@@ -267,11 +267,14 @@ infermap_wasm:
   - 'packages/typescript/infermap/src/core/assignment/**'
   - 'packages/python/infermap/tests/fixtures/assignment_parity.json'
   - 'packages/typescript/infermap/tests/parity/infermap-wasm.parity.test.ts'
-  - 'packages/typescript/infermap/scripts/copy_wasm_artifact.mjs'
+  - 'packages/typescript/infermap/tests/parity/embedded-default.test.ts'
+  - 'packages/typescript/infermap/src/index.ts'
+  - 'packages/typescript/infermap/src/core/_wasm/**'
+  - 'packages/typescript/infermap/scripts/build_embedded_wasm.mjs'
+  - 'packages/typescript/infermap/scripts/trim_dist.mjs'
   - 'packages/typescript/infermap/tsup.config.ts'
   - 'packages/typescript/infermap/package.json'
   - 'packages/typescript/infermap/tests/built/**'
-  - 'packages/typescript/infermap/scripts/build_wasm.sh'
 wasm_flow:
   # Opt-in GoldenFlow WASM lane (Wave 0c): the wasm-bindgen wrapper,
   # the shared -core kernel it wraps, the TS wasm/loader + identifier
@@ -1142,6 +1145,7 @@ docs:
   - 'packages/typescript/goldenmatch/src/index.ts'
   - 'packages/typescript/goldenpipe/src/index.ts'
   - 'packages/typescript/goldencheck/src/index.ts'
+  - 'packages/typescript/infermap/src/index.ts'
   - 'scripts/check_thesis_conformance.py'
   # Gate unit tests the job runs.
   - 'scripts/test_docs_site.py'

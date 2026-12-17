@@ -12,7 +12,7 @@ import {
   type PlannerInput,
   type PipePlan,
 } from "./autoconfigPlanner.js";
-import { detectDomainDetailed } from "infermap";
+import { detectDomainDetailed } from "infermap/core";
 import { PipeNotConfidentError } from "./errors.js";
 import { makePipelineConfig, makeStageSpec, type PipelineConfig } from "./models.js";
 

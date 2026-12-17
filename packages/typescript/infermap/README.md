@@ -243,40 +243,33 @@ npx infermap validate ./crm.csv --config mapping.json --required email,id --stri
 
 The CLI uses only `node:util/parseArgs` — no extra runtime deps.
 
-## WASM acceleration (Rust kernels)
+## Rust kernels (on by default)
 
-The scorers and the optimal-assignment (Hungarian) solver have a pyo3-free
-Rust core (`infermap-core`) shared with the Python package. The TS surface runs it via an opt-in WASM backend:
+The scorers, domain detect, identity layers and the optimal-assignment
+(Hungarian) solver have a pyo3-free Rust core (`infermap-core`) shared with the
+Python package. The TS package ships it compiled to WASM and embedded, so:
 
-- **MCP server** (`infermap-mcp`): enables the WASM backend automatically at
-  startup, best-effort. The npm package ships the built WASM artifact, so the
-  scorers and the assignment solver run the Rust kernels; if the artifact can't
-  load, they fall back to the pure-TS reference. Read the `infermap://scorer-info`
-  MCP resource to see the active `backend` (`"wasm"` or `"pure-ts"`).
-- **Library use**: enable the kernels once at startup, before your own `map()` /
-  `MapEngine` / `linearSumAssignment` calls:
-
-  ```ts
-  import { enableInfermapWasm } from "infermap/core/wasm";
-  import { map } from "infermap";
-
-  await enableInfermapWasm(); // true when the Rust kernels are active
-  const result = map(source, target); // scorers + Hungarian solver run in WASM
-  ```
-
-  `enableInfermapWasm()` is async and returns `false` (leaving pure-TS active)
-  if the artifact can't load; pass `{ require: true }` to throw instead. On Node
-  it reads the bundled `.wasm` from the package. Elsewhere (browsers, edge
-  runtimes, bundlers that don't copy assets) pass the bytes yourself with
-  `{ wasmBytes }`, `{ wasmUrl }` or `{ wasmBase64 }`. `disableInfermapWasm()`
-  switches back to pure-TS. The CommonJS form is
+- **`import { map } from "infermap"`** runs the Rust kernels with no setup. The
+  entry registers them at import; the WASM compiles once, on the first kernel
+  call (about 15 ms). Call `disableInfermapWasm()` once at startup to use the
+  pure-TS reference instead.
+- **`infermap/core`** is the lean, WASM-free entry: same API, pure TS. Opt in
+  with `await enableInfermapWasm()` from `infermap/core/wasm` (it resolves
+  `false` and leaves pure TS active if the runtime refuses to compile WASM; pass
+  `{ require: true }` to throw instead). `{ wasmBytes }`, `{ wasmUrl }` or
+  `{ wasmBase64 }` load your own build of `infermap-wasm`. The CommonJS form is
   `require("infermap/core/wasm")`.
+- **MCP server** (`infermap-mcp`) enables the kernels at startup. Read the
+  `infermap://scorer-info` resource to see the active `backend` (`"wasm"` or
+  `"pure-ts"`).
+- **Cloudflare Workers** ban runtime WASM compilation: import from
+  `infermap/core` there.
 
-Both paths make the same mapping decisions with the same rounded confidences
-(enforced by the `infermap_wasm` CI parity gate), so turning WASM on is a
-speedup and an anti-drift guarantee, never a behavior change. The raw
-per-scorer `breakdown` scores can differ in the last floating-point digit
-(seen on `FuzzyNameScorer` Jaro-Winkler scores).
+Both paths make the same mapping decisions with the same confidences and
+reasoning (enforced by `tests/parity/embedded-default.test.ts` and the
+`infermap_wasm` CI gate). The one difference is the raw `FuzzyNameScorer` score
+in `breakdown`: the pure-TS Jaro-Winkler port can differ in the last
+floating-point digit, and the default (Rust) value is the one Python returns.
 
 ## Parity with Python
 
@@ -290,8 +283,9 @@ The [infermap docs](https://docs.bensevern.dev/docs/infermap) cover both the Pyt
 
 | Path | Contents | Runtime |
 |------|----------|---------|
-| `infermap` / `infermap/core` | Types, engine, all 6 scorers, Hungarian assignment, in-memory / CSV / JSON / schema-file providers, JSON config loader, `map()` | edge-safe |
-| `infermap/core/wasm` | `enableInfermapWasm()` / `disableInfermapWasm()`: opt-in Rust kernels for the scorers and the Hungarian solver | edge-safe (pass `wasmBytes` off Node) |
+| `infermap` | Everything in `infermap/core`, with the Rust kernels registered at import (embedded WASM, ~0.6 MB gzipped) | edge-safe (not Cloudflare Workers) |
+| `infermap/core` | Types, engine, all 6 scorers, Hungarian assignment, in-memory / CSV / JSON / schema-file providers, JSON config loader, `map()`; pure TS | edge-safe |
+| `infermap/core/wasm` | `enableInfermapWasm()` / `disableInfermapWasm()`: the Rust kernels for `infermap/core` users | edge-safe |
 | `infermap/node` | Filesystem file reader, DB providers (SQLite / Postgres / DuckDB) | Node only |
 
 ## Links
