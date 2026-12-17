@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.0](https://github.com/benseverndev-oss/goldenmatch/compare/goldenmatch-native-v0.3.0...goldenmatch-native-v0.4.0) (2026-12-17)
+
+
+### Features
+
+* **fs:** run the default EM iteration in the kernel ([#3441](https://github.com/benseverndev-oss/goldenmatch/issues/3441)) ([78a3f13](https://github.com/benseverndev-oss/goldenmatch/commit/78a3f1362072ca15a1716ad884e85f84666b8681))
+* **survivorship:** merge_field asks survivorship-core ([#3451](https://github.com/benseverndev-oss/goldenmatch/issues/3451)) ([84e0503](https://github.com/benseverndev-oss/goldenmatch/commit/84e0503d3f9f519bdc9beea6f4b49df0c003f985))
+
 ## [0.3.0](https://github.com/benseverndev-oss/goldenmatch/compare/goldenmatch-native-v0.2.3...goldenmatch-native-v0.3.0) (2026-12-16)
 
 
