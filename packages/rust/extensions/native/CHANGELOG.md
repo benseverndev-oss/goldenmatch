@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.6.0](https://github.com/benseverndev-oss/goldenmatch/compare/goldenmatch-native-v0.5.0...goldenmatch-native-v0.6.0) (2026-12-17)
+
+
+### Features
+
+* **autoconfig:** refit rules, stop check, commit pick and health in autoconfig-core (M3) ([#3508](https://github.com/benseverndev-oss/goldenmatch/issues/3508)) ([8f095dc](https://github.com/benseverndev-oss/goldenmatch/commit/8f095dc6be4a4da6622bffa875016a41f8e5ac71))
+
+
+### Performance
+
+* **survivorship:** decide allocates nothing on the hot path ([#3507](https://github.com/benseverndev-oss/goldenmatch/issues/3507)) ([3ce07de](https://github.com/benseverndev-oss/goldenmatch/commit/3ce07de044e5db9612f616c83d35372e040c18b7))
+
 ## [0.5.0](https://github.com/benseverndev-oss/goldenmatch/compare/goldenmatch-native-v0.4.0...goldenmatch-native-v0.5.0) (2026-12-17)
 
 
