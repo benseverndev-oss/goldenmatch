@@ -261,6 +261,8 @@ making it allocation-free (caller-owned scratch) is the first item for the Rust 
 pass, and it speeds up native's `golden_fused` too. Motivation class: semantic
 single-sourcing.
 
+**Done (PR 5, D3, #3470).** D3 measured (bench.yml suite `golden-default-route`, 64 GB runner, golden stage on zero-config rules): `golden_fused` 1.65x the polars columnar wall at 1M and 2.25x at 5M (peak RSS -10% / +2%), not within noise. With polars installed the polars path stays default as a classified fast path pinned exactly to the corpus (unique-longest confidence fixed, 9 cases; `build_golden_records_df` added as a corpus path; costs +35% / +40% wall, +2% RSS); ledger entry `default_routed: opt-in`. Without polars, zero-config rules now run through `golden_fused` instead of the per-cluster batch: 5.8x faster at 5M, 32% less peak RSS. Batch fallback sorts members by `__row_id__` (tied-length winners had varied run to run). Revisit D3 after trimming the fused wrapper's Python overhead (sort, factorize, per-cluster confidence mean, gather; the kernel is ~1/4 of its stage wall).
+
 ## 7. Step 5: wire the Rust code nothing calls
 
 **Goal.** Every capability that already has a Rust kernel and a parity test reaches it by
@@ -292,6 +294,30 @@ Plus one decision for the TS batteries entry: today it auto-registers four kerne
 default for Node users at a bundle-size cost. **Measure:** dist size and cold import time
 of `goldenmatch` with and without each kernel. Decision D4.
 
+**Done (5b).** goldenpipe TS `buildRepairPlan` (`src/core/repair.ts`) asks goldenpipe-core's `build_repair_plan_json` when the wasm backend is enabled; `buildRepairPlanPure` is the classified fallback, and a kernel JSON parse error (a lone UTF-16 surrogate) is the only error that falls back. `tests/parity/repair-wasm-routing.test.ts` (goldenpipe_wasm gate) counts kernel calls across the golden vectors, a host-shaped corpus, `attachRepairPlan` and a full `runDf`; a Rust rule mutation and a TS bypass both fail it. Marshaling costs at most ~30 us per call (0.92x at 100 columns), noise against a 400 to 800 ms `runDf`. Stays default_routed: false: TS goldenpipe wasm is opt-in and not shipped on npm (no publish step builds it), and Python `repair_host.py` still calls pure `build_repair_plan` (small 5a follow-up).
+
+**Done (5c, 5d).** Dates (Python and TS), `phone_digits` and the phonetic transforms (TS) reach `goldenflow-core` by default whenever the native wheel or wasm backend is present, with Python and pure TS as conformance-tested fallbacks. A 91k-input differential fuzz found two kernel divergences from the Python reference (year 0, Python's whitespace set), both fixed in the core (0.15.0); the same pass fixed six pure-TS divergences, including a `castParams` bug that read `age_from_dob:2024-06-15` as 2024. Python dates 8 to 22x faster at 1M values (`transform_df` 2.39 s to 0.17 s); TS 1.4 to 3.2x faster except `phone_digits` (+43 ms per 1M, shipped for conformity, wasm string boundary is Rust-side perf work). Every goldenflow wasm test leg, the `wasm_flow` gate included, had been silently skipped; un-skipping found a wasm `to_integer` BigInt bug and the lane now runs the full suite. Proof: `test_dates_kernel_routing.py` and `kernel-routing.parity.test.ts`, both counting kernel calls and both catching a Rust mutation. Needs a goldenflow-native release to reach pip users.
+
+**Done (5e).** `goldencheck-wasm` exports goldencheck-core's freshness, sequence, age, Pearson / chi-squared and denial-constraint evidence kernels as typed-array calls, one per column (or pair, or predicate space); the core's Arrow-only kernels gained slice forms the Arrow entry points now call, so each check keeps one implementation. With `enableGoldencheckWasm()` on, the TS checks reach the kernel; pure TS stays the default and fallback, now mirroring the kernel, and TS age and Cramer's V moved to Python's semantics. `tests/parity/check-kernels.parity.test.ts` replays Python-reference vectors through the kernel (call counts asserted) and pure TS; mutating any of the five kernels fails it. Whole path at 100k rows: freshness, age, correlation flat; sequence 0.4 to 0.6x; denial discovery about 8x faster; wasm +25 KB, opt-in subpath only. Left: TS age reference date (Python uses latest other date column), drift detector's old Cramer's V in stats.ts.
+
+**Done (5f).** `infermap-wasm` exports `linear_sum_assignment_flat` (flat `Float64Array` plus dims in, flat pairs out), and `hungarian.ts` `linearSumAssignment` routes to `infermap-core::linear_sum_assignment` when the opt-in wasm backend is enabled, with pure TS in `hungarian-pure.ts` as the fallback. The wasm parity block counts kernel calls over the shared `assignment_parity.json` fixture plus 300 tie-heavy random matrices; a one-off run of 2,002 tied matrices found kernel, pure TS and Python `_lsa_pure` in exact agreement, so the core did not change. A tie-break mutation in the kernel fails three parity tests. Through the kernel the whole path is 2x to 4x faster (20x20: 4.9 vs 20.3 us; 500x500: 18 vs 36 ms). Ledger: drop "Hungarian not exported to TS" from rust-kernels-with-no-caller. Follow-up: README's `infermap/core/wasm` import path is not in package.json exports, so library users can't enable infermap wasm.
+
+**Done (5g).** `blockingUnion.ts` `assembleStrongIdUnion` / `finalizeStrongIdUnion` call `autoconfig-core`'s `select_blocking` through the autoconfig wasm backend whenever `enableAutoconfigWasm()` has registered it, the same opt-in gate the planner and classifier use; the pure-TS ports stay as the fallback, and the backend's union methods are optional so an older registered backend still works. `tests/parity/select-blocking.parity.test.ts` runs the runtime entry points over the shared golden vectors (which the Python mirror also reproduces) with kernel calls counted, plus 500 randomized cases through `tryStrongIdUnion`; a Rust mutation in `finalize_strong_id_union` fails it. Measured: about 20 to 40 us per auto-config, whole union path unchanged within noise from 1k to 50k rows. The batteries default is unchanged (D4), so the default Node path still runs pure TS until autoconfig-wasm is registered by default.
+
+**Done (5h).** `scoreField` sends every scorer score-core covers to score-wasm, one `score_pairs` call per pair (a new export sharing one dispatch with `score_matrix`), and `matchOne` scores each covered field as one batch. `scoreFieldTs` keeps the pure-TS scorers as the lean-core fallback and the parity reference. `tests/parity/score-pairs-routing.test.ts` counts kernel calls; two Rust mutations (wrong scorer id, shifted pairs) fail it. Against main's batteries entry, whole path over 5 fresh processes: `matchOne` 1.9-2.6x faster, `trainEM` 1.3-1.4x, zero-config `dedupe` 1.5-1.7x, single calls neutral, plus a one-time ~18 ms compile when the first kernel call is a per-pair one. Batching through the NxN `scoreMatrix` was measured 35x slower at 1k candidates and rejected.
+
+**D4 (measured).** Batteries today ~4.09 MB raw / 1.34 MB gzip, cold import 25-28 ms. Recommend default: graph (+41.5 KB raw / 19 KB gz, +1.1 ms; identical partitions, on every dedupe) and fingerprint (+161 KB / 77 KB, +1.7 ms; identical, on the default identity path), each after switching to lazy init. suggest default with lazy init (adds the healer hint Python has on by default). sketch cheap but only lsh/SimHash blockers, measure first. Keep opt-in: autoconfig (+2.06 MB raw / 727 KB gz = +54%, +9.9 ms; classifier differs by design; wait for step 6), keyIntegrity (pure TS measured faster), perceptual (standalone API, nothing to reroute).
+
+**Done (D4).** The batteries `goldenmatch` entry registers graph-core, fingerprint-core and suggest-core by default (eight default kernels); autoconfig, keyIntegrity, perceptual and sketch stay opt-in. All three loaders were made lazy first (registration free, wasm compiles on first use; suggest's smoke call at enable dropped). A routing test counts kernel calls on each default path and checks output against pure TS (graph, fingerprint) or the cross-language golden vectors (suggest); a mutation in each Rust crate fails it. Cost: +419 KB raw / +186 KB gzip, ~+6.5 ms cold import, dedupe() +2.7% at 2k and +1.7% at 10k with identical output (+6.5% at 2k when the hint fires and returns suggestions). Leftover: graph's JSON result crossing (+1 ms in buildClusters at 10k ids), queued for the Rust perf pass.
+
+**Done (5a follow-up, #3469).** Python `repair.build_repair_plan` asks goldenpipe-core's `build_repair_plan_json` first behind `native_enabled`, pure Python the fallback; `repair_host` and the scan stage route through it. `tests/core/test_repair_kernel_routing.py` counts kernel calls over the core vectors, 2000 random inputs and the host path; a Rust majority-rule mutation fails it. Kernel ~25% faster on the plan, pipeline wall unchanged. The goldenpipe npm package now ships its wasm (`build_wasm: true` for goldenpipe-js; every tarball through 0.5.6 had none). `goldenpipe-planner-kernel-unwired` stays default_routed: false only because TS wasm is opt-in (enabling costs ~14 ms once).
+
+**Done (5f follow-up, #3464).** Library users can enable the infermap kernels via `infermap/core/wasm` (the documented export did not exist before). The release build now builds the wasm into the npm package (`build_wasm: true` on infermap-js; every tarball through 0.8.4 had none), and the copy script fills `dist/node/mcp/artifacts` so `infermap-mcp` loads the kernels (it always ran pure TS before). `tests/built/wasm-subpath.built.mjs` checks it from the built package with kernel calls counted; the `infermap_wasm` lane runs it with the artifact required. Import adds ~2%, enabling ~14 ms once; tarball 754 KB to 2.2 MB (1.5 MB wasm shipped three times: follow-up to share one copy / wasm-opt). Raw fuzzy-name score differs from pure TS in the last digit (parity tests compare at 4 dp).
+
+**Done (5e follow-up, #3465).** TS age validation measures age at Python's reference date (latest date on or before today in the first non-DOB column that has one, else today), and the drift detector's Cramer's V reads the analyzer's bias-corrected entry, the same `_cramers_v(...).value` Python's drift path uses, so `stats.cramersV` is the single TS implementation over the `chi2_contingency_stat` kernel. Python-emitted vectors (`ageReference`, `driftCramers`) replayed on wasm and pure TS with kernel calls counted; TS mutations and a Rust Yates mutation caught. Cost: +8 ms on the age profile at 100k x 6, none on drift. Python-side findings left: `_cramers_v` drops a category equal to the first column's name; a strong-to-weak drop reports no break; Arrow vs Polars readers disagree on edge date strings.
+
+**Done (goldenpipe TS default-on, #3475).** The batteries `goldenpipe` TS entry routes the planner seams, the zero-config planner (`planPipeline`/`applyScaleHints`/`bandOf`) and `buildRepairPlan` to goldenpipe-core by default: wasm embedded as base64 and compiled synchronously on first use, no enable call and no async window; `goldenpipe/core` stays lean and opt-in. `tests/parity/embedded-default.test.ts` plus a built-bundle `test:dist` count one kernel call per path in a zero-config `runDf`, output identical to pure TS; mutations in `planner.rs` and `repair.rs` caught. Cold import and runDf wall at 500/2000 rows flat, byte-identical output; ~2 ms one-time compile, +218 KB npm tarball. Default routing exposed two kernel-path bugs, both fixed (camelCase skipIf/onError dropped by serde; crash on a missing skip_if artifact). `goldenpipe-planner-kernel-unwired` resolved, default_routed: true, with a `ts_goldenpipe_batteries` default_routing block the conformance check verifies in code.
+
 **Done when.** F4 and F5 are resolved in the ledger, and each PR carries its parity test
 in CI against the rebuilt wasm.
 
@@ -320,14 +346,20 @@ Any F1 change is a finding, not noise.
 
 **Phase 2 design:** `2026-12-16-autoconfig-decision-ownership-design.md`.
 
+**Done (phase 1).** A seeded, deterministic fixture of eight datasets (person, company, bibliographic, product, id-heavy, sparse names; 400 to 5200 rows) pins Python's single-pass and controller-committed auto-config decisions and the controller verdict (`emit_autoconfig_conformance.py`), and TS is held to it per decision family with an exact two-way `KNOWN` ratchet (`autoconfig-conformance.parity.test.ts`). 16 of 21 families diverge, as expected: composite and domain matchkeys TS never builds, noise-aware scorer upgrades and extra transforms, data-derived thresholds, derived-key and multi-pass blocking, missing GoldenCheck exclusions; the TS controller reports GREEN and fires no refit rule where Python goes RED and refits. Ledger `autoconfig-matchkey-decisions-no-owner` is now declared. Gated by `ts_parity_freshness` and a Python freshness test that also checks hash-seed independence. Phase 2 takes its decision families from the `KNOWN` list.
+
+**Done (phase 2).** `2026-12-16-autoconfig-decision-ownership-design.md` assigns each of the fixture's 16 divergent families to `autoconfig-core`, with host-measured inputs crossing as JSON and nothing bulk. Reading the fixture against the code showed the TS controller's GREEN comes from inputs it never measures (block sizes fixed at 1, transitivity at 1.0), and that the negative-evidence divergence is really a blocking one. Migration runs M0 (dispatch-only 64 GB quality workflow) through M10, TS health signals first. Open: AC-1 to AC-6, chiefly whether batteries loads autoconfig-wasm by default.
+
+AC-1 to AC-6: the design doc's recommendations were accepted as written (2026-12-16). Phase 3 starts with M0 and M1.
+
 ## 9. Decisions needed
 
 | # | Question | Recommendation (all accepted 2026-12-16) |
 |---|---|---|
 | D1 | Snowflake adopts the oldest-wins merge survivor (a behavior change for new merges) | Yes; two rules for one decision is the bug |
 | D2 | EM: where `em_core` and Python disagree, Python is the reference, and "numerically equivalent" at a stated tolerance is the bar | Yes |
-| D3 | Survivorship: retire the polars path as the default if `golden_fused` is within noise at 1M / 5M | Yes, measured first |
-| D4 | TS batteries entry registers every shared kernel by default | Decide per kernel from the size / import-time measurement |
+| D3 | Survivorship: retire the polars path as the default if `golden_fused` is within noise at 1M / 5M | Yes, measured first. Measured not within noise (1.65x at 1M, 2.25x at 5M, #3470): polars stays the default where installed, `golden_fused` is the default without it. Revisit after trimming the fused wrapper |
+| D4 | TS batteries entry registers every shared kernel by default | Decide per kernel from the size / import-time measurement. Decided (#3474): graph, fingerprint and suggest by default; autoconfig, keyIntegrity, perceptual and sketch stay opt-in |
 | D5 | Fallback policy (frame §11, Tier 4): pure-Python and lean-core TS fallbacks stay exact indefinitely | Yes; it keeps the no-wheel install honest |
 
 ## 10. Order and size
@@ -344,3 +376,21 @@ Any F1 change is a finding, not noise.
 Steps 2, 3 and 5 can run in parallel after step 1; 4 waits for 3 only for runner time;
 6 starts with its fixture whenever there is room, since finding the divergences is
 useful on its own.
+
+## 11. Status, 2026-12-17
+
+Steps 1 to 5 are done, and step 6 has its fixture and design. Releases cut after the
+wave: goldenmatch-native 0.4.0 and goldenflow-native 0.29.0, with the Python, TS and
+MCP packages following. Still open:
+
+- Step 6 phase 3, migration M0 to M10 (ledger `autoconfig-matchkey-decisions-no-owner`).
+- `rust-kernels-with-no-caller` stays `default_routed: false` until the goldencheck,
+  infermap and goldenflow TS entries route to their kernels by default, as goldenpipe's
+  does since #3475.
+- D3: the polars golden path is the default where polars is installed
+  (`survivorship-strategy-semantics-fanned-out`, opt-in), pending the fused-wrapper trim.
+- Costs accepted for conformance, queued for the Rust perf pass: Python survivorship
+  per-cluster path +6.5% (#3451); TS golden stage +36% (`decide` allocates per call);
+  TS `phone_digits` +43 ms per 1M values; graph's JSON result crossing (+1 ms at 10k
+  ids); the fused golden wrapper's Python overhead (the kernel is about a quarter of its
+  stage wall).
