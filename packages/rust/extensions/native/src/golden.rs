@@ -16,7 +16,7 @@
 //!
 //! Design: `docs/superpowers/specs/2026-07-08-fused-golden-record-kernel-design.md`.
 
-use arrow::array::{ArrayData, Float64Array, Int64Array};
+use arrow::array::{Array, ArrayData, Float64Array, Int64Array};
 use arrow::datatypes::DataType;
 use arrow::pyarrow::PyArrowType;
 use pyo3::exceptions::PyValueError;
@@ -69,14 +69,73 @@ fn span_non_null(code: &[i64], off: usize, size: usize) -> Vec<(usize, i64)> {
     v
 }
 
+/// The text row holding sorted position `pos`: `rows[pos]` when the text
+/// columns arrive in their original (unsorted) order with a row map
+/// (`golden_fused_v2`), else `pos` itself.
+#[inline]
+fn text_row(rows: Option<&[usize]>, pos: usize) -> usize {
+    match rows {
+        Some(r) => r[pos],
+        None => pos,
+    }
+}
+
 /// Char length of the member at `off + local` (`str(v)` was materialized on the
 /// Python side, so this is Python `len(str(v))` = Unicode code points). A null
 /// text cell should never reach here (callers pass only non-null members), but
 /// map it to length 0 defensively.
-fn char_len(text: &StrCol, off: usize, local: usize) -> usize {
-    text.get(off + local)
+fn char_len(text: &StrCol, rows: Option<&[usize]>, off: usize, local: usize) -> usize {
+    text.get(text_row(rows, off + local))
         .map(|s| s.chars().count())
         .unwrap_or(0)
+}
+
+/// Value codes for one string column, derived from its text by byte equality
+/// within each cluster span: `-1` for a null cell, else the sorted position of
+/// the span's first member holding the same bytes. The strategies compare codes
+/// only for equality inside one cluster (never order, never across clusters), so
+/// this decides exactly what a column-wide factorization of the same strings
+/// decides. Python sends an empty code column to ask for it (genuine string
+/// columns without conditional rules, whose literals need a column-wide code
+/// space), which drops its dictionary encode.
+fn derive_span_codes(
+    text: &StrCol,
+    rows: Option<&[usize]>,
+    spans: &[(usize, usize, i64)],
+    n_rows: usize,
+) -> Vec<i64> {
+    // Above this size a hash map beats comparing against each distinct value.
+    const LINEAR_MAX: usize = 16;
+    let mut codes = vec![-1i64; n_rows];
+    let mut seen: std::collections::HashMap<&str, i64> = std::collections::HashMap::new();
+    for &(off, size, _) in spans {
+        if size <= LINEAR_MAX {
+            for l in 0..size {
+                let p = off + l;
+                let Some(v) = text.get(text_row(rows, p)) else {
+                    continue;
+                };
+                let mut code = p as i64;
+                // Only a value's first member carries its own position as code.
+                for (q, &cq) in codes.iter().enumerate().take(p).skip(off) {
+                    if cq == q as i64 && text.get(text_row(rows, q)) == Some(v) {
+                        code = cq;
+                        break;
+                    }
+                }
+                codes[p] = code;
+            }
+        } else {
+            seen.clear();
+            for l in 0..size {
+                let p = off + l;
+                if let Some(v) = text.get(text_row(rows, p)) {
+                    codes[p] = *seen.entry(v).or_insert(p as i64);
+                }
+            }
+        }
+    }
+    codes
 }
 
 /// `v` cut to one cluster's span `[off, off+size)`, so the shared decision sees
@@ -86,10 +145,30 @@ fn span<T>(v: &[T], off: usize, size: usize) -> &[T] {
     &v[off.min(v.len())..(off + size).min(v.len())]
 }
 
+/// Worker threads for `golden_fused`'s column-parallel path: one per column up
+/// to the machine's parallelism, or 1 (the calling thread, no spawn) below
+/// `GOLDENMATCH_NATIVE_GOLDEN_PAR_MIN_CELLS` cells (rows x columns, default
+/// 1_000_000; `0` = always parallel, a huge value = always sequential). Plain
+/// scoped threads, not rayon: one top-level call, no global-pool latch (#688).
+fn golden_parallelism(n_rows: usize, n_cols: usize) -> usize {
+    let min_cells: usize = std::env::var("GOLDENMATCH_NATIVE_GOLDEN_PAR_MIN_CELLS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1_000_000);
+    if n_cols < 2 || n_rows.saturating_mul(n_cols) < min_cells {
+        return 1;
+    }
+    std::thread::available_parallelism()
+        .map_or(1, |n| n.get())
+        .min(n_cols)
+}
+
 /// Inputs to one (cluster, column) decision, as full-length columns.
 struct CellInputs<'a> {
     codes: &'a [i64],
     text: &'a StrCol,
+    /// Sorted position -> text row (`None` = text is in sorted order).
+    rows: Option<&'a [usize]>,
     /// Empty when quality weighting is off for the column.
     weights: &'a [f64],
     sources: &'a [i64],
@@ -116,7 +195,7 @@ fn decide_cell(
     };
     let field = ClusterField {
         codes: span(cell.codes, off, size),
-        char_len: |l: usize| char_len(cell.text, off, l),
+        char_len: |l: usize| char_len(cell.text, cell.rows, off, l),
         weights: (!cell.weights.is_empty()).then(|| span(cell.weights, off, size)),
         sources: span(cell.sources, off, size),
         priority: cell.priority,
@@ -432,6 +511,14 @@ fn select_conditional_strategy(cs: &ConditionalSpec, resolved_code: &[i64]) -> u
 /// Python caller folds `group_conf` into the cluster mean ONCE per group (spec §8).
 type GoldenFusedResult = (Vec<Vec<i64>>, Vec<Vec<f64>>, Vec<Vec<f64>>, Vec<i64>);
 
+/// [`GoldenFusedResult`] as Arrow arrays (`golden_fused_v2`).
+type GoldenFusedArrowResult = (
+    Vec<PyArrowType<ArrayData>>,
+    Vec<PyArrowType<ArrayData>>,
+    Vec<PyArrowType<ArrayData>>,
+    PyArrowType<ArrayData>,
+);
+
 /// Per-column strategy SIDE CHANNELS, extracted from a Python
 /// `_GoldenFusedSideChannels` dataclass (attribute-named to match these fields).
 /// Consolidating the side channels into ONE carrier keeps `golden_fused`'s
@@ -551,6 +638,84 @@ pub fn golden_fused(
     code_cols: Vec<PyArrowType<ArrayData>>,
     side: GoldenFusedSideChannels,
 ) -> PyResult<GoldenFusedResult> {
+    golden_fused_core(
+        py,
+        row_ids,
+        cluster_ids,
+        n_output_cols,
+        strategy_ids,
+        text_cols,
+        code_cols,
+        None,
+        side,
+    )
+}
+
+/// `golden_fused` with a leaner boundary, for the Python wrapper's hot path:
+///
+/// - `text_rows` (Int64, one per sorted row) maps each sorted position to its
+///   row in `text_cols`, so the text columns arrive in the frame's ORIGINAL
+///   order and Python never gathers the strings into cluster order.
+/// - An EMPTY `code_cols[c]` asks the kernel to derive that column's codes from
+///   its text ([`derive_span_codes`]), dropping Python's dictionary encode.
+/// - Results come back as Arrow arrays (`winner_idx` / `field_conf` /
+///   `group_conf` one array per column or group, then the cluster ids), not
+///   nested Python lists, so the caller reads them zero-copy.
+///
+/// Same decisions as `golden_fused` on the same rows: the winner indices are
+/// still sorted positions, and every strategy still runs through
+/// `survivorship-core`.
+#[pyfunction]
+#[pyo3(signature = (
+    row_ids, cluster_ids, n_output_cols, strategy_ids, text_cols, code_cols, text_rows, side,
+))]
+#[allow(clippy::too_many_arguments)]
+pub fn golden_fused_v2(
+    py: Python<'_>,
+    row_ids: PyArrowType<ArrayData>,
+    cluster_ids: PyArrowType<ArrayData>,
+    n_output_cols: usize,
+    strategy_ids: Vec<u8>,
+    text_cols: Vec<PyArrowType<ArrayData>>,
+    code_cols: Vec<PyArrowType<ArrayData>>,
+    text_rows: PyArrowType<ArrayData>,
+    side: GoldenFusedSideChannels,
+) -> PyResult<GoldenFusedArrowResult> {
+    let (winner_idx, field_conf, group_conf, cluster_out) = golden_fused_core(
+        py,
+        row_ids,
+        cluster_ids,
+        n_output_cols,
+        strategy_ids,
+        text_cols,
+        code_cols,
+        Some(text_rows.0),
+        side,
+    )?;
+    let i64s = |v: Vec<i64>| PyArrowType(Int64Array::from(v).into_data());
+    let f64s = |v: Vec<f64>| PyArrowType(Float64Array::from(v).into_data());
+    Ok((
+        winner_idx.into_iter().map(i64s).collect(),
+        field_conf.into_iter().map(f64s).collect(),
+        group_conf.into_iter().map(f64s).collect(),
+        i64s(cluster_out),
+    ))
+}
+
+/// The shared body of `golden_fused` / `golden_fused_v2`. `text_rows = None`
+/// means the text columns are already in sorted order.
+#[allow(clippy::too_many_arguments)]
+fn golden_fused_core(
+    py: Python<'_>,
+    row_ids: PyArrowType<ArrayData>,
+    cluster_ids: PyArrowType<ArrayData>,
+    n_output_cols: usize,
+    strategy_ids: Vec<u8>,
+    text_cols: Vec<PyArrowType<ArrayData>>,
+    code_cols: Vec<PyArrowType<ArrayData>>,
+    text_rows: Option<ArrayData>,
+    side: GoldenFusedSideChannels,
+) -> PyResult<GoldenFusedResult> {
     let GoldenFusedSideChannels {
         source_code,
         priority_codes,
@@ -610,10 +775,47 @@ pub fn golden_fused(
         .into_iter()
         .map(|p| StrCol::from_data(p.0))
         .collect::<PyResult<_>>()?;
+    // Sorted position -> text row. Without a map the text is in sorted order and
+    // must be exactly n_rows long; with one, every mapped row must exist in
+    // every text column.
+    let rows: Option<Vec<usize>> = match text_rows {
+        None => None,
+        Some(d) => {
+            if d.data_type() != &DataType::Int64 {
+                return Err(PyValueError::new_err(format!(
+                    "golden_fused: text_rows must be int64, got {:?}",
+                    d.data_type()
+                )));
+            }
+            let arr = Int64Array::from(d);
+            if arr.len() != n_rows || arr.null_count() != 0 {
+                return Err(PyValueError::new_err(format!(
+                    "golden_fused: text_rows must be {n_rows} non-null row indices"
+                )));
+            }
+            let mut v = Vec::with_capacity(n_rows);
+            for &r in arr.values().iter() {
+                if r < 0 {
+                    return Err(PyValueError::new_err(
+                        "golden_fused: text_rows holds a negative row index",
+                    ));
+                }
+                v.push(r as usize);
+            }
+            Some(v)
+        }
+    };
+    let text_rows_needed = rows
+        .as_ref()
+        .map_or(n_rows, |r| r.iter().max().map_or(0, |&m| m + 1));
     for (c, col) in text.iter().enumerate() {
-        if col.len() != n_rows {
+        let ok = match rows {
+            None => col.len() == n_rows,
+            Some(_) => col.len() >= text_rows_needed,
+        };
+        if !ok {
             return Err(PyValueError::new_err(format!(
-                "golden_fused: text col {c} length {} != row count {n_rows}",
+                "golden_fused: text col {c} length {} does not cover the {n_rows} sorted rows",
                 col.len()
             )));
         }
@@ -629,7 +831,10 @@ pub fn golden_fused(
             code_cols.len()
         )));
     }
+    // An EMPTY code column (only with n_rows > 0) is derived from its text inside
+    // the kernel (`derive_span_codes`), once the cluster spans are known.
     let mut code_vals: Vec<Vec<i64>> = Vec::with_capacity(n_output_cols);
+    let mut derive_codes: Vec<bool> = vec![false; n_output_cols];
     for (c, p) in code_cols.into_iter().enumerate() {
         let d = p.0;
         if d.data_type() != &DataType::Int64 {
@@ -639,6 +844,11 @@ pub fn golden_fused(
             )));
         }
         let arr = Int64Array::from(d);
+        if arr.is_empty() && n_rows > 0 {
+            derive_codes[c] = true;
+            code_vals.push(Vec::new());
+            continue;
+        }
         if arr.len() != n_rows {
             return Err(PyValueError::new_err(format!(
                 "golden_fused: code col {c} length {} != row count {n_rows}",
@@ -841,6 +1051,7 @@ pub fn golden_fused(
             }
             spans.push((start, i - start, cid));
         }
+        let rows = rows.as_deref();
 
         let n_clusters = spans.len();
         let mut winner_idx: Vec<Vec<i64>> = (0..n_output_cols)
@@ -869,6 +1080,99 @@ pub fn golden_fused(
                 .push((a as usize, b as usize, s));
         }
         let no_edges: Vec<(usize, usize, f64)> = Vec::new();
+
+        // ── Column-parallel fast path. With no field_groups, no conditional
+        // rules and no cluster overrides, every column's decision reads only that
+        // column's inputs (plus the shared read-only side channels), so the
+        // columns are independent: resolve each over all spans on its own, in
+        // parallel above a size threshold. Same `decide_cell` per (cluster,
+        // column) as the per-span loop below, so the output is identical; only
+        // the iteration order (column-major) changes.
+        let mut sorted_order: Vec<i64> = col_order.clone();
+        sorted_order.sort_unstable();
+        let col_order_is_all = sorted_order.iter().copied().eq(0..n_output_cols as i64);
+        if conditionals.is_empty()
+            && group_preps.is_empty()
+            && overrides.is_empty()
+            && col_order_is_all
+        {
+            let resolve_column = |col: usize| -> (Vec<i64>, Vec<f64>) {
+                let derived: Vec<i64>;
+                let codes: &[i64] = if derive_codes[col] {
+                    derived = derive_span_codes(&text[col], rows, &spans, n_rows);
+                    &derived
+                } else {
+                    &code_vals[col]
+                };
+                let strat = strategy_ids[col];
+                let mut winners = Vec::with_capacity(n_clusters);
+                let mut confs = Vec::with_capacity(n_clusters);
+                // One scratch buffer per column, not one allocation per cell.
+                let mut non_null: Vec<(usize, i64)> = Vec::new();
+                for &(off, size, cid) in &spans {
+                    non_null.clear();
+                    for l in 0..size {
+                        let c = codes[off + l];
+                        if c != -1 {
+                            non_null.push((l, c));
+                        }
+                    }
+                    let cell = CellInputs {
+                        codes,
+                        text: &text[col],
+                        rows,
+                        weights: &qweight_vals[col],
+                        sources: &source_vals,
+                        priority: &priority_codes[col],
+                        dates: &date_vals[col],
+                        date_null: &date_null_vals[col],
+                        edges: edges_by_cluster.get(&cid).unwrap_or(&no_edges),
+                    };
+                    let (li, conf) = decide_cell(strat, &cell, off, size, &non_null);
+                    winners.push(if li < 0 { -1 } else { off as i64 + li });
+                    confs.push(conf);
+                }
+                (winners, confs)
+            };
+            let threads = golden_parallelism(n_rows, n_output_cols);
+            let per_col: Vec<(Vec<i64>, Vec<f64>)> = if threads > 1 {
+                let resolve_column = &resolve_column;
+                let mut slots: Vec<Option<(Vec<i64>, Vec<f64>)>> =
+                    (0..n_output_cols).map(|_| None).collect();
+                std::thread::scope(|s| {
+                    let handles: Vec<_> = (0..threads)
+                        .map(|t| {
+                            s.spawn(move || {
+                                (t..n_output_cols)
+                                    .step_by(threads)
+                                    .map(|c| (c, resolve_column(c)))
+                                    .collect::<Vec<_>>()
+                            })
+                        })
+                        .collect();
+                    for h in handles {
+                        for (c, r) in h.join().expect("golden_fused column worker panicked") {
+                            slots[c] = Some(r);
+                        }
+                    }
+                });
+                slots
+                    .into_iter()
+                    .map(|r| r.expect("every column resolved"))
+                    .collect()
+            } else {
+                (0..n_output_cols).map(resolve_column).collect()
+            };
+            let (winners, confs): (Vec<Vec<i64>>, Vec<Vec<f64>>) = per_col.into_iter().unzip();
+            return (winners, confs, group_conf, cluster_out);
+        }
+
+        let mut code_vals = code_vals;
+        for (c, derive) in derive_codes.iter().enumerate() {
+            if *derive {
+                code_vals[c] = derive_span_codes(&text[c], rows, &spans, n_rows);
+            }
+        }
 
         // Stage 7: bucket per-(cluster, col) strategy overrides by cluster id.
         // Each cluster gets a `col_index -> strategy` map; a scalar column with an
@@ -933,6 +1237,7 @@ pub fn golden_fused(
                 let cell = CellInputs {
                     codes: &code_vals[col],
                     text: &text[col],
+                    rows,
                     weights: &qweight_vals[col],
                     sources: &source_vals,
                     priority: &priority_codes[col],
@@ -1065,6 +1370,39 @@ mod tests {
         StrCol::from_data(StringArray::from(vals.to_vec()).into_data()).unwrap()
     }
 
+    /// Two positions share a derived code iff they sit in the same span and hold
+    /// the same bytes; nulls are -1. Covers the linear path (small spans), the
+    /// hash path (a span above `LINEAR_MAX`) and a text row map.
+    #[test]
+    fn derive_span_codes_partitions_by_value_within_spans() {
+        let vals: Vec<Option<String>> = (0..60)
+            .map(|i| match i % 7 {
+                0 => None,
+                k => Some(["a", "bb", "a", "Zoë", "bb", "c"][k - 1].to_string()),
+            })
+            .collect();
+        let t = strcol(&vals.iter().map(|v| v.as_deref()).collect::<Vec<_>>());
+        // Reverse row map: sorted position p reads text row 59 - p.
+        let rows: Vec<usize> = (0..60).rev().collect();
+        let spans = [(0usize, 3usize, 0i64), (3, 40, 1), (43, 17, 2)];
+        for map in [None, Some(rows.as_slice())] {
+            let codes = derive_span_codes(&t, map, &spans, 60);
+            let val = |p: usize| vals[text_row(map, p)].as_deref();
+            for &(off, size, _) in &spans {
+                for p in off..off + size {
+                    assert_eq!(codes[p] == -1, val(p).is_none(), "null at {p}");
+                    for q in off..off + size {
+                        if val(p).is_some() && val(q).is_some() {
+                            assert_eq!(codes[p] == codes[q], val(p) == val(q), "{p} vs {q}");
+                        }
+                    }
+                }
+            }
+            // Codes never collide across spans.
+            assert_ne!(codes[1], codes[44]);
+        }
+    }
+
     /// (local_idx, code) for the non-null members of `[off, off+size)`.
     fn nn(code: &[i64], off: usize, size: usize) -> Vec<(usize, i64)> {
         span_non_null(code, off, size)
@@ -1085,6 +1423,7 @@ mod tests {
         CellInputs {
             codes,
             text,
+            rows: None,
             weights: weights.unwrap_or(&[]),
             sources: &[],
             priority: &[],
