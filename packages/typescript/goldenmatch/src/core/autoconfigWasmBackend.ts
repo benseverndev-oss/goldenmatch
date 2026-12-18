@@ -65,6 +65,13 @@ export interface AutoconfigWasmBackend {
    * builds the input; without this method it runs its pure-TS port.
    */
   decideCompositeMatchkeysJson?(inputJson: string): string;
+  /**
+   * M8: the negative-evidence gate (`autoconfig-core/src/negative_evidence.rs`),
+   * JSON `NeInput` in, JSON `NeOutput` (`need` / `decided`) out.
+   * `autoconfigNegativeEvidenceCore.ts` builds the input and answers the needs;
+   * without this method it runs its pure-TS port.
+   */
+  decideNegativeEvidenceJson?(inputJson: string): string;
 }
 
 const _slot = kernelSlot<AutoconfigWasmBackend>("autoconfig");

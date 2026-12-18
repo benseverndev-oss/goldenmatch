@@ -383,7 +383,9 @@ const KNOWN: Record<string, { reason: string; datasets: string[] }> = {
   "committed.negative_evidence": {
     reason:
       "NE promotion: at 5k rows TS also promotes `phone` (exact, digits_only) as NE onto " +
-      "`exact_email` and `fuzzy_match`; Python promotes only `email`",
+      "`exact_email` and `fuzzy_match`; Python promotes only `email`. The gate itself is " +
+      "single-sourced in autoconfig-core since M8; the inputs differ because Python blocks on " +
+      "`phone` and TS on `zip` (v0.blocking), so this closes with M7",
     datasets: ["person_medium"],
   },
   "committed.blocking": {

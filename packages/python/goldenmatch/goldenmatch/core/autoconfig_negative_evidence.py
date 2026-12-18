@@ -146,7 +146,39 @@ def promote_negative_evidence(
     *,
     full_frame: bool = True,
 ) -> GoldenMatchConfig:
-    """Add NE fields to weighted AND exact matchkeys based on column priors.
+    """Add NE fields to weighted and exact matchkeys from column priors.
+
+    M8 (``docs/superpowers/specs/2026-12-16-autoconfig-decision-ownership-design.md``):
+    the gate is decided by ``autoconfig-core`` (``decide_negative_evidence``)
+    through the native kernel; this host measures what reads the frame
+    (``autoconfig_negative_evidence_core``). With the kernel off,
+    :func:`_promote_negative_evidence_pure` (the reference, documented below)
+    runs instead. The two are held equal by
+    ``tests/test_autoconfig_negative_evidence_core_parity.py``.
+    """
+    from goldenmatch.core.autoconfig_negative_evidence_core import (
+        NOT_ROUTED,
+        core_promote_negative_evidence,
+    )
+
+    routed = core_promote_negative_evidence(
+        config, df, column_priors, full_frame=full_frame
+    )
+    if routed is not NOT_ROUTED:
+        return routed
+    return _promote_negative_evidence_pure(
+        config, df, column_priors, full_frame=full_frame
+    )
+
+
+def _promote_negative_evidence_pure(
+    config: GoldenMatchConfig,
+    df: pl.DataFrame,
+    column_priors: dict[str, ColumnPrior],
+    *,
+    full_frame: bool = True,
+) -> GoldenMatchConfig:
+    """Pure-Python reference of the gate. Add NE fields to weighted AND exact matchkeys based on column priors.
 
     v1.12: walks all matchkey types (was weighted-only in v1.11).
     Probabilistic matchkeys are still skipped (see §Non-goals in spec).

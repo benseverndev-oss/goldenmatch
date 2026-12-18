@@ -11,6 +11,7 @@ pub mod classify;
 pub mod composite;
 pub mod extrapolate;
 pub mod fields;
+pub mod negative_evidence;
 pub mod planner;
 pub mod refit;
 pub mod select_blocking;
@@ -42,4 +43,9 @@ pub use fields::{decide_fields, FieldColumn, FieldsInput, FieldsKnobs, FieldsOut
 // M5 composite identity matchkeys (`*.matchkeys.set`, person and biblio)
 pub use composite::{
     decide_composite_matchkeys, CompositeColumn, CompositeField, CompositeInput, CompositeMatchkey,
+};
+// M8 negative-evidence gate (`committed.negative_evidence`)
+pub use negative_evidence::{
+    decide_negative_evidence, NeBlocking, NeColumn, NeField, NeInput, NeMatchkey, NeMatchkeyOut,
+    NeOutput,
 };

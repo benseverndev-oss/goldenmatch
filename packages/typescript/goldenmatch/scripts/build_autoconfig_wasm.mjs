@@ -146,6 +146,7 @@ export function autoconfig_pick_committed(input_json: string): string;
 export function autoconfig_profile_health(profile_json: string): string;
 export function autoconfig_decide_fields(input_json: string): string;
 export function autoconfig_decide_composite_matchkeys(input_json: string): string;
+export function autoconfig_decide_negative_evidence(input_json: string): string;
 export type SyncInitInput = BufferSource | WebAssembly.Module;
 export function initSync(
   module: { module: SyncInitInput } | SyncInitInput,
@@ -178,6 +179,7 @@ for (const name of [
   "refit_vectors.json",
   "fields_vectors.json",
   "composite_vectors.json",
+  "negative_evidence_vectors.json",
 ]) {
   copyFileSync(
     resolve(coreCrate, "golden", name),

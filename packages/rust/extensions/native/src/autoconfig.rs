@@ -141,3 +141,16 @@ pub fn autoconfig_decide_composite_matchkeys(input_json: &str) -> PyResult<Strin
     serde_json::to_string(&decide_composite_matchkeys(&input))
         .map_err(|e| PyValueError::new_err(e.to_string()))
 }
+
+// M8: the negative-evidence gate (`autoconfig-core/src/negative_evidence.rs`).
+use goldenmatch_autoconfig_core::{decide_negative_evidence, NeInput};
+
+/// M8: `promote_negative_evidence`'s gate. JSON `NeInput` -> JSON `NeOutput`
+/// (`need` the host measures and answers, or `decided`).
+#[pyfunction]
+pub fn autoconfig_decide_negative_evidence(input_json: &str) -> PyResult<String> {
+    let input: NeInput = serde_json::from_str(input_json)
+        .map_err(|e| PyValueError::new_err(format!("bad NeInput json: {e}")))?;
+    serde_json::to_string(&decide_negative_evidence(&input))
+        .map_err(|e| PyValueError::new_err(e.to_string()))
+}
