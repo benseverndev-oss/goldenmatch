@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.4.3](https://github.com/benseverndev-oss/goldenmatch/compare/goldenflow-v2.4.2...goldenflow-v2.4.3) (2026-12-18)
+
+
+### Bug fixes
+
+* **goldenflow:** date paths agree with goldenflow-core; transform() records failed ops ([#3533](https://github.com/benseverndev-oss/goldenmatch/issues/3533)) ([c5aade2](https://github.com/benseverndev-oss/goldenmatch/commit/c5aade25ee1d4f4b05f735f1f3375556c6c5e639))
+
 ## [2.4.2](https://github.com/benseverndev-oss/goldenmatch/compare/goldenflow-v2.4.1...goldenflow-v2.4.2) (2026-12-18)
 
 
