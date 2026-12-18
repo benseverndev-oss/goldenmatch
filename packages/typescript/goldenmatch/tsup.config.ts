@@ -8,7 +8,7 @@ import type { Plugin } from "esbuild";
 // Keep those imports as runtime imports of the sibling dist files instead: the
 // kernel registries are process-wide slots (src/core/kernelSlot.ts), so state is
 // shared across bundles either way. Only imports FROM src/index.ts are rewritten.
-const BATTERIES_SIBLINGS = /^\.\/core\/(index|fsScore|clusterWasm|scoreWasm|identityWasm|survivorshipWasm|graphWasm|fingerprintWasm|suggestWasm)\.js$/;
+const BATTERIES_SIBLINGS = /^\.\/core\/(index|fsScore|clusterWasm|scoreWasm|identityWasm|survivorshipWasm|graphWasm|fingerprintWasm|suggestWasm|autoconfigWasm)\.js$/;
 const batteriesSiblings: Plugin = {
   name: "batteries-siblings",
   setup(build) {

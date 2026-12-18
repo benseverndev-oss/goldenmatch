@@ -67,7 +67,7 @@ test("batteries entry: importing `goldenmatch` registers exactly the default ker
   // A cache-busting query forces the batteries module body (the registration
   // side effect) to run again even if an earlier test imported it.
   await import(`${dist}/index.js?fresh=${Date.now()}`);
-  const DEFAULT_ON = new Set(["fsScore", "cluster", "scorer", "identity", "survivorship", "graph", "fingerprint", "suggest"]);
+  const DEFAULT_ON = new Set(["fsScore", "cluster", "scorer", "identity", "survivorship", "graph", "fingerprint", "suggest", "autoconfig"]);
   for (const [name] of KERNELS) {
     if (DEFAULT_ON.has(name)) assert.notEqual(slot(name), null, `${name} should be on by default`);
     else assert.equal(slot(name), null, `${name} should stay opt-in`);
@@ -97,7 +97,7 @@ test("the batteries entry imports its sibling bundles instead of inlining a seco
   ]) {
     const src = readFileSync(`${dist}/${bundle}`, "utf8");
     const siblings = new Set([...src.matchAll(re)].map((m) => m[1]));
-    for (const name of ["index", "fsScore", "clusterWasm", "scoreWasm", "identityWasm", "survivorshipWasm", "graphWasm", "fingerprintWasm", "suggestWasm"]) {
+    for (const name of ["index", "fsScore", "clusterWasm", "scoreWasm", "identityWasm", "survivorshipWasm", "graphWasm", "fingerprintWasm", "suggestWasm", "autoconfigWasm"]) {
       assert.ok(siblings.has(name), `${bundle} does not import ./core/${name}.${ext}`);
     }
     assert.ok(src.length < 16_384, `${bundle} is ${src.length} bytes: core got inlined again`);
@@ -146,6 +146,40 @@ test("behavioral: the autoconfig subpath registers the blocking-union kernel (5g
   const out = backend.finalizeStrongIdUnion(passes, 0.97, [true, true], 1000);
   assert.equal(out.strategy, "multi_pass");
   sub.disableAutoconfigWasm();
+});
+
+test("behavioral: the batteries default classifies columns through the autoconfig core (M2)", async () => {
+  // AC-1: `goldenmatch` registers autoconfig-core, so profileRows / auto-config
+  // classify with classify_columns (Python's classifier). Count the kernel calls
+  // and check the answer against the lean core's pure-TS port.
+  globalThis[slotKey("autoconfig")] = null;
+  await import(`${dist}/index.js?autoconfig=${Date.now()}`);
+  const core = await import(`${dist}/core/index.js`);
+  const real = slot("autoconfig");
+  assert.notEqual(real, null, "the batteries entry did not register autoconfig");
+  let calls = 0;
+  globalThis[slotKey("autoconfig")] = {
+    ...real,
+    classifyColumns: (cols) => {
+      calls += 1;
+      return real.classifyColumns(cols);
+    },
+  };
+  const rows = Array.from({ length: 40 }, (_, i) => ({
+    email: `user${i}@example.com`,
+    abstract: `A long free-text abstract number ${i} that runs well past fifty bytes of text.`,
+    birth_year: String(1950 + (i % 40)),
+  }));
+  try {
+    const viaKernel = core.profileRows(rows).columns.map((p) => [p.name, p.inferredType, p.confidence]);
+    assert.equal(calls, 1, "profileRows did not route classification to the autoconfig core");
+    assert.deepEqual(viaKernel.map((c) => c[1]), ["email", "description", "year"]);
+    globalThis[slotKey("autoconfig")] = null;
+    const viaPureTs = core.profileRows(rows).columns.map((p) => [p.name, p.inferredType, p.confidence]);
+    assert.deepEqual(viaKernel, viaPureTs, "kernel and pure-TS port disagree");
+  } finally {
+    globalThis[slotKey("autoconfig")] = null;
+  }
 });
 
 test("behavioral: the batteries entry and goldenmatch/core share one scorer slot", async () => {

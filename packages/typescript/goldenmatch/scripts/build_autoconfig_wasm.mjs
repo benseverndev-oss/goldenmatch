@@ -19,8 +19,16 @@
  * so we neutralize `import.meta.url` and re-export only `initSync`; tree-shaking
  * drops the dead async path entirely.
  *
+ * Why wasm-opt: the batteries `goldenmatch` entry registers this core by
+ * default (AC-1, M2), so every byte of the base64 is parsed on every import
+ * (~2.6 ms per MB of source). `wasm-opt -Oz` takes about a fifth off the wasm.
+ * It runs here rather than through wasm-pack (whose own wasm-opt step downloads
+ * binaryen at build time and is disabled in the crate), from a pinned binaryen
+ * release, so the committed bytes are reproducible.
+ *
  * Usage: node scripts/build_autoconfig_wasm.mjs
- * Requires: wasm-pack + the wasm32-unknown-unknown rust target on PATH.
+ * Requires: wasm-pack + the wasm32-unknown-unknown rust target, and binaryen's
+ * `wasm-opt` (the WASM_OPT_VERSION below) on PATH or in $WASM_OPT.
  */
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync, mkdirSync, copyFileSync } from "node:fs";
@@ -35,6 +43,10 @@ const pkgDir = resolve(wasmCrate, "pkg");
 const outWasmDir = resolve(tsPkg, "src/core/_wasm");
 const fixturesDir = resolve(tsPkg, "tests/parity/fixtures/autoconfig");
 
+// binaryen release the committed bytes were optimized with. CI installs the same
+// one (ci.yml, "Install binaryen"); another version still builds, with a warning.
+const WASM_OPT_VERSION = "134";
+
 function run(cmd, args, cwd) {
   console.log(`$ ${cmd} ${args.join(" ")}`);
   execFileSync(cmd, args, { cwd, stdio: "inherit" });
@@ -43,6 +55,28 @@ function run(cmd, args, cwd) {
 // 1. Build the wasm (wasm-opt disabled in the crate's Cargo.toml metadata so
 //    the build is hermetic — no binaryen download in a network-restricted CI).
 run("wasm-pack", ["build", wasmCrate, "--target", "web"], tsPkg);
+
+// 1b. Size pass. Features come from the wasm's own target_features section
+//     (no --enable-* flags), so wasm-opt adds nothing rustc did not emit.
+const wasmOpt = process.env.WASM_OPT || "wasm-opt";
+let wasmOptVersion;
+try {
+  wasmOptVersion = execFileSync(wasmOpt, ["--version"], { encoding: "utf8" }).trim();
+} catch {
+  throw new Error(
+    `build_autoconfig_wasm: binaryen's wasm-opt not found (tried "${wasmOpt}"). Install ` +
+      `binaryen version_${WASM_OPT_VERSION} (https://github.com/WebAssembly/binaryen/releases) ` +
+      `and put wasm-opt on PATH or set WASM_OPT.`,
+  );
+}
+if (!wasmOptVersion.includes(`version ${WASM_OPT_VERSION}`)) {
+  console.warn(
+    `build_autoconfig_wasm: ${wasmOptVersion}; the committed bytes use version ${WASM_OPT_VERSION}, ` +
+      `so the output bytes may differ (the decisions do not).`,
+  );
+}
+const builtWasm = resolve(pkgDir, "goldenmatch_autoconfig_wasm_bg.wasm");
+run(wasmOpt, ["-Oz", builtWasm, "-o", builtWasm], tsPkg);
 
 mkdirSync(outWasmDir, { recursive: true });
 mkdirSync(fixturesDir, { recursive: true });

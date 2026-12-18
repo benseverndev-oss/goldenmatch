@@ -50,64 +50,13 @@ export interface AutoconfigOptions {
 }
 
 // ---------------------------------------------------------------------------
-// Name-based classification patterns (authoritative over data profiling for
-// some signals — matches Python's _DATE_PATTERNS / _GEO_PATTERNS behavior).
+// Column classification: the core's `classify_columns` col_type, verbatim
 // ---------------------------------------------------------------------------
 
-const EMAIL_NAME_PATTERNS = [/email/i, /e_mail/i, /e-mail/i];
-const PHONE_NAME_PATTERNS = [/phone/i, /tel(?!e)/i, /mobile/i, /cell/i];
-const NAME_NAME_PATTERNS = [/name/i, /first/i, /last/i, /full_name/i, /surname/i];
-const ZIP_NAME_PATTERNS = [/zip/i, /postal/i, /postcode/i];
-const GEO_NAME_PATTERNS = [
-  /^city/i,
-  /city_desc/i,
-  /^state/i,
-  /state_cd/i,
-  /county/i,
-  /country/i,
-  /^region/i,
-  /province/i,
-];
-const DATE_NAME_PATTERNS = [
-  /date/i,
-  /created/i,
-  /modified/i,
-  /updated/i,
-  /_at$/i,
-  /birth(?!_year)/i, // "birth" but not "birth_year" — year takes precedence
-  /dob/i,
-];
-const YEAR_NAME_PATTERNS = [/(^|_)(year|yr)(_|$)/i];
-const ID_NAME_PATTERNS = [
-  /^id$/i,
-  /_id$/i,
-  /uuid/i,
-  /guid/i,
-  // v0.3 additions — targeted suffixes + whole-name anchors. Deliberately
-  // NOT adding /_(no|num)$/ alone — would false-positive on yes_no, num_kids.
-  /_(ref|ref_num|reg_num|account_no|account_num|account)$/i,
-  /^(account_no|account_num)$/i,
-  /^guid_/i,
-  /^uuid_/i,
-];
-
-// Re-exported for consumers that wanted the spec-level constants.
-export const EMAIL_PATTERNS = EMAIL_NAME_PATTERNS;
-export const PHONE_PATTERNS = PHONE_NAME_PATTERNS;
-export const NAME_PATTERNS = NAME_NAME_PATTERNS;
-export const ZIP_PATTERNS = ZIP_NAME_PATTERNS;
-export const GEO_PATTERNS = GEO_NAME_PATTERNS;
-export const DATE_PATTERNS = DATE_NAME_PATTERNS;
-export const ID_PATTERNS = ID_NAME_PATTERNS;
-
-function nameMatches(name: string, patterns: readonly RegExp[]): boolean {
-  return patterns.some((re) => re.test(name));
-}
-
-// ---------------------------------------------------------------------------
-// Column classification (authoritative: date > geo > name heuristics)
-// ---------------------------------------------------------------------------
-
+/**
+ * The classifier's verdict in auto-config's vocabulary: the core's `col_type`
+ * with `identifier` spelled `id` and `string` spelled `text`.
+ */
 export type ClassifiedKind =
   | "email"
   | "phone"
@@ -119,72 +68,25 @@ export type ClassifiedKind =
   | "multi_name"
   | "id"
   | "address"
+  | "description"
   | "numeric"
   | "text";
 
-/** Exported for the cross-engine auto-config conformance test only. */
+/**
+ * A column's kind. M2: this is `classify_columns` (autoconfig-core, the
+ * classifier Python runs), reached through `profileRows`; TS no longer layers
+ * its own column-name overrides on top, which is what made biblio `title` and
+ * product `description` `string` here where Python says `description`.
+ */
 export function classifyColumn(profile: ColumnProfile): ClassifiedKind {
-  const name = profile.name;
-
-  // Cardinality guard (spec §5.2) — a column where virtually every value is
-  // unique cannot be a phone, zip, or numeric feature UNLESS its name
-  // explicitly asserts it (e.g. "phone" or "zip"). Scoped to samples >= 10
-  // to avoid false positives on tiny fixtures. Only overrides data-heuristic
-  // classifications; explicit name patterns still win below.
-  if (
-    profile.totalCount >= 10 &&
-    profile.cardinalityRatio >= 0.95 &&
-    !nameMatches(name, EMAIL_NAME_PATTERNS) &&
-    !nameMatches(name, PHONE_NAME_PATTERNS) &&
-    !nameMatches(name, ZIP_NAME_PATTERNS) &&
-    !nameMatches(name, NAME_NAME_PATTERNS) &&
-    !nameMatches(name, GEO_NAME_PATTERNS) &&
-    !nameMatches(name, DATE_NAME_PATTERNS) &&
-    !nameMatches(name, YEAR_NAME_PATTERNS) &&
-    profile.inferredType !== "year" &&
-    (profile.inferredType === "phone" ||
-      profile.inferredType === "zip" ||
-      profile.inferredType === "numeric")
-  ) {
-    return "id";
+  switch (profile.inferredType) {
+    case "identifier":
+      return "id";
+    case "string":
+      return "text";
+    default:
+      return profile.inferredType;
   }
-
-  // Year checked before date so "birth_year" routes to year, not date.
-  if (nameMatches(name, YEAR_NAME_PATTERNS)) return "year";
-  if (profile.inferredType === "year") return "year";
-
-  // Date is checked first so that date-like columns never get misclassified
-  // as phones by the profiler's value heuristic.
-  if (nameMatches(name, DATE_NAME_PATTERNS)) return "date";
-  if (profile.inferredType === "date") return "date";
-
-  if (nameMatches(name, GEO_NAME_PATTERNS)) return "geo";
-  if (profile.inferredType === "geo") return "geo";
-
-  if (nameMatches(name, EMAIL_NAME_PATTERNS) || profile.inferredType === "email") {
-    return "email";
-  }
-  if (nameMatches(name, PHONE_NAME_PATTERNS) || profile.inferredType === "phone") {
-    return "phone";
-  }
-  if (nameMatches(name, ZIP_NAME_PATTERNS) || profile.inferredType === "zip") {
-    return "zip";
-  }
-  // Multi-name (delimited author/entity list) checked before plain name so
-  // "authors" column with comma-separated values routes to token_sort, not
-  // jaro_winkler.
-  if (profile.inferredType === "multi_name") return "multi_name";
-  if (nameMatches(name, NAME_NAME_PATTERNS) || profile.inferredType === "name") {
-    return "name";
-  }
-  if (nameMatches(name, ID_NAME_PATTERNS) || profile.inferredType === "identifier") {
-    return "id";
-  }
-  // Address routes to its own kind (token_sort @ 0.8) rather than collapsing
-  // into the free-text bucket (token_sort @ 0.5). Description stays free-text.
-  if (profile.inferredType === "address") return "address";
-  if (profile.inferredType === "numeric") return "numeric";
-  return "text";
 }
 
 // ---------------------------------------------------------------------------

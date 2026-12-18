@@ -47,6 +47,15 @@
  *   Whole `dedupe()` with all three: +2.7% at 2k rows, +1.7% at 10k, identical
  *   output; +6.5% at 2k when the hint fires and returns suggestions (D4,
  *   2026-12-16).
+ * - `autoconfig_core`, auto-config's decisions: the execution planner, the
+ *   column classifier (`classify_columns`), the strong-id blocking union and
+ *   the controller's refit / stop / commit / health rules. The same core the
+ *   Python native wheel runs, so zero-config `dedupe()` and `autoConfigureRows`
+ *   decide as Python does (AC-1 / M2 of
+ *   docs/superpowers/specs/2026-12-16-autoconfig-decision-ownership-design.md).
+ *   The wasm was shrunk first (wasm-opt -Oz, opt-level z, only the regex
+ *   Unicode tables the patterns use): 1.84 MB -> 0.97 MB (with M4 and M5). Pure TS stays the
+ *   lean-core fallback, pinned to the core's golden vectors.
  *
  * Cost of this default: the bare `goldenmatch` bundle carries the inlined wasm
  * (fs ~490 KB + cluster ~65 KB + score ~1.97 MB of base64, ~670 KB of it after
@@ -81,6 +90,7 @@ export { enableSurvivorshipWasm, disableSurvivorshipWasm } from "./core/survivor
 export { enableGraphWasm, disableGraphWasm } from "./core/graphWasm.js";
 export { enableFingerprintWasm, disableFingerprintWasm } from "./core/fingerprintWasm.js";
 export { enableSuggestWasm, disableSuggestWasm } from "./core/suggestWasm.js";
+export { enableAutoconfigWasm, disableAutoconfigWasm } from "./core/autoconfigWasm.js";
 
 import { enableFsWasmScoring as registerFsKernel } from "./core/fsScore.js";
 import { enableClusterWasm as registerClusterKernel } from "./core/clusterWasm.js";
@@ -90,6 +100,7 @@ import { enableSurvivorshipWasm as registerSurvivorshipKernel } from "./core/sur
 import { enableGraphWasm as registerGraphKernel } from "./core/graphWasm.js";
 import { enableFingerprintWasm as registerFingerprintKernel } from "./core/fingerprintWasm.js";
 import { enableSuggestWasm as registerSuggestKernel } from "./core/suggestWasm.js";
+import { enableAutoconfigWasm as registerAutoconfigKernel } from "./core/autoconfigWasm.js";
 
 // Batteries-included default: register the shared kernels. Idempotent; no wasm
 // is instantiated until a kernel is first called.
@@ -101,3 +112,4 @@ registerSurvivorshipKernel();
 registerGraphKernel();
 registerFingerprintKernel();
 registerSuggestKernel();
+registerAutoconfigKernel();

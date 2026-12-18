@@ -67,8 +67,8 @@ default_routing:
       - enableFingerprintWasm # fingerprint_core default-on: recordFingerprint on the identity path, identical hashes; +161 KB raw / 77 KB gzip, ~1.3 ms module load (D4, 2026-12-16); wasm compiles on first call
       - enableSuggestWasm     # suggest_core default-on: dedupe()'s free healer hint, as in Python (hint on by default); +216 KB raw / 89 KB gzip, ~1.3 ms module load (D4, 2026-12-16); wasm compiles on first call, no smoke call at enable. All three: dedupe() +2.7% at 2k / +1.7% at 10k, identical output; +6.5% at 2k when the hint fires
       - enableIdentityWasm    # identity_core default-on: the ONLY TS copy of the create / absorb / merge rule (no pure-TS fallback, D2 2026-12-15); goldenmatch/core enables it via goldenmatch/core/identity-wasm
+      - enableAutoconfigWasm  # autoconfig_core default-on (AC-1, M2, 2026-12-18): planner, classify_columns, strong-id union, refit / stop / commit / health, fields (M4), composites (M5). wasm shrunk 1.84 -> 0.97 MB first (wasm-opt -Oz, opt-level z, regex Unicode tables trimmed to perl/case/gencat); +1.28 MB raw / +0.53 MB gzip, ~3.3 ms module load on a quiet box; compiles on first call (~10 ms). Built-bundle check: tests/built/kernel-routing.built.mjs
     opt_in:                   # edge-bundle discipline: reachable only via an explicit enable*() call
-      - enableAutoconfigWasm
       - enableKeyIntegrityWasm  # key-integrity-core structural certifier; opt-in by design (pyarrow/pure-TS is the measured-faster default)
       - enablePerceptualWasm
       - enableSketchWasm
@@ -837,8 +837,8 @@ weaknesses:
     severity: low
     declared: true
     default_routed: true   # goldencheck (#3492), infermap incl. the Hungarian solver (#3494), goldenflow (#3493) TS batteries and TS scorers (5h) default-route; Python goldenflow dates use the native kernel
-    # Not covered here: blockingUnion.ts reaches autoconfig-wasm only under enableAutoconfigWasm,
-    # which stays opt-in by decision D4; that is tracked by autoconfig-matchkey-decisions-no-owner.
+    # blockingUnion.ts reaches autoconfig-wasm by default since M2 (AC-1): the batteries entry
+    # registers enableAutoconfigWasm at import (default_routing.ts_batteries).
     title: "Rust kernels that exist and are parity-tested but nothing calls (goldenflow, goldencheck, infermap, TS scorers)"
     # 5g done: blockingUnion.ts routes to autoconfig-wasm whenever enableAutoconfigWasm() is
     # registered (opt-in, like the planner/classifier), pure TS otherwise; parity test counts
@@ -855,7 +855,7 @@ weaknesses:
       although it exports dates, soundex, metaphone and phone_digits. goldencheck-core has
       freshness, sequence, age, correlation and denial-constraint checks that
       goldencheck-wasm does not export, so TS runs its own. infermap-core's Hungarian solver
-      is not exported to TS. blockingUnion.ts calls autoconfig-wasm only in tests. Closes
+      is not exported to TS. blockingUnion.ts called autoconfig-wasm only in tests (default since M2). Closes
       with plan step 5 (5c-5g). DONE (5h): TS scoreField routes every covered scorer to
       score-wasm (score_pairs) when the batteries entry registers it, and matchOne scores
       each covered field as one batch; tests/parity/score-pairs-routing.test.ts counts the
@@ -898,14 +898,25 @@ weaknesses:
     # through autoconfig-wasm when enabled, else a pure port fixed toward
     # Python (the noise-aware and qgram routes now run on the TS default).
     # Left in KNOWN: TS has no legal_form_strip / address_normalize, so it
-    # reports those packs absent (AC-4; person and company); biblio title and
-    # product description follow classify (M2); product __color__ is M10.
+    # reports those packs absent (AC-4; person and company); product __color__
+    # is M10 (biblio title and product description converged with classify, M2).
     # M5: the composite identity matchkeys (exact_identity / phonetic_identity /
     # exact_identity_name) are autoconfig-core (src/composite.rs). Python routes
-    # through the native symbol by default; TS calls autoconfig-wasm when opted
-    # in, else a pure-TS port (the npm default, which built no composites before).
+    # through the native symbol by default; TS calls autoconfig-wasm (the batteries
+    # default since M2), else a pure-TS port on goldenmatch/core.
     # matchkeys.set closes for person and biblio in both modes; product's domain
     # keys stay (M10). composite-core parity tests count calls on both hosts.
+    # M2 (AC-1): the TS batteries entry registers autoconfig-wasm by default, so
+    # every autoconfig-core route (plan, classify, strong-id union, refit / stop /
+    # commit / health, M4 fields, M5 composites) is the TS default; goldenmatch/core keeps the pure-TS
+    # ports. Classification has one owner on every path: profileRows sends up to
+    # 1,000 sampled values per column to classify_columns in one call, the TS
+    # name-override layer in autoconfig.ts::classifyColumn is gone (the core's
+    # col_type, `description` included, passes through), and the lean-core
+    # classifier is a port of classify.rs pinned to classifier_vectors.json
+    # (autoconfig-classify.parity.test.ts counts kernel calls). Closes `classify`, the
+    # biblio slices of matchkeys fields / weights and id-heavy blocking in both
+    # conformance modes; KNOWN_WASM is empty.
     detail: >-
       autoconfig-core owns plan, classify, extrapolation, floors and the strong-ID blocking
       union. The decisions that most change match results (build_matchkeys scorer choice,
@@ -929,6 +940,8 @@ weaknesses:
       - packages/typescript/goldenmatch/tests/parity/autoconfig-composite-core.parity.test.ts
       - packages/python/goldenmatch/scripts/emit_autoconfig_conformance.py
       - packages/typescript/goldenmatch/tests/parity/autoconfig-conformance.parity.test.ts
+      - packages/typescript/goldenmatch/src/core/autoconfigClassify.ts
+      - packages/typescript/goldenmatch/tests/parity/autoconfig-classify.parity.test.ts
 
   - id: classified-no-rust-owner-parked
     tenet: T1

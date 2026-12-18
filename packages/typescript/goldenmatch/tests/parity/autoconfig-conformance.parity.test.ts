@@ -16,14 +16,14 @@
  * both directions: a new divergence fails, and so does a listed one that has
  * stopped diverging. Plan step 6 phase 3 closes them one family per PR.
  *
- * Two modes, each with its own exact ratchet. `pure` is the lean default (no
- * wasm; the TS rule table is the fallback). `wasm` registers the opt-in
- * autoconfig wasm backend (`enableAutoconfigWasm()`, decision D4), which routes
- * the classifier, the strong-id union, (M3) the controller's refit / stop /
- * commit / health decisions, (M4) the field decision and (M5) the composite
- * identity matchkeys through the shared Rust core, so the controller runs
- * Python's full `DEFAULT_RULES`. `KNOWN_WASM` lists only the families whose
- * datasets differ from `KNOWN` in that mode.
+ * Two modes, each with its own exact ratchet. `wasm` registers the autoconfig
+ * wasm backend (`enableAutoconfigWasm()`), which the batteries `goldenmatch`
+ * entry does at import since M2 (decision AC-1), so it is the default TS mode:
+ * the classifier, the strong-id union, the controller's refit / stop /
+ * commit / health decisions (M3), the field decision (M4) and the composite
+ * identity matchkeys (M5) run in the shared Rust core. `pure` is the lean
+ * `goldenmatch/core` path, the pure-TS ports pinned to the core. `KNOWN_WASM` lists only the families whose datasets differ from
+ * `KNOWN` in wasm mode.
  *
  * Determinism clamp, mirrored from the emitter: the controller's wall-clock
  * budget is lifted, so a slow runner cannot turn a `green` stop into a
@@ -142,6 +142,7 @@ const KIND_TO_COL_TYPE: Record<ClassifiedKind, string> = {
   multi_name: "multi_name",
   id: "identifier",
   address: "address",
+  description: "description",
   numeric: "numeric",
   text: "string",
 };
@@ -314,11 +315,9 @@ async function families(ds: Dataset): Promise<Families> {
 
 const PERSON = ["person_small", "person_medium"];
 const KNOWN: Record<string, { reason: string; datasets: string[] }> = {
-  classify: {
-    reason:
-      "long free text: Python types it `description`, TS `string` (biblio `title`, product `description`)",
-    datasets: ["biblio_small", "product_small"],
-  },
+  // `classify` closed in M2: TS classifies with the core's classify_columns
+  // (batteries default) or its pinned pure-TS port, over up to 1,000 sampled
+  // values per column as Python does, with no TS name-override layer on top.
   "v0.matchkeys.set": {
     reason:
       "the product domain extractor's `domain_exact_model` / `domain_exact_model_norm` (M10). " +
@@ -330,38 +329,29 @@ const KNOWN: Record<string, { reason: string; datasets: string[] }> = {
       "scorer choice converges (M4: one `decide_fields` owner; the noise-aware `jaro_winkler` " +
       "upgrade and the `qgram` short-code route now run on TS too). What remains is not the " +
       "decision: person and company lack `address_normalize` / `legal_form_strip` because TS has " +
-      "no such transforms and reports those refdata packs absent (AC-4); biblio `title` and " +
-      "product `description` follow classify (TS types them `string`, so they get " +
-      "`jaro_winkler`, not the description `token_sort`; M2); product also lacks the " +
-      "domain-extracted `__color__` field (M10)",
-    datasets: [...PERSON, "company_small", "biblio_small", "product_small"],
+      "no such transforms and reports those refdata packs absent (AC-4); product lacks the " +
+      "domain-extracted `__color__` field (M10). Biblio converged with classify (M2)",
+    datasets: [...PERSON, "company_small", "product_small"],
   },
   "v0.matchkeys.weights": {
     reason:
-      "a `description`-typed column weighs 1.5 in Python and is capped to 0.3/0.5 in TS (follows " +
-      "classify); the product `__color__` field (0.2) is Python-only",
-    datasets: ["biblio_small", "product_small"],
+      "the product `__color__` field (0.2) is Python-only (M10). The `description` weight (1.5) " +
+      "converged with classify (M2)",
+    datasets: ["product_small"],
   },
   "v0.matchkeys.threshold": {
     reason:
       "Python's weighted threshold is data-derived (biblio 0.6368, product 0.6442); TS uses the " +
-      "fixed adaptive ladder (0.8)",
+      "fixed adaptive ladder (0.7 on both)",
     datasets: ["biblio_small", "product_small"],
   },
   "v0.blocking": {
     reason:
       "blocking builder: Python blocks on derived keys (`__title_key__`+year, `__brand__`), city+name " +
       "passes for companies, and the phone/email/name multi-pass for person at 5k rows where TS " +
-      "takes `zip` as its single static key; on id-heavy data TS's strong-id union drops " +
-      "`account_no` (cardinality 0.72) that Python keeps",
-    datasets: [
-      "person_medium",
-      "company_small",
-      "biblio_small",
-      "product_small",
-      "id_heavy_small",
-      "id_heavy_medium",
-    ],
+      "takes `zip` as its single static key. (id-heavy converged in M2: the strong-id union now " +
+      "sees the core's column types and keeps `account_no` as Python does)",
+    datasets: ["person_medium", "company_small", "biblio_small", "product_small"],
   },
   "committed.exclusions": {
     reason:
@@ -375,14 +365,13 @@ const KNOWN: Record<string, { reason: string; datasets: string[] }> = {
   },
   "committed.matchkeys.fields": {
     reason:
-      "same as v0.matchkeys.fields (AC-4 transforms on person and company, classify on biblio, " +
-      "classify + domain on product); on product Python's committed config also drops the " +
-      "excluded `description` field (M6)",
-    datasets: [...PERSON, "company_small", "biblio_small", "product_small"],
+      "same as v0.matchkeys.fields (AC-4 transforms on person and company, domain on product); " +
+      "on product Python's committed config also drops the excluded `description` field (M6)",
+    datasets: [...PERSON, "company_small", "product_small"],
   },
   "committed.matchkeys.weights": {
     reason: "same as v0.matchkeys.weights",
-    datasets: ["biblio_small", "product_small"],
+    datasets: ["product_small"],
   },
   "committed.matchkeys.threshold": {
     reason:
@@ -401,15 +390,7 @@ const KNOWN: Record<string, { reason: string; datasets: string[] }> = {
     reason:
       "v0.blocking carried through, plus Python's `state` exclusion removing the last_name+state " +
       "pass on sparse_person",
-    datasets: [
-      "person_medium",
-      "company_small",
-      "biblio_small",
-      "product_small",
-      "id_heavy_small",
-      "id_heavy_medium",
-      "sparse_person",
-    ],
+    datasets: ["person_medium", "company_small", "biblio_small", "product_small", "sparse_person"],
   },
   "controller.health": {
     reason:
@@ -436,41 +417,13 @@ const KNOWN: Record<string, { reason: string; datasets: string[] }> = {
 };
 
 /**
- * Wasm mode: families whose diverging datasets differ from `KNOWN`. The
- * classifier and blocking-union changes are the wasm core's own (pre-M3).
- * (biblio_small's `controller.health` / `stop_reason` diverged here until M4:
- * with the shared field decision its `title` scores with `jaro_winkler` at the
- * core classifier's confidence, TS measures the same low transitivity and rolls
- * up RED as Python does.)
+ * Wasm mode: families whose diverging datasets differ from `KNOWN`. Empty since
+ * M2: the wasm mode (the batteries default since AC-1) and the lean pure-TS
+ * mode now diverge from Python in exactly the same places. Before M2 the
+ * classifier and the strong-id union differed between the modes, and before M4
+ * biblio's controller verdict did.
  */
-const KNOWN_WASM: Record<string, { reason: string; datasets: string[] }> = {
-  classify: {
-    reason:
-      "as KNOWN, plus id_heavy_medium: the core types `ssn` `identifier` on the TS profile where " +
-      "Python's sample types it `phone`",
-    datasets: ["biblio_small", "product_small", "id_heavy_medium"],
-  },
-  "v0.matchkeys.fields": {
-    reason: "as KNOWN, plus id_heavy_medium's `ssn` field following classify (`identifier` -> `strip`, Python's `phone` -> `digits_only`)",
-    datasets: [...PERSON, "company_small", "biblio_small", "product_small", "id_heavy_medium"],
-  },
-  "committed.matchkeys.fields": {
-    reason: "as v0.matchkeys.fields in this mode",
-    datasets: [...PERSON, "company_small", "biblio_small", "product_small", "id_heavy_medium"],
-  },
-  "v0.blocking": {
-    reason:
-      "as KNOWN minus id-heavy: the core's strong-id union keeps `account_no` as Python does",
-    datasets: ["person_medium", "company_small", "biblio_small", "product_small"],
-  },
-  "committed.blocking": {
-    reason: "as KNOWN minus id-heavy (v0.blocking converges there)",
-    datasets: ["person_medium", "company_small", "biblio_small", "product_small", "sparse_person"],
-  },
-  // controller.health / stop_reason on biblio_small converged in this mode with
-  // M5: with the `exact_identity` (venue+year) composite the TS run rolls up RED
-  // and stops `policy_satisfied`, as Python does, so those rows now match KNOWN.
-};
+const KNOWN_WASM: Record<string, { reason: string; datasets: string[] }> = {};
 
 const MODES = [
   { name: "pure", wasm: false, known: KNOWN },

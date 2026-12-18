@@ -300,7 +300,9 @@ function collectReferencedColumns(config: GoldenMatchConfig): Set<string> {
   }
   for (const mk of config.matchkeys ?? []) {
     for (const f of mk.fields ?? []) {
-      if (f.field) cols.add(f.field);
+      // `__record__` is the synthetic whole-record field of a record_embedding
+      // scorer (its real inputs are `columns`); Python skips it the same way.
+      if (f.field && f.field !== "__record__") cols.add(f.field);
       for (const c of f.columns ?? []) cols.add(c);
     }
   }

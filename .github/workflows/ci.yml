@@ -1800,6 +1800,11 @@ jobs:
         run: |
           rustup target add wasm32-unknown-unknown
           curl -sSf https://rustwasm.github.io/wasm-pack/installer/init.sh | sh
+          # build_autoconfig_wasm.mjs runs wasm-opt from this pinned binaryen (AC-1, M2).
+          curl -sSfL -o /tmp/binaryen.tgz https://github.com/WebAssembly/binaryen/releases/download/version_134.a/binaryen-version_134.a-x86_64-linux.tar.gz
+          echo "1d36402f83ccef82f7d53ed5cc4a1f55b73b4e9e141e469397cdcdc33d46f6dd  /tmp/binaryen.tgz" | sha256sum -c -
+          tar xzf /tmp/binaryen.tgz -C /tmp
+          export WASM_OPT=/tmp/binaryen-version_134.a/bin/wasm-opt
           node scripts/build_autoconfig_wasm.mjs
           if ! git diff --exit-code -- tests/parity/fixtures/autoconfig/; then
             echo "::error::autoconfig golden fixtures are stale. Run \
@@ -5189,6 +5194,11 @@ jobs:
       - name: Regenerate every committed wasm parity fixture from its live core and diff
         run: |
           set -euo pipefail
+          # Pinned binaryen for build_autoconfig_wasm.mjs's wasm-opt pass (AC-1, M2).
+          curl -sSfL -o /tmp/binaryen.tgz https://github.com/WebAssembly/binaryen/releases/download/version_134.a/binaryen-version_134.a-x86_64-linux.tar.gz
+          echo "1d36402f83ccef82f7d53ed5cc4a1f55b73b4e9e141e469397cdcdc33d46f6dd  /tmp/binaryen.tgz" | sha256sum -c -
+          tar xzf /tmp/binaryen.tgz -C /tmp
+          export WASM_OPT=/tmp/binaryen-version_134.a/bin/wasm-opt
           shopt -s nullglob
           for script in packages/typescript/*/scripts/build_*_wasm.mjs; do
             pkg=$(dirname "$(dirname "$script")")

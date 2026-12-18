@@ -99,15 +99,17 @@ describe("decide_fields: TS == Python reference", () => {
         last_name: `Smith${i % 25}`,
         email: `a${i % 40}@x.com`,
         street: `${i} Main St`,
-        sku: `AB${i}X`,
+        // Not `sku`: since M2 the classifier types `sku` `identifier` by name, as Python does.
+        part_code: `AB${i}X`,
       });
     }
     enableAutoconfigWasm();
     const before = fieldsCoreCallCount();
     autoConfigureRows(rows);
     expect(fieldsCoreCallCount() - before).toBeGreaterThan(0);
-    // (The wasm run's config is not compared with the pure one: with wasm on,
-    // the profiler classifies through the core too, so the inputs differ.)
+    const wasmCfg = autoConfigureRows(rows);
+    // Since M2 both paths classify with classify_columns (core or its pinned
+    // port), so the field decision sees the same inputs and agrees.
     disableAutoconfigWasm();
     const pureCfg = autoConfigureRows(rows);
     expect(fieldsCoreCallCount() - before).toBeGreaterThan(0);
@@ -115,7 +117,8 @@ describe("decide_fields: TS == Python reference", () => {
     const scorers = Object.fromEntries((fuzzy?.fields ?? []).map((f) => [f.field, f.scorer]));
     // Python's noise-aware upgrade and short-code route, now on the TS default.
     expect(scorers["street"]).toBe("jaro_winkler");
-    expect(scorers["sku"]).toBe("qgram");
+    expect(scorers["part_code"]).toBe("qgram");
+    expect(pureCfg.matchkeys).toEqual(wasmCfg.matchkeys);
   });
 
   it("formats like Python's %.Nf, ties to even", () => {

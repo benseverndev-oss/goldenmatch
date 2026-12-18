@@ -21,12 +21,13 @@ goldenmatch-autoconfig-core = { path = "../autoconfig-core" }
 serde_json = "1"
 
 [profile.release]
-opt-level = "s"   # optimize for small wasm size
+opt-level = "z"   # smallest wasm: it is parsed on every batteries import (AC-1)
 lto = true
+codegen-units = 1
 
 # wasm-opt (binaryen) is an extra size pass that wasm-pack runs after the build.
 # It downloads a binaryen release at build time, which is unavailable in
-# network-restricted CI sandboxes. opt-level="s"+lto already give a small wasm;
+# network-restricted CI sandboxes. scripts/build_autoconfig_wasm.mjs runs a pinned wasm-opt -Oz itself;
 # disable the post-pass so the build is hermetic (no network fetch).
 [package.metadata.wasm-pack.profile.release]
 wasm-opt = false
