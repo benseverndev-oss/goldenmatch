@@ -1231,7 +1231,7 @@ export async function handleTool(
       case "server_info":
         return {
           name: "goldenmatch-js",
-          version: "2.3.0", // x-release-please-version
+          version: "2.4.0", // x-release-please-version
           tool_count: TOOLS.length,
           description:
             "Node-only GoldenMatch MCP server over stdio (JSON-RPC 2.0)",
@@ -1725,7 +1725,7 @@ export function startMcpServer(): void {
             id,
             result: {
               protocolVersion: "2024-11-05",
-              serverInfo: { name: "goldenmatch-js", version: "2.3.0" }, // x-release-please-version
+              serverInfo: { name: "goldenmatch-js", version: "2.4.0" }, // x-release-please-version
               capabilities: { tools: {} },
             },
           });
