@@ -962,23 +962,23 @@ jobs:
         # coverage run above is `--source=goldenflow` only (goldenmatch's
         # native wheel is platform-gated, so its native-off story doesn't fit
         # this job -- that's a separate task, not scope creep here). That
-        # means goldenmatch's 9 `_py` functions (across 4 modules:
-        # core/_hashing.py, core/autoconfig.py, core/indicators.py,
-        # core/scorer.py) can NEVER have coverage data from this run and will
+        # means goldenmatch's 10 `_py` functions (across 5 modules:
+        # core/_hashing.py, core/autoconfig.py, core/autoconfig_fields_core.py,
+        # core/indicators.py, core/scorer.py) can NEVER have coverage data from this run and will
         # always show up in main()'s second line, "N module(s) had no
-        # coverage data at all" -- currently printing 4 (those 4 modules), a
+        # coverage data at all" -- currently printing 5 (those 5 modules), a
         # fixed floor from this goldenflow-only scoping, not a regression.
-        # `--max-no-data 4` still guards that goldenmatch-scoping floor (a
-        # jump past 4 means something is ALSO excluded beyond the known
+        # `--max-no-data 5` still guards that goldenmatch-scoping floor (a
+        # jump past 5 means something is ALSO excluded beyond the known
         # scoping gap), but it does NOT guard against a truncated or crashed
         # suite -- `coverage run --source=goldenflow` emits a <class> entry
         # with recorded (if all-zero) <line> data for every goldenflow module
         # it merely IMPORTED, whether or not any test ran, so
-        # modules_without_coverage_data() stays at exactly 4 regardless of
+        # modules_without_coverage_data() stays at exactly 5 regardless of
         # whether the suite ran to completion. That truncation case is now
         # caught by the pytest-rc check in the previous step, not by this
         # floor.
-        run: uv run python scripts/parity_coverage.py --native-off-xml coverage_native_off.xml --max-no-data 4
+        run: uv run python scripts/parity_coverage.py --native-off-xml coverage_native_off.xml --max-no-data 5
 
   # Reference mode: python_goldenmatch now runs NATIVE by default. This lean lane
   # asserts the pure-Python FALLBACK still imports and passes on a core behavior
