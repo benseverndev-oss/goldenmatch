@@ -10,7 +10,7 @@
   "packages/typescript/goldencheck-types": "0.3.1",
   "packages/python/goldenflow": "2.4.3",
   "packages/rust/extensions/goldenflow-duckdb": "0.1.1",
-  "packages/typescript/goldenflow": "0.21.2",
+  "packages/typescript/goldenflow": "0.21.3",
   "packages/rust/extensions/native-flow": "0.29.1",
   "packages/rust/extensions/goldenfuzz-py": "0.2.0",
   "packages/rust/extensions/goldenfuzz-core": "0.1.2",
