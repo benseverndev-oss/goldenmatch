@@ -28,7 +28,7 @@ classifiers = [
 # `goldenflow_nopolars` CI lane proves `import goldenflow` + transforms work with polars
 # uninstalled. See docs/design/2026-07-07-phase4-polars-optional-scoping.md.
 dependencies = [
-    "goldenflow-native>=0.29.0",
+    "goldenflow-native>=0.29.1",
     # Capped deliberately, unlike the other 186 uncapped requirements. The
     # criterion (scripts/audit_dep_ceilings.py) is whether we reach into a
     # dependency's OBJECT MODEL rather than call its documented API: 94
