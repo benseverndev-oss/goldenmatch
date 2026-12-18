@@ -1779,7 +1779,21 @@ def _is_short_code(p: ColumnProfile) -> bool:  # pyright: ignore[reportUnusedFun
 
 
 def _adaptive_threshold(fields: list[MatchkeyField]) -> float:
-    """Compute threshold based on field types in the matchkey."""
+    """Compute threshold based on field types in the matchkey.
+
+    Owned by autoconfig-core (M9, ``weighted_threshold.rs`` step ``ladder``);
+    ``_adaptive_threshold_pure`` is the reference and the
+    ``GOLDENMATCH_NATIVE=0`` fallback."""
+    from goldenmatch.core import autoconfig_threshold_core as _atc  # noqa: PLC0415
+
+    routed = _atc.core_adaptive_threshold(fields)
+    if routed is not _atc.NOT_ROUTED:
+        return routed
+    return _adaptive_threshold_pure(fields)
+
+
+def _adaptive_threshold_pure(fields: list[MatchkeyField]) -> float:
+    """Pure-Python reference for :func:`_adaptive_threshold`."""
     exact_scorers = {"exact"}
     embedding_scorers = {"embedding", "record_embedding"}
 
@@ -5776,24 +5790,8 @@ def _legacy_auto_configure_v0(  # pyright: ignore[reportUnusedFunction]  # kept 
             mk.rerank = True
             logger.info("Enabled reranking for matchkey '%s' (%d fields)", mk.name, len(mk.fields))
 
-    # 3. Adaptive threshold from data quality
-    for mk in matchkeys:
-        if mk.type == "weighted" and mk.threshold is not None:
-            fuzzy_field_names = {f.field for f in mk.fields if f.field}
-            fuzzy_profiles = [p for p in profiles if p.name in fuzzy_field_names]
-            if fuzzy_profiles:
-                avg_null = sum(p.null_rate for p in fuzzy_profiles) / len(fuzzy_profiles)
-                avg_len = sum(p.avg_len for p in fuzzy_profiles) / len(fuzzy_profiles)
-                original = mk.threshold
-                if avg_null > 0.15:
-                    mk.threshold = max(mk.threshold - 0.05, 0.50)
-                elif avg_len < 5:
-                    mk.threshold = min(mk.threshold + 0.05, 0.95)
-                if mk.threshold != original:
-                    logger.info(
-                        "Adjusted threshold for '%s': %.2f -> %.2f (avg_null=%.2f, avg_len=%.1f)",
-                        mk.name, original, mk.threshold, avg_null, avg_len,
-                    )
+    # 3. Adaptive threshold from data quality (autoconfig-core, M9)
+    _nudge_weighted_thresholds(matchkeys, profiles)
 
     # ── LLM auto-config ──
     llm_scorer_config = None
@@ -5875,6 +5873,111 @@ def _legacy_auto_configure_v0(  # pyright: ignore[reportUnusedFunction]  # kept 
     return config
 
 
+def _nudge_weighted_thresholds(
+    matchkeys: list[MatchkeyConfig], profiles: list[ColumnProfile],
+) -> None:
+    """Nudge each weighted matchkey's threshold from its fuzzy fields' profiles:
+    mean null rate above 0.15 lowers it by 0.05 (floor 0.50), else a mean length
+    under 5 raises it by 0.05 (cap 0.95). Mutates ``matchkeys`` in place.
+
+    Owned by autoconfig-core (M9, ``weighted_threshold.rs`` step ``nudge``);
+    ``_nudge_weighted_thresholds_pure`` is the reference and the
+    ``GOLDENMATCH_NATIVE=0`` fallback."""
+    from goldenmatch.core import autoconfig_threshold_core as _atc  # noqa: PLC0415
+
+    routed = _atc.core_nudge_thresholds(matchkeys, profiles)
+    if routed is _atc.NOT_ROUTED:
+        _nudge_weighted_thresholds_pure(matchkeys, profiles)
+        return
+    for mk, t in zip(matchkeys, routed, strict=True):
+        if t is None or mk.threshold is None or t == mk.threshold:
+            continue
+        logger.info("Adjusted threshold for '%s': %.2f -> %.2f", mk.name, mk.threshold, t)
+        mk.threshold = t
+
+
+def _nudge_weighted_thresholds_pure(
+    matchkeys: list[MatchkeyConfig], profiles: list[ColumnProfile],
+) -> None:
+    """Pure-Python reference for :func:`_nudge_weighted_thresholds`."""
+    for mk in matchkeys:
+        if mk.type == "weighted" and mk.threshold is not None:
+            fuzzy_field_names = {f.field for f in mk.fields if f.field}
+            fuzzy_profiles = [p for p in profiles if p.name in fuzzy_field_names]
+            if fuzzy_profiles:
+                avg_null = sum(p.null_rate for p in fuzzy_profiles) / len(fuzzy_profiles)
+                avg_len = sum(p.avg_len for p in fuzzy_profiles) / len(fuzzy_profiles)
+                original = mk.threshold
+                if avg_null > 0.15:
+                    mk.threshold = max(mk.threshold - 0.05, 0.50)
+                elif avg_len < 5:
+                    mk.threshold = min(mk.threshold + 0.05, 0.95)
+                if mk.threshold != original:
+                    logger.info(
+                        "Adjusted threshold for '%s': %.2f -> %.2f (avg_null=%.2f, avg_len=%.1f)",
+                        mk.name, original, mk.threshold, avg_null, avg_len,
+                    )
+
+
+def _finalize_weighted_matchkeys(
+    matchkeys: list[MatchkeyConfig],
+    blocking: BlockingConfig | None,
+    profiles: list[ColumnProfile],
+) -> None:
+    """Drop the scored fields that cannot discriminate and settle the threshold:
+    `_drop_uninformative_blocking_fields` (rescales) then
+    `_drop_constant_scored_fields` (does not). Mutates ``matchkeys`` in place.
+
+    Owned by autoconfig-core (M9, ``weighted_threshold.rs`` step ``finalize``),
+    which reads the final blocking and each profile's ``full_n_distinct``;
+    ``_finalize_weighted_matchkeys_pure`` is the reference and the
+    ``GOLDENMATCH_NATIVE=0`` fallback."""
+    from goldenmatch.core import autoconfig_threshold_core as _atc  # noqa: PLC0415
+
+    routed = _atc.core_finalize(matchkeys, blocking, profiles)
+    if routed is _atc.NOT_ROUTED:
+        _finalize_weighted_matchkeys_pure(matchkeys, blocking, profiles)
+        return
+    for mk, out in zip(matchkeys, routed, strict=True):
+        fields = list(getattr(mk, "fields", None) or [])
+        if len(out["keep"]) == len(fields):
+            continue
+        if out["blocking_dropped"]:
+            mk.threshold = out["threshold"]
+            dropped = out["blocking_dropped"]
+            logger.info(
+                "auto-config: dropped %s from matchkey %r -- blocking guarantees every "
+                "candidate pair agrees on %s, so it was a constant %.1f%% of the score "
+                "with no discriminative power; threshold rescaled to %.4f",
+                ", ".join(dropped), mk.name, "them" if len(dropped) > 1 else "it",
+                out["blocking_share_pct"], mk.threshold,
+            )
+        if out["constant_dropped"]:
+            dropped = out["constant_dropped"]
+            logger.info(
+                "auto-config: dropped %s from matchkey %r -- %s constant in the data, "
+                "so every pair agreed on %s by construction and %s only relaxed the "
+                "effective bar on the fields that do discriminate. Threshold left at "
+                "%s, which is now the bar on those fields.",
+                ", ".join(dropped), mk.name,
+                "they are" if len(dropped) > 1 else "it is",
+                "them" if len(dropped) > 1 else "it",
+                "they" if len(dropped) > 1 else "it",
+                mk.threshold,
+            )
+        mk.fields = [fields[i] for i in out["keep"]]
+
+
+def _finalize_weighted_matchkeys_pure(
+    matchkeys: list[MatchkeyConfig],
+    blocking: BlockingConfig | None,
+    profiles: list[ColumnProfile],
+) -> None:
+    """Pure-Python reference for :func:`_finalize_weighted_matchkeys`."""
+    _drop_uninformative_blocking_fields(matchkeys, blocking)
+    _drop_constant_scored_fields(matchkeys, profiles)
+
+
 def _rebuild_from_decisions(
     _profiles: list[ColumnProfile],
     decisions: AutoConfigDecisions,
@@ -5913,8 +6016,7 @@ def _rebuild_from_decisions(
             "passes": decisions.blocking_passes,
         })
 
-    _drop_uninformative_blocking_fields(decisions.matchkeys, final_blocking)
-    _drop_constant_scored_fields(decisions.matchkeys, _profiles)
+    _finalize_weighted_matchkeys(decisions.matchkeys, final_blocking, _profiles)
 
     return GoldenMatchConfig(
         matchkeys=decisions.matchkeys,

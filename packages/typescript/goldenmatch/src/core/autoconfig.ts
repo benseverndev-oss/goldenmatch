@@ -31,6 +31,11 @@ import { detectDomain } from "./domain.js";
 import { preflight, ConfigValidationError } from "./autoconfigVerify.js";
 import { resolveFields, type FieldColumnJson } from "./autoconfigFieldsCore.js";
 import { buildCompositeMatchkeys } from "./autoconfigCompositeCore.js";
+import {
+  decideThreshold,
+  fullNDistinctIfConstant,
+  type ThresholdMatchkeyJson,
+} from "./autoconfigThresholdCore.js";
 
 // ---------------------------------------------------------------------------
 // Options
@@ -108,18 +113,27 @@ function fieldColTypeFor(kind: ClassifiedKind): string {
   }
 }
 
-/** Python ``_adaptive_threshold`` parity. */
+/**
+ * Python ``_adaptive_threshold``: the threshold ladder, owned by
+ * `autoconfig-core` (M9, step `ladder`; `autoconfigThresholdCore.ts`).
+ */
 function adaptiveThreshold(fields: readonly MatchkeyField[]): number {
-  const exactScorers = new Set(["exact"]);
-  const embeddingScorers = new Set(["embedding", "record_embedding"]);
-  const scorers = new Set<string>();
-  for (const f of fields) if (f.scorer) scorers.add(f.scorer);
-  let allExact = scorers.size > 0;
-  for (const s of scorers) if (!exactScorers.has(s)) allExact = false;
-  if (allExact) return 0.95;
-  for (const s of scorers) if (embeddingScorers.has(s)) return 0.7;
-  if (fields.length === 1) return 0.85;
-  return 0.8;
+  const out = decideThreshold({ step: "ladder", scorers: fields.map((f) => f.scorer ?? null) });
+  return out.step === "ladder" ? out.threshold : 0.8;
+}
+
+/** A TS matchkey in the threshold core's wire shape. */
+function thresholdMatchkeyJson(mk: MatchkeyConfig): ThresholdMatchkeyJson {
+  return {
+    name: mk.name,
+    type: mk.type ?? null,
+    threshold: mk.threshold ?? null,
+    fields: mk.fields.map((f) => ({
+      field: f.field ?? null,
+      scorer: f.scorer ?? null,
+      weight: f.weight ?? null,
+    })),
+  };
 }
 
 /**
@@ -241,33 +255,17 @@ export function autoConfigureRows(
   let weighted = weighted0;
 
   // Python parity: post-build adaptive threshold adjustment based on data
-  // quality of the fuzzy fields.  avg_null > 0.15 → drop by 0.05 (floor 0.5);
-  // else avg_len < 5 → raise by 0.05 (cap 0.95).
+  // quality of the fuzzy fields (avg_null > 0.15 -> -0.05, floor 0.5; else
+  // avg_len < 5 -> +0.05, cap 0.95). Owned by autoconfig-core (M9, `nudge`).
   if (weighted && weighted.type === "weighted") {
-    const profileByName: Record<string, ColumnProfile> = {};
-    for (const p of profiles) profileByName[p.name] = p;
-    const fuzzyProfiles: ColumnProfile[] = [];
-    for (const f of weighted.fields) {
-      const pp = profileByName[f.field];
-      if (pp !== undefined) fuzzyProfiles.push(pp);
-    }
-    if (fuzzyProfiles.length > 0) {
-      const avgNull =
-        fuzzyProfiles.reduce((acc, p) => acc + p.nullRate, 0) /
-        fuzzyProfiles.length;
-      const avgLen =
-        fuzzyProfiles.reduce((acc, p) => acc + p.avgLength, 0) /
-        fuzzyProfiles.length;
-      const current = weighted.threshold;
-      let next = current;
-      if (avgNull > 0.15) {
-        next = Math.max(current - 0.05, 0.5);
-      } else if (avgLen < 5) {
-        next = Math.min(current + 0.05, 0.95);
-      }
-      if (next !== current) {
-        weighted = { ...weighted, threshold: +next.toFixed(2) };
-      }
+    const out = decideThreshold({
+      step: "nudge",
+      matchkeys: [thresholdMatchkeyJson(weighted)],
+      profiles: profiles.map((p) => ({ name: p.name, null_rate: p.nullRate, avg_len: p.avgLength })),
+    });
+    const next = out.step === "nudge" ? out.matchkeys[0]?.threshold : null;
+    if (next !== null && next !== undefined && next !== weighted.threshold) {
+      weighted = { ...weighted, threshold: next };
     }
   }
 
@@ -288,6 +286,32 @@ export function autoConfigureRows(
   if (weighted) matchkeys.push(weighted);
 
   const blocking = buildBlocking(profiles, rows);
+
+  // Python `_rebuild_from_decisions` parity (M9, `finalize`): drop the weighted
+  // fields the final blocking makes agree on every candidate pair (threshold
+  // rescaled over the surviving weight), then the fields whose column is
+  // constant in the data (threshold unchanged). The host measures
+  // `full_n_distinct`; the core decides.
+  const fin = decideThreshold({
+    step: "finalize",
+    matchkeys: matchkeys.map(thresholdMatchkeyJson),
+    profiles: profiles.map((p) => ({ name: p.name, full_n_distinct: fullNDistinctIfConstant(rows, p.name) })),
+    blocking: {
+      keys: (blocking.keys ?? []).map((k) => ({ fields: [...k.fields], transforms: [...(k.transforms ?? [])] })),
+      passes: (blocking.passes ?? []).map((k) => ({ fields: [...k.fields], transforms: [...(k.transforms ?? [])] })),
+    },
+  });
+  if (fin.step === "finalize") {
+    fin.matchkeys.forEach((out, i) => {
+      const mk = matchkeys[i]!;
+      if (out.keep.length === mk.fields.length) return;
+      matchkeys[i] = {
+        ...mk,
+        fields: out.keep.map((j) => mk.fields[j]!),
+        ...(out.threshold !== null ? { threshold: out.threshold } : {}),
+      };
+    });
+  }
   const goldenRules = makeGoldenRulesConfig({ defaultStrategy: "most_complete" });
 
   const config = makeConfig({

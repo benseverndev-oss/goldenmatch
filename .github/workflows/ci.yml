@@ -2837,6 +2837,7 @@ jobs:
             packages/python/goldenmatch/tests/test_inhouse_embedder.py \
             packages/python/goldenmatch/tests/test_autoconfig_native_parity.py \
             packages/python/goldenmatch/tests/test_autoconfig_blocking_core_parity.py \
+            packages/python/goldenmatch/tests/test_autoconfig_threshold_core_parity.py \
             packages/python/goldenmatch/tests/test_native_perceptual_parity.py \
             packages/python/goldenmatch/tests/test_healer_default_e2e_native.py \
             packages/python/goldenmatch/tests/identity/test_transitions.py \

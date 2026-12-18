@@ -18,6 +18,7 @@ pub mod planner;
 pub mod refit;
 pub mod select_blocking;
 pub mod thresholds;
+pub mod weighted_threshold;
 
 // Layer 1 re-exports (A3)
 pub use planner::{
@@ -57,4 +58,10 @@ pub use exclusions::{decide_exclusions, ExclusionColumn, ExclusionsInput, Exclus
 pub use blocking::{
     decide_blocking, decide_blocking_promotion, BlockingColumn, BlockingInput, BlockingKnobs,
     BlockingOutput, MeasureRequest, PromotionInput, PromotionOutput,
+};
+// M9 weighted threshold (`*.matchkeys.threshold`): ladder, nudge, blocking rescale
+pub use weighted_threshold::{
+    decide_threshold, FinalMatchkey, NudgedMatchkey, ThresholdBlocking, ThresholdBlockingKey,
+    ThresholdField, ThresholdInput, ThresholdMatchkey, ThresholdOutput, ThresholdProfile,
+    ThresholdStep,
 };

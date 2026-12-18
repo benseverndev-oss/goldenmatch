@@ -955,6 +955,17 @@ weaknesses:
     # pinned by Python-emitted vectors on all three. Left for M10: domain
     # detection and the matchkey choice into autoconfig-core, and TS auto-config
     # calling the extraction (the KNOWN product / biblio matchkey families).
+    # M9: the weighted threshold (ladder, null/length nudge, blocking rescale and
+    # the constant-field drop) is autoconfig-core (src/weighted_threshold.rs,
+    # one `decide_threshold` symbol, `step` per call). Python routes through the
+    # native symbol by default (pure path kept, `_pure`); TS through
+    # autoconfig-wasm when registered, else a pure-TS port of the Rust, and TS
+    # now runs the rescale and constant drop it never had. Bit-exact: the core
+    # reproduces CPython's compensated sum and round-half-even. matchkeys.threshold
+    # stays in KNOWN for biblio/product only, and the cause is the input: the
+    # domain-extracted `__title_key__` / `__brand__` that Python scores and blocks
+    # on and the rescale drops; TS auto-config does not call the extraction yet
+    # (M10). person_medium closed with M7.
     detail: >-
       autoconfig-core owns plan, classify, extrapolation, floors and the strong-ID blocking
       union. The decisions that most change match results (build_matchkeys scorer choice,
@@ -987,6 +998,9 @@ weaknesses:
       - packages/python/goldenmatch/tests/test_autoconfig_blocking_core_parity.py
       - packages/typescript/goldenmatch/src/core/autoconfigBlockingCore.ts
       - packages/typescript/goldenmatch/tests/parity/autoconfig-blocking-core.parity.test.ts
+      - packages/rust/extensions/autoconfig-core/src/weighted_threshold.rs
+      - packages/typescript/goldenmatch/src/core/autoconfigThresholdCore.ts
+      - packages/typescript/goldenmatch/tests/parity/autoconfig-threshold-core.parity.test.ts
       - packages/python/goldenmatch/scripts/emit_autoconfig_conformance.py
       - packages/typescript/goldenmatch/tests/parity/autoconfig-conformance.parity.test.ts
       - packages/typescript/goldenmatch/src/core/autoconfigClassify.ts

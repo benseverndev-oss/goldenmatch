@@ -187,3 +187,15 @@ pub fn autoconfig_decide_blocking_promotion(input_json: &str) -> PyResult<String
     ))
     .map_err(|e| PyValueError::new_err(e.to_string()))
 }
+// M9: the weighted threshold (`autoconfig-core/src/weighted_threshold.rs`).
+use goldenmatch_autoconfig_core::{decide_threshold, ThresholdInput};
+
+/// M9: the weighted-matchkey threshold, one step per call (`ladder`, `nudge`,
+/// `finalize`). JSON `ThresholdInput` (tagged by `step`) -> JSON `ThresholdOutput`.
+#[pyfunction]
+pub fn autoconfig_decide_threshold(input_json: &str) -> PyResult<String> {
+    let input: ThresholdInput = serde_json::from_str(input_json)
+        .map_err(|e| PyValueError::new_err(format!("bad ThresholdInput json: {e}")))?;
+    serde_json::to_string(&decide_threshold(&input))
+        .map_err(|e| PyValueError::new_err(e.to_string()))
+}

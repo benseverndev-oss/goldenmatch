@@ -261,6 +261,11 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
         autoconfig::autoconfig_decide_blocking_promotion,
         m
     )?)?;
+    // M9 weighted threshold
+    m.add_function(wrap_pyfunction!(
+        autoconfig::autoconfig_decide_threshold,
+        m
+    )?)?;
     m.add_function(wrap_pyfunction!(suggest::suggest_config, m)?)?;
     m.add_function(wrap_pyfunction!(documents::documents_schema_validate, m)?)?;
     m.add_function(wrap_pyfunction!(
