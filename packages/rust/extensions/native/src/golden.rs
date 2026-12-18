@@ -21,6 +21,7 @@ use arrow::datatypes::DataType;
 use arrow::pyarrow::PyArrowType;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use pyo3::types::PyList;
 
 use crate::score::StrCol;
 
@@ -1370,13 +1371,159 @@ pub fn survivorship_decide(
         date_null: &date_null,
         edges: &edges,
     };
-    // One scratch per thread, reused across calls: Python calls this once per
-    // (cluster, field), so a fresh one would allocate on every call.
-    thread_local! {
-        static SCRATCH: std::cell::RefCell<DecideScratch> =
-            std::cell::RefCell::new(DecideScratch::new());
+    Ok(decide_reusing_scratch(strat, &field))
+}
+
+thread_local! {
+    // One decision scratch per thread, reused across calls: Python calls the
+    // per-field entries once per (cluster, field), so a fresh one would allocate
+    // on every call.
+    static DECIDE_SCRATCH: std::cell::RefCell<DecideScratch> =
+        std::cell::RefCell::new(DecideScratch::new());
+    // survivorship_decide_values' encoding buffers, reused the same way.
+    static VALUE_CODES: std::cell::RefCell<ValueCodes> =
+        std::cell::RefCell::new(ValueCodes::default());
+}
+
+/// [`decide::decide_with`] over this thread's reused scratch. `decide_with`
+/// runs no Python, so the borrow cannot be re-entered.
+fn decide_reusing_scratch<L: Fn(usize) -> usize>(
+    strat: Strategy,
+    field: &ClusterField<'_, L>,
+) -> (i64, f64) {
+    DECIDE_SCRATCH.with_borrow_mut(|scratch| decide::decide_with(strat, field, scratch))
+}
+
+/// Up to this many members a value's code is found by scanning the distinct
+/// values seen so far; past it, through a hash -> codes map.
+const VALUE_CODES_LINEAR_MAX: usize = 32;
+
+/// Equality codes and `len(str(v))` for one field's values, interned the way
+/// `merge_field`'s `_intern` does with a dict (`codes.setdefault(v, len(codes))`):
+/// two values share a code iff their hashes are equal and the stored one `is`
+/// or `==` the new one (stored key on the left, as dict compares). `None` is -1.
+#[derive(Default)]
+struct ValueCodes {
+    codes: Vec<i64>,
+    lens: Vec<usize>,
+    /// `(hash, member index)` of each code's first member, in code order.
+    reps: Vec<(isize, usize)>,
+    /// hash -> codes with that hash, for fields past the linear limit.
+    by_hash: std::collections::HashMap<isize, Vec<usize>>,
+}
+
+impl ValueCodes {
+    fn encode(&mut self, values: &Bound<'_, PyList>, reads_len: bool) -> PyResult<()> {
+        use pyo3::types::PyString;
+        let n = values.len();
+        let hashed = n > VALUE_CODES_LINEAR_MAX;
+        self.codes.clear();
+        self.lens.clear();
+        self.reps.clear();
+        self.by_hash.clear();
+        for i in 0..n {
+            let v = values.get_item(i)?;
+            if v.is_none() {
+                self.codes.push(-1);
+                self.lens.push(0);
+                continue;
+            }
+            let h = v.hash()?;
+            let same = |rep: usize| -> PyResult<bool> {
+                let r = values.get_item(rep)?;
+                Ok(r.is(&v) || r.eq(&v)?)
+            };
+            let mut code = None;
+            if hashed {
+                if let Some(cands) = self.by_hash.get(&h) {
+                    for &c in cands {
+                        if same(self.reps[c].1)? {
+                            code = Some(c);
+                            break;
+                        }
+                    }
+                }
+            } else {
+                for (c, &(rh, rep)) in self.reps.iter().enumerate() {
+                    if rh == h && same(rep)? {
+                        code = Some(c);
+                        break;
+                    }
+                }
+            }
+            let code = match code {
+                Some(c) => c,
+                None => {
+                    let c = self.reps.len();
+                    self.reps.push((h, i));
+                    if hashed {
+                        self.by_hash.entry(h).or_default().push(c);
+                    }
+                    c
+                }
+            };
+            self.codes.push(code as i64);
+            // len(str(v)) in code points; an exact str is its own str().
+            let len = if !reads_len {
+                0
+            } else if v.is_exact_instance_of::<PyString>() {
+                v.len()?
+            } else {
+                v.str()?.len()?
+            };
+            self.lens.push(len);
+        }
+        Ok(())
     }
-    Ok(SCRATCH.with_borrow_mut(|scratch| decide::decide_with(strat, &field, scratch)))
+}
+
+/// [`survivorship_decide`] taking the field's VALUES instead of their codes:
+/// the equality codes and `len(str(v))` are derived here (see [`ValueCodes`]),
+/// so Python's per-field encoding loops, and a list of ints converted per
+/// member, are gone from `merge_field`'s per-call cost. Lengths are measured
+/// only for the strategies that read them (`most_complete`, `longest_value`).
+/// Raises what Python's hash / `==` / `str()` raise; the caller then uses the
+/// Python strategies, as it does when its own interning raises.
+#[pyfunction]
+#[pyo3(signature = (
+    strategy, values, weights=None, sources=Vec::new(), priority=Vec::new(),
+    dates=Vec::new(), date_null=Vec::new(), edges=Vec::new(),
+))]
+#[allow(clippy::too_many_arguments)]
+pub fn survivorship_decide_values(
+    strategy: u8,
+    values: &Bound<'_, PyList>,
+    weights: Option<Vec<f64>>,
+    sources: Vec<i64>,
+    priority: Vec<i64>,
+    dates: Vec<i64>,
+    date_null: Vec<i64>,
+    edges: Vec<(usize, usize, f64)>,
+) -> PyResult<(i64, f64)> {
+    let strat = Strategy::from_id(strategy)
+        .ok_or_else(|| PyValueError::new_err(format!("unknown strategy id {strategy}")))?;
+    let reads_len = matches!(strat, Strategy::MostComplete | Strategy::LongestValue);
+    let run = |enc: &mut ValueCodes| -> PyResult<(i64, f64)> {
+        enc.encode(values, reads_len)?;
+        let lens = &enc.lens;
+        let field = ClusterField {
+            codes: &enc.codes,
+            char_len: |l: usize| lens.get(l).copied().unwrap_or(0),
+            weights: weights.as_deref(),
+            sources: &sources,
+            priority: &priority,
+            dates: &dates,
+            date_null: &date_null,
+            edges: &edges,
+        };
+        Ok(decide_reusing_scratch(strat, &field))
+    };
+    // Encoding runs Python (__hash__, __eq__, __str__), which could call back in
+    // on this thread while the buffers are borrowed: then use fresh ones.
+    VALUE_CODES.with(|cell| match cell.try_borrow_mut() {
+        Ok(mut enc) => run(&mut enc),
+        Err(_) => run(&mut ValueCodes::default()),
+    })
 }
 
 #[cfg(test)]

@@ -94,4 +94,58 @@ describe("mergeField through survivorship-core", () => {
     expect(r).toEqual({ value: "from-crm", confidence: 1, sourceIndex: 1 });
     expect(k.calls).toBe(1);
   });
+
+  it("codes values the same way on the small-cluster scan and the large-cluster map", () => {
+    // packField codes up to 32 members by a linear scan and larger clusters
+    // through a Map; both compare as a Set does (1 is not "1").
+    const small: unknown[] = ["1", 1, "x", "1", null, 1, "1", "xy"];
+    const large: unknown[] = [];
+    for (let i = 0; i < 40; i++) large.push(small[i % small.length]);
+    for (const values of [small, large]) {
+      for (const strategy of ["majority_vote", "most_complete", "first_non_null"] as const) {
+        disableSurvivorshipWasm();
+        const want = mergeField(values, { strategy });
+        const k = countedKernel();
+        const got = mergeField(values, { strategy });
+        expect(k.calls).toBe(1);
+        expect(got).toEqual(want);
+      }
+    }
+  });
+
+  it("weighs edges and weights in the order Python passes them", () => {
+    const k = countedKernel();
+    const r = mergeField(
+      ["a", "b", "b", "a"],
+      { strategy: "confidence_majority" },
+      {
+        qualityWeights: [1, 1, 1, 1],
+        // the out-of-range edge is skipped; a-a outweighs b-b
+        pairScores: [
+          [1, 2, 0.4],
+          [0, 9, 5.0],
+          [0, 3, 0.9],
+        ],
+      },
+    );
+    expect(r).toEqual({ value: "a", confidence: 0.9 / 1.3, sourceIndex: 0 });
+    expect(k.calls).toBe(1);
+  });
+
+  it("survives wasm memory growing between fields and inside a decision", () => {
+    // A field this large grows the kernel's input buffers (memory.grow), and its
+    // widening / tally buffers grow memory again during the decision, after the
+    // views were made. Both detach the cached views; the fields before and after
+    // must still decide exactly as pure TS does.
+    const rule: GoldenFieldRule = { strategy: "majority_vote" };
+    const big: string[] = [];
+    for (let i = 0; i < 300_000; i++) big.push(`v${i % 1000}`);
+    const fields: unknown[][] = [["a", "b", "b"], big, ["x", "y", "y", "x", "x"], big, ["p", "q"]];
+    disableSurvivorshipWasm();
+    const want = fields.map((f) => mergeField(f, rule));
+    const k = countedKernel();
+    const got = fields.map((f) => mergeField(f, rule));
+    expect(k.calls).toBe(fields.length);
+    expect(got).toEqual(want);
+  });
 });
