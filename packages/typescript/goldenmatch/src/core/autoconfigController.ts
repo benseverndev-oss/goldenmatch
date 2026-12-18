@@ -232,6 +232,13 @@ export class AutoConfigController {
     const history = new RunHistory();
     let configN: GoldenMatchConfig = configV0;
     const start = Date.now();
+    // The last profiled (sample, pipeline-relevant config). A refit that only
+    // changes what the TS pipeline does not read (`cluster.splitWeakBridges`,
+    // recorded by `low_transitivity`, has no TS pipeline port) cannot change
+    // the measurement: sample, config and seeds are the same, so the profile is
+    // the same. Reuse it instead of rerunning the pipeline on identical input.
+    let lastMeasured: { sample: readonly Row[]; key: string; profile: ComplexityProfile } | null =
+      null;
 
     for (let iteration = 0; iteration <= this.budget.maxIterations; iteration++) {
       const elapsedSec = (Date.now() - start) / 1000;
@@ -242,7 +249,14 @@ export class AutoConfigController {
       const iterStart = Date.now();
       let profileN: ComplexityProfile;
       try {
-        profileN = await this._assembleProfile(sample, configN, iteration, rows.length);
+        const key = pipelineConfigKey(configN);
+        if (lastMeasured !== null && lastMeasured.sample === sample && lastMeasured.key === key) {
+          const prev = lastMeasured.profile;
+          profileN = { ...prev, meta: { ...prev.meta, iteration } };
+        } else {
+          profileN = await this._assembleProfile(sample, configN, iteration, rows.length);
+          lastMeasured = { sample, key, profile: profileN };
+        }
       } catch (err) {
         const entry: HistoryEntry = {
           iteration,
@@ -570,6 +584,16 @@ export class AutoConfigController {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+/**
+ * The config as the TS dedupe pipeline sees it: everything but `cluster`,
+ * which only records a decision (no TS weak-bridge split). When TS ports the
+ * split, drop the exclusion so a split refit is measured again.
+ */
+function pipelineConfigKey(config: GoldenMatchConfig): string {
+  const { cluster: _ignored, ...rest } = config;
+  return JSON.stringify(rest);
+}
 
 /** Mulberry32 PRNG — pure-JS, no deps, deterministic per seed. */
 function mulberry32(seed: number): () => number {
