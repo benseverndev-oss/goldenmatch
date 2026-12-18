@@ -86,21 +86,12 @@ export function mergeField(
   rule: GoldenFieldRule,
   options?: MergeFieldOptions,
 ): MergeFieldResult {
-  const nonNull: [number, unknown][] = [];
-  for (let i = 0; i < values.length; i++) {
-    if (values[i] != null) {
-      nonNull.push([i, values[i]]);
-    }
-  }
-
-  if (nonNull.length === 0) {
+  const first = unanimousIndex(values);
+  if (first === NO_VALUE) {
     return { value: null, confidence: 0.0, sourceIndex: null };
   }
-
-  // All non-null values identical -> confidence 1.0 shortcut
-  const uniqueVals = new Set(nonNull.map(([, v]) => v));
-  if (uniqueVals.size === 1) {
-    return { value: nonNull[0]![1], confidence: 1.0, sourceIndex: nonNull[0]![0] };
+  if (first >= 0) {
+    return { value: values[first], confidence: 1.0, sourceIndex: first };
   }
 
   const strategy = rule.strategy;
@@ -113,8 +104,8 @@ export function mergeField(
 
   const backend = getSurvivorshipWasmBackend();
   if (backend !== null) {
-    const packed = packField(values, rule, options, backend);
-    const decided = packed === null ? null : backend.decide(packed[0], packed[1]);
+    const nInts = packField(values, rule, options, backend);
+    const decided = nInts < 0 ? null : backend.decide(nInts, packedFloats);
     if (decided !== null) {
       const [idx, confidence] = decided;
       return idx < 0
@@ -123,6 +114,12 @@ export function mergeField(
     }
   }
 
+  const nonNull: [number, unknown][] = [];
+  for (let i = 0; i < values.length; i++) {
+    if (values[i] != null) {
+      nonNull.push([i, values[i]]);
+    }
+  }
   switch (strategy) {
     case "most_complete":
       return _mostComplete(nonNull, options?.qualityWeights);
@@ -144,6 +141,27 @@ export function mergeField(
     default:
       throw new Error(`Unknown strategy: ${strategy}`);
   }
+}
+
+/** `unanimousIndex`: every value is null. */
+const NO_VALUE = -1;
+/** `unanimousIndex`: the non-null values differ. */
+const MIXED = -2;
+
+/**
+ * merge_field's two early-outs in one allocation-free pass: the first non-null
+ * member's index when every non-null value is the same (SameValueZero, as a
+ * `Set` compares), else `NO_VALUE` (all null) or `MIXED`.
+ */
+function unanimousIndex(values: readonly unknown[]): number {
+  let first = NO_VALUE;
+  for (let i = 0; i < values.length; i++) {
+    const v = values[i];
+    if (v == null) continue;
+    if (first < 0) first = i;
+    else if (!sameValueZero(v, values[first])) return MIXED;
+  }
+  return first;
 }
 
 // ---------------------------------------------------------------------------
@@ -193,29 +211,57 @@ function dateKey(d: unknown): string | number | undefined {
 
 const HEADER = 7;
 
+/** `Set` / `Map` key equality: `===`, except NaN equals NaN. */
+function sameValueZero(a: unknown, b: unknown): boolean {
+  return a === b || (a !== a && b !== b);
+}
+
+/** Strategies that read `char_lens` (the others never do, so it is left 0). */
+const READS_LENGTHS = new Set([0, 5]); // most_complete, longest_value
+
+/**
+ * Up to this many members, value codes come from a linear scan of the distinct
+ * values seen so far (no `Map` per field); past it, a `Map`.
+ */
+const LINEAR_CODES_MAX = 32;
+/** Distinct values seen so far in the current field (reused, never shrunk). */
+const distinctVals: unknown[] = [];
+const codesMap = new Map<unknown, number>();
+
+/** Floats written by the last `packField` (its ints count is the return). */
+let packedFloats = 0;
+
 /**
  * Write one field into the kernel's buffers (layout in survivorship-wasm's
- * lib.rs) and return how much of each it filled,
- * encoded the way Python `merge_field` encodes it for the native kernel: value
- * and source equality codes, code-point lengths, date ranks, member edges. Null
- * means "decide in pure TS": an unknown strategy, a `source_priority` rule with
- * no priority list, or dates of mixed or unorderable types.
+ * lib.rs) and return how many ints it filled (the floats count is left in
+ * `packedFloats`), encoded the way Python `merge_field` encodes it for the
+ * native kernel: value and source equality codes, code-point lengths, date
+ * ranks, member edges. -1 means "decide in pure TS": an unknown strategy, a
+ * `source_priority` rule with no priority list, or dates of mixed or
+ * unorderable types.
+ *
+ * This runs once per (cluster, field), so it allocates nothing on the common
+ * path: value codes come from a reused scan list (a `Map` only for a large
+ * cluster), lengths are counted only for the strategies that read them, and no
+ * edge list is built when there are no pair scores.
  */
 function packField(
   values: readonly unknown[],
   rule: GoldenFieldRule,
   options: MergeFieldOptions | undefined,
   backend: SurvivorshipWasmBackend,
-): readonly [number, number] | null {
+): number {
   const strategyId = STRATEGY_IDS[rule.strategy];
-  if (strategyId === undefined) return null;
+  if (strategyId === undefined) return -1;
   const n = values.length;
 
   let sources: readonly unknown[] = [];
+  let nSources = 0;
   let priority: readonly string[] = [];
   if (rule.strategy === "source_priority") {
-    if (rule.sourcePriority === undefined) return null;
-    sources = (options?.sources ?? []).slice(0, n);
+    if (rule.sourcePriority === undefined) return -1;
+    sources = options?.sources ?? [];
+    nSources = Math.min(sources.length, n);
     priority = rule.sourcePriority;
   }
 
@@ -231,59 +277,82 @@ function packField(
         continue;
       }
       const k = dateKey(d);
-      if (k === undefined) return null;
+      if (k === undefined) return -1;
       if (kind === null) kind = typeof k;
-      else if (kind !== typeof k) return null;
+      else if (kind !== typeof k) return -1;
       dateKeys.push(k);
     }
   }
 
-  const pairs = options?.pairScores ?? [];
-  const edges: (readonly [number, number, number])[] = [];
-  for (const e of pairs) {
-    const [x, y] = e;
-    // merge_field skips an edge whose end is not a member index.
-    if (Number.isInteger(x) && Number.isInteger(y) && x >= 0 && x < n && y >= 0 && y < n) {
-      edges.push(e);
-    }
-  }
+  // merge_field skips an edge whose end is not a member index.
+  const pairs = options?.pairScores;
+  const edgeOk = (e: readonly [number, number, number]): boolean => {
+    const x = e[0];
+    const y = e[1];
+    return Number.isInteger(x) && Number.isInteger(y) && x >= 0 && x < n && y >= 0 && y < n;
+  };
+  let nEdges = 0;
+  if (pairs !== undefined) for (const e of pairs) if (edgeOk(e)) nEdges++;
   const weights = options?.qualityWeights;
   const nWeights = weights === undefined ? -1 : weights.length;
   const nDates = dateKeys === null ? 0 : n;
 
-  const nInts = HEADER + 2 * n + sources.length + priority.length + 2 * nDates + 2 * edges.length;
-  const nFloats = Math.max(nWeights, 0) + edges.length;
+  const nInts = HEADER + 2 * n + nSources + priority.length + 2 * nDates + 2 * nEdges;
+  const nFloats = Math.max(nWeights, 0) + nEdges;
   const { ints, floats } = backend.buffers(nInts, nFloats);
 
   ints[0] = strategyId;
   ints[1] = n;
-  ints[2] = sources.length;
+  ints[2] = nSources;
   ints[3] = priority.length;
   ints[4] = dateKeys === null ? 0 : 1;
   ints[5] = nWeights;
-  ints[6] = edges.length;
+  ints[6] = nEdges;
   let at = HEADER;
 
-  const valueCodes = new Map<unknown, number>();
-  for (let i = 0; i < n; i++) {
-    const v = values[i];
-    if (v == null) {
-      ints[at + i] = -1;
-    } else {
-      let code = valueCodes.get(v);
+  const lengths = READS_LENGTHS.has(strategyId);
+  if (n <= LINEAR_CODES_MAX) {
+    let distinct = 0;
+    for (let i = 0; i < n; i++) {
+      const v = values[i];
+      if (v == null) {
+        ints[at + i] = -1;
+        ints[at + n + i] = 0;
+        continue;
+      }
+      let code = 0;
+      while (code < distinct && !sameValueZero(distinctVals[code], v)) code++;
+      if (code === distinct) distinctVals[distinct++] = v;
+      ints[at + i] = code;
+      ints[at + n + i] = lengths ? codePointLength(typeof v === "string" ? v : String(v)) : 0;
+    }
+    // Drop the references so a reused slot does not keep a value alive.
+    for (let c = 0; c < distinct; c++) distinctVals[c] = undefined;
+  } else {
+    codesMap.clear();
+    for (let i = 0; i < n; i++) {
+      const v = values[i];
+      if (v == null) {
+        ints[at + i] = -1;
+        ints[at + n + i] = 0;
+        continue;
+      }
+      let code = codesMap.get(v);
       if (code === undefined) {
-        code = valueCodes.size;
-        valueCodes.set(v, code);
+        code = codesMap.size;
+        codesMap.set(v, code);
       }
       ints[at + i] = code;
+      ints[at + n + i] = lengths ? codePointLength(typeof v === "string" ? v : String(v)) : 0;
     }
-    ints[at + n + i] = v == null ? 0 : codePointLength(String(v));
+    codesMap.clear();
   }
   at += 2 * n;
 
-  if (sources.length > 0 || priority.length > 0) {
+  if (nSources > 0 || priority.length > 0) {
     const sourceCodes = new Map<unknown, number>();
-    for (const src of sources) {
+    for (let i = 0; i < nSources; i++) {
+      const src = sources[i];
       if (src == null) {
         ints[at++] = -1;
         continue;
@@ -310,17 +379,22 @@ function packField(
     at += 2 * n;
   }
 
-  for (let k = 0; k < edges.length; k++) {
-    ints[at + k] = edges[k]![0];
-    ints[at + edges.length + k] = edges[k]![1];
-  }
-  at += 2 * edges.length;
-
   let f = 0;
   if (weights !== undefined) for (const w of weights) floats[f++] = w;
-  for (const e of edges) floats[f++] = e[2];
+  if (nEdges > 0) {
+    let k = 0;
+    for (const e of pairs!) {
+      if (!edgeOk(e)) continue;
+      ints[at + k] = e[0];
+      ints[at + nEdges + k] = e[1];
+      floats[f++] = e[2];
+      k++;
+    }
+    at += 2 * nEdges;
+  }
 
-  return [at, f];
+  packedFloats = f;
+  return at;
 }
 
 // ---------------------------------------------------------------------------

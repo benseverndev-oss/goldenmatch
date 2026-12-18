@@ -19,7 +19,8 @@ chooses. Each case runs here as a one-cluster frame through:
 - ``merge_field_python`` / ``merge_field_native``: ``merge_field`` itself, called
   as the emitter calls it, with ``GOLDENMATCH_NATIVE=0`` (the Python strategies,
   the reference) and with the kernel (survivorship-core through
-  ``survivorship_decide``, counted so a silent fallback cannot pass).
+  ``survivorship_decide_values``, or ``survivorship_decide`` on an older wheel,
+  counted so a silent fallback cannot pass).
 
 A path that differs from the reference on a case must list that case in
 ``KNOWN`` with the reason. The comparison is exact in both directions: a new
@@ -193,13 +194,16 @@ def test_path_matches_merge_field(path: str, monkeypatch: pytest.MonkeyPatch) ->
         if os.environ.get("GOLDENMATCH_NATIVE") == "0" or not native_enabled("survivorship"):
             pytest.skip("survivorship_decide not in this goldenmatch-native build")
         mod = native_module()
-        real = mod.survivorship_decide
+        for name in ("survivorship_decide", "survivorship_decide_values"):
+            real = getattr(mod, name, None)
+            if real is None:
+                continue
 
-        def counted(*args: Any) -> Any:
-            kernel_calls[0] += 1
-            return real(*args)
+            def counted(*args: Any, _real: Any = real) -> Any:
+                kernel_calls[0] += 1
+                return _real(*args)
 
-        monkeypatch.setattr(mod, "survivorship_decide", counted)
+            monkeypatch.setattr(mod, name, counted)
         # merge_field binds the kernel once; drop that so it binds the counter.
         import goldenmatch.core.golden as golden_mod
 
@@ -216,8 +220,9 @@ def test_path_matches_merge_field(path: str, monkeypatch: pytest.MonkeyPatch) ->
             diverged[case["id"]] = f"{case['strategy']}: got {got}, want {case['expected']}"
     assert ran > 0, f"{path} ran no cases: the harness measured nothing"
     if path == "merge_field_native":
-        # Every case the early-outs do not answer reaches the kernel.
-        assert kernel_calls[0] > ran // 2, f"kernel ran on only {kernel_calls[0]} of {ran}"
+        # The kernel answers the early-outs too, so every case reaches it: one
+        # call each, none skipped and none repeated.
+        assert kernel_calls[0] == ran, f"kernel ran {kernel_calls[0]} times for {ran} cases"
     known = KNOWN[path]
     new = {k: v for k, v in diverged.items() if k not in known}
     fixed = sorted(set(known) - set(diverged))

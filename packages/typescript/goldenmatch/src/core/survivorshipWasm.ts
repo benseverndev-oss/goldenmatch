@@ -45,10 +45,17 @@ function ensureInit(): KernelMemory {
 }
 
 // Cached views of the kernel's input buffers. Rebuilt when a field needs more
-// room or wasm memory grows (growth detaches every view of the old buffer).
+// room or wasm memory grows. Growth detaches every view of the old buffer, and
+// a detached view has length 0, so the length checks below see it without
+// reading `memory.buffer` (a getter call) on every field. Both views sit on the
+// same buffer, and every field needs at least the header's ints, so checking
+// `intsView` alone covers a detach.
 let intsView = new Int32Array(0);
 let floatsView = new Float64Array(0);
 let intsPtr = 0;
+// The one object `survivorshipBuffers` returns: refreshed in place, so asking
+// for the buffers once per field allocates nothing.
+const views: { ints: Int32Array; floats: Float64Array } = { ints: intsView, floats: floatsView };
 
 /** Views at least `nInts` / `nFloats` long over the kernel's reused buffers. */
 export function survivorshipBuffers(
@@ -56,12 +63,7 @@ export function survivorshipBuffers(
   nFloats: number,
 ): { ints: Int32Array; floats: Float64Array } {
   const mem = ensureInit();
-  if (
-    intsView.length < nInts ||
-    floatsView.length < nFloats ||
-    intsView.buffer !== mem.buffer ||
-    floatsView.buffer !== mem.buffer
-  ) {
+  if (intsView.length < nInts || floatsView.length < nFloats) {
     const iCap = Math.max(nInts, 2 * intsView.length, 256);
     const fCap = Math.max(nFloats, 2 * floatsView.length, 64);
     const iPtr = (intsPtr = survivorship_ints_ptr(iCap));
@@ -69,8 +71,10 @@ export function survivorshipBuffers(
     // Views only after both calls: either one may grow (and detach) memory.
     intsView = new Int32Array(mem.buffer, iPtr, iCap);
     floatsView = new Float64Array(mem.buffer, fPtr, fCap);
+    views.ints = intsView;
+    views.floats = floatsView;
   }
-  return { ints: intsView, floats: floatsView };
+  return views;
 }
 
 /** Decide the field written into the buffers. Exported for the parity test. */
@@ -81,9 +85,10 @@ export function decideSurvivorship(
   const mem = ensureInit();
   const confidence = survivorship_decide_in_place(nInts, nFloats);
   // The kernel wrote the winning index over ints[0]. Deciding may have grown
-  // wasm memory, which detaches the cached view: read through a fresh one then.
+  // wasm memory, which detaches (empties) the cached view: read through a
+  // fresh one then.
   const idx =
-    intsView.buffer === mem.buffer ? intsView[0]! : new Int32Array(mem.buffer, intsPtr, 1)[0]!;
+    intsView.length > 0 ? intsView[0]! : new Int32Array(mem.buffer, intsPtr, 1)[0]!;
   // -2 unknown strategy, -3 malformed layout: let pure TS decide.
   if (idx < -1) return null;
   return [idx, confidence];

@@ -533,12 +533,20 @@ export async function runDedupePipeline(
   const goldenRecords: Row[] = [];
 
   if (options?.outputGolden !== false) {
+    // Each multi-member cluster's rows, in row order, from ONE pass over the
+    // rows. Filtering all rows once per cluster was O(clusters x rows): 19M
+    // closure calls at 10k rows, the largest cost in the golden stage.
+    const rowsByCluster = new Map<number, Row[]>();
+    for (const [cid, cinfo] of clusters) {
+      if (cinfo.size >= 2) rowsByCluster.set(cid, []);
+    }
+    for (const r of rowsWithClusters) {
+      rowsByCluster.get(r.__cluster_id__ as number)?.push(r);
+    }
     for (const [cid, cinfo] of clusters) {
       if (cinfo.size < 2) continue; // Only build golden for multi-member clusters
 
-      const clusterRows = rowsWithClusters.filter(
-        (r) => (r.__cluster_id__ as number) === cid,
-      );
+      const clusterRows = rowsByCluster.get(cid)!;
       const golden = buildGoldenRecord(clusterRows, goldenRules);
 
       const goldenRow: Record<string, unknown> = {

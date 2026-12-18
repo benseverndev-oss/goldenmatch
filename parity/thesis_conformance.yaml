@@ -757,6 +757,15 @@ weaknesses:
     # locally at 100k). Local sanity (M-series, 5 fresh runs): golden stage
     # 0.091 -> 0.051 s at 100k, 0.175 -> 0.080 s at 300k; whole dedupe within
     # noise. Every default golden path now asks survivorship-core.
+    # Perf (host encoding): the +6.5% per-cluster cost and TS's wasm overhead were
+    # host-side encoding, not the kernel. Python merge_field asks the core first
+    # (it answers the all-null / unanimous early-outs too) through the new
+    # survivorship_decide_values, which interns values with dict semantics and
+    # measures len(str(v)) in Rust; 20k clusters x 4 fields, 7 fresh runs:
+    # pure Python 73.1 ms, old native 79.7 ms, now 50.4 ms. TS packField
+    # allocates nothing per field and the loader stopped reading memory.buffer
+    # per call: golden stage pure TS 66.5 ms, old wasm 77.3 ms, now 57.0 ms.
+    # Output identical; golden_fused flat.
     detail: >-
       three-golden-record-implementations (resolved) made Python's core.golden the single
       Python owner, and the identity rollup delegates to it. Across engines the strategy
