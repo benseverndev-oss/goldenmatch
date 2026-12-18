@@ -44,7 +44,7 @@ dependencies = [
     "goldenanalysis>=0.5",              # read-only cross-cutting metrics + reporting
     "goldencheck-types>=0.3",           # shared canonical field-type contracts
     # --- native acceleration (on by default; see note above) ---
-    "goldenmatch-native>=0.4.0",       # >=0.2.3 scores tf-weighted surnames and weighted negative evidence in the bucket kernel (goldenmatch>=3.22 routes zero-config person data there); >=0.2.1 is the first wheel carrying PyPI discovery metadata (12 keywords, 11 classifiers) -- no runtime change; >=0.1.19 adds the `FS_SUPPORTS_REQUIRE_POSITIVE_EVIDENCE` capability so the net-zero-evidence FS link filter (default-on, kills the scale-growing over-merge) actually runs on the native kernel; 0.1.18 added the native `date_similarity` kernel
+    "goldenmatch-native>=0.6.0",       # >=0.2.3 scores tf-weighted surnames and weighted negative evidence in the bucket kernel (goldenmatch>=3.22 routes zero-config person data there); >=0.2.1 is the first wheel carrying PyPI discovery metadata (12 keywords, 11 classifiers) -- no runtime change; >=0.1.19 adds the `FS_SUPPORTS_REQUIRE_POSITIVE_EVIDENCE` capability so the net-zero-evidence FS link filter (default-on, kills the scale-growing over-merge) actually runs on the native kernel; 0.1.18 added the native `date_similarity` kernel
     "goldencheck-native>=0.2",
     "goldenflow-native>=0.29.1",        # >=0.26.0 = the full columnar surface (format_f64 + AsFloat numeric-input); now a BASE dep of goldenflow 2.0
     "goldenanalysis-native>=0.2",
