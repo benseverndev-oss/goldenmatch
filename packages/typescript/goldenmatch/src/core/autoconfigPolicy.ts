@@ -13,6 +13,7 @@ import {
 } from "./complexityProfile.js";
 import type { RunHistory, PolicyDecision } from "./autoconfigHistory.js";
 import type { IndicatorContext } from "./indicators.js";
+import { NOT_ROUTED, corePropose, isCoreOwnedRules, refitCore } from "./autoconfigRefitCore.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -55,6 +56,8 @@ export interface RefitPolicy {
  */
 export class HeuristicRefitPolicy implements RefitPolicy {
   private readonly rules: readonly Rule[];
+  /** #127: the (rule, rationale) of the previous fire; read by the core route. */
+  lastFire: readonly [string, string] | null = null;
 
   /**
    * @param rules Rule list. Required to avoid an ESM circular dependency
@@ -72,6 +75,12 @@ export class HeuristicRefitPolicy implements RefitPolicy {
     history: RunHistory,
     indicators?: IndicatorContext | null,
   ): GoldenMatchConfig | null {
+    // M3: the default rule table is owned by autoconfig-core. The loop below
+    // is the pure-TS fallback (no wasm backend, or a caller-supplied list).
+    if (this.routesThroughCore()) {
+      const routed = corePropose(this, profile, current, history, indicators ?? null);
+      if (routed !== NOT_ROUTED) return routed;
+    }
     if (complexityHealth(profile) === HealthVerdict.GREEN) return null;
     const ctx: RuleContext = {
       profile,
@@ -94,6 +103,12 @@ export class HeuristicRefitPolicy implements RefitPolicy {
       return newConfig;
     }
     return null;
+  }
+
+  /** True when `propose` asks the shared core: the backend is registered and
+   *  this policy runs the default table (Python `_uses_default_rules`). */
+  routesThroughCore(): boolean {
+    return isCoreOwnedRules(this.rules) && refitCore() !== null;
   }
 }
 

@@ -16,6 +16,14 @@
  * both directions: a new divergence fails, and so does a listed one that has
  * stopped diverging. Plan step 6 phase 3 closes them one family per PR.
  *
+ * Two modes, each with its own exact ratchet. `pure` is the lean default (no
+ * wasm; the TS rule table is the fallback). `wasm` registers the opt-in
+ * autoconfig wasm backend (`enableAutoconfigWasm()`, decision D4), which routes
+ * the classifier, the strong-id union and (M3) the controller's refit / stop /
+ * commit / health decisions through the shared Rust core, so the controller
+ * runs Python's full `DEFAULT_RULES`. `KNOWN_WASM` lists only the families
+ * whose datasets differ from `KNOWN` in that mode.
+ *
  * Determinism clamp, mirrored from the emitter: the controller's wall-clock
  * budget is lifted, so a slow runner cannot turn a `green` stop into a
  * `budget_time` one. Everything else is `autoConfigureRowsIterate` verbatim.
@@ -23,13 +31,15 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { autoConfigureRows, classifyColumn, type ClassifiedKind } from "../../src/core/autoconfig.js";
 import { AutoConfigController, makeControllerBudget } from "../../src/core/autoconfigController.js";
 import { HeuristicRefitPolicy } from "../../src/core/autoconfigPolicy.js";
 import { DEFAULT_RULES_V1_7_V1_8 } from "../../src/core/autoconfigRules.js";
 import { complexityHealth } from "../../src/core/complexityProfile.js";
 import { profileRows } from "../../src/core/profiler.js";
+import { enableAutoconfigWasm } from "../../src/core/autoconfigWasm.js";
+import { disableAutoconfigWasm } from "../../src/core/autoconfigWasmBackend.js";
 import type { GoldenMatchConfig, MatchkeyConfig, Row } from "../../src/core/types.js";
 
 // ---------------------------------------------------------------------------
@@ -385,9 +395,8 @@ const KNOWN: Record<string, { reason: string; datasets: string[] }> = {
   },
   "committed.blocking": {
     reason:
-      "v0.blocking carried through, plus the controller's refits TS does not make " +
-      "(company: `blocking_key_swap` to company_name first_token; product: static title) and " +
-      "Python's `state` exclusion removing the last_name+state pass on sparse_person",
+      "v0.blocking carried through, plus Python's `state` exclusion removing the last_name+state " +
+      "pass on sparse_person",
     datasets: [
       "person_medium",
       "company_small",
@@ -399,21 +408,76 @@ const KNOWN: Record<string, { reason: string; datasets: string[] }> = {
     ],
   },
   "controller.health": {
-    reason: "Python rolls person and biblio up to RED (low transitivity); TS reports GREEN",
-    datasets: [...PERSON, "biblio_small"],
+    reason:
+      "person_medium: TS blocks on `zip` (v0.blocking), its clusters stay transitive and it rolls up " +
+      "GREEN where Python is RED on low transitivity. product_small: TS blocks on `brand` " +
+      "(v0.blocking), so most admitted pairs sit in the borderline band (YELLOW); Python's " +
+      "`uniform_heavy_blocking` refit moves it to GREEN",
+    datasets: ["person_medium", "product_small"],
   },
   "controller.stop_reason": {
-    reason: "follows controller.health: Python stops `policy_satisfied`, TS stops `green` at iteration 0",
-    datasets: [...PERSON, "biblio_small"],
+    reason: "follows controller.health (person_medium stops `green`, product_small `policy_satisfied`)",
+    datasets: ["person_medium", "product_small"],
   },
   "controller.decisions": {
     reason:
-      "TS fires no refit rule on any dataset; Python fires `low_transitivity` (person, biblio, plus " +
-      "`recall_gap_suspected`), `blocking_too_coarse` + `blocking_key_swap` (company) and " +
-      "`uniform_heavy_blocking` (product)",
-    datasets: [...PERSON, "company_small", "biblio_small", "product_small"],
+      "downstream of blocking: person_medium (zip blocking) never measures low transitivity; on " +
+      "product_small the brand blocks are too small for `uniform_heavy_blocking` (avg < 30); on " +
+      "biblio_small TS records `low_transitivity`'s split but its pipeline cannot split weak " +
+      "bridges (no TS port of `transitive_consistency`), so `bridge_edge_count` never drops, " +
+      "`rule_effect_was_negative` stops the rule and Python's second `low_transitivity` + " +
+      "`recall_gap_suspected` never follow",
+    datasets: ["person_medium", "biblio_small", "product_small"],
   },
 };
+
+/**
+ * Wasm mode: families whose diverging datasets differ from `KNOWN`. The
+ * classifier and blocking-union changes are the wasm core's own (pre-M3); the
+ * controller rows are M3's (the shared core running Python's DEFAULT_RULES).
+ */
+const KNOWN_WASM: Record<string, { reason: string; datasets: string[] }> = {
+  classify: {
+    reason:
+      "as KNOWN, plus id_heavy_medium: the core types `ssn` `identifier` on the TS profile where " +
+      "Python's sample types it `phone`",
+    datasets: ["biblio_small", "product_small", "id_heavy_medium"],
+  },
+  "v0.matchkeys.fields": {
+    reason: "as KNOWN, plus id_heavy_medium's `ssn` field following classify",
+    datasets: [...PERSON, "company_small", "biblio_small", "product_small", "id_heavy_medium"],
+  },
+  "committed.matchkeys.fields": {
+    reason: "as v0.matchkeys.fields in this mode",
+    datasets: [...PERSON, "company_small", "biblio_small", "product_small", "id_heavy_medium"],
+  },
+  "v0.blocking": {
+    reason:
+      "as KNOWN minus id-heavy: the core's strong-id union keeps `account_no` as Python does",
+    datasets: ["person_medium", "company_small", "biblio_small", "product_small"],
+  },
+  "committed.blocking": {
+    reason: "as KNOWN minus id-heavy (v0.blocking converges there)",
+    datasets: ["person_medium", "company_small", "biblio_small", "product_small", "sparse_person"],
+  },
+  "controller.health": {
+    reason:
+      "as KNOWN, plus biblio_small: with the core classifier the biblio fields score differently, " +
+      "TS measures transitivity 0.99 and rolls up GREEN where Python is RED",
+    datasets: ["person_medium", "product_small", "biblio_small"],
+  },
+  "controller.stop_reason": {
+    reason: "follows controller.health",
+    datasets: ["person_medium", "product_small", "biblio_small"],
+  },
+};
+
+const MODES = [
+  { name: "pure", wasm: false, known: KNOWN },
+  { name: "wasm", wasm: true, known: { ...KNOWN, ...KNOWN_WASM } },
+] as const;
+
+afterEach(() => disableAutoconfigWasm());
 
 describe("auto-config conformance: TS == Python per decision family", () => {
   it("covers a spread of shapes and sizes", () => {
@@ -422,27 +486,33 @@ describe("auto-config conformance: TS == Python per decision family", () => {
     expect(DATASETS.some((d) => d.n_rows < 1000)).toBe(true);
   });
 
-  it(
-    "diverges exactly where KNOWN says",
-    async () => {
-      const diverged = new Map<string, string[]>();
-      const detail: string[] = [];
-      for (const ds of DATASETS) {
-        for (const [family, { python, ts }] of await families(ds)) {
-          if (JSON.stringify(python) === JSON.stringify(ts)) continue;
-          diverged.set(family, [...(diverged.get(family) ?? []), ds.id]);
-          detail.push(`${family} @ ${ds.id}\n  python: ${JSON.stringify(python)}\n  ts:     ${JSON.stringify(ts)}`);
+  for (const mode of MODES) {
+    it(
+      `diverges exactly where KNOWN says (${mode.name})`,
+      async () => {
+        if (mode.wasm) enableAutoconfigWasm();
+        else disableAutoconfigWasm();
+        const diverged = new Map<string, string[]>();
+        const detail: string[] = [];
+        for (const ds of DATASETS) {
+          for (const [family, { python, ts }] of await families(ds)) {
+            if (JSON.stringify(python) === JSON.stringify(ts)) continue;
+            diverged.set(family, [...(diverged.get(family) ?? []), ds.id]);
+            detail.push(
+              `${family} @ ${ds.id}\n  python: ${JSON.stringify(python)}\n  ts:     ${JSON.stringify(ts)}`,
+            );
+          }
         }
-      }
-      if (process.env.AUTOCONFIG_CONFORMANCE_REPORT) console.log(detail.join("\n"));
-      const observed = Object.fromEntries([...diverged].sort(([a], [b]) => a.localeCompare(b)));
-      const known = Object.fromEntries(
-        Object.entries(KNOWN)
-          .map(([f, k]) => [f, [...k.datasets].sort()] as const)
-          .sort(([a], [b]) => a.localeCompare(b)),
-      );
-      expect(observed, detail.join("\n")).toEqual(known);
-    },
-    600_000,
-  );
+        if (process.env.AUTOCONFIG_CONFORMANCE_REPORT) console.log(detail.join("\n"));
+        const observed = Object.fromEntries([...diverged].sort(([a], [b]) => a.localeCompare(b)));
+        const known = Object.fromEntries(
+          Object.entries(mode.known)
+            .map(([f, k]) => [f, [...k.datasets].sort()] as const)
+            .sort(([a], [b]) => a.localeCompare(b)),
+        );
+        expect(observed, detail.join("\n")).toEqual(known);
+      },
+      600_000,
+    );
+  }
 });

@@ -17,7 +17,12 @@
  * Edge-safe: no `node:` imports.
  */
 
-import type { GoldenMatchConfig, Row, ScoredPair } from "./types.js";
+import type { ClusterInfo, GoldenMatchConfig, Row } from "./types.js";
+import { runDedupePipeline, type BlockedScoringInfo } from "./pipeline.js";
+import { hartiganDip } from "./hartiganDip.js";
+import { scoreField } from "./scorer.js";
+import { applyTransforms } from "./transforms.js";
+import { clusterTransitivityRate } from "./transitivity.js";
 import {
   type ComplexityProfile,
   type StopReason as StopReasonType,
@@ -31,20 +36,22 @@ import {
   makeDataProfile,
   makeProfileMeta,
   makeScoringProfile,
+  blockingProfileFromSizes,
+  type ScoringProfile,
 } from "./complexityProfile.js";
 import {
   RunHistory,
   RED_PROFILE,
   type HistoryEntry,
 } from "./autoconfigHistory.js";
-import type { RefitPolicy } from "./autoconfigPolicy.js";
+import { HeuristicRefitPolicy, type RefitPolicy } from "./autoconfigPolicy.js";
+import { NOT_ROUTED, corePickCommitted, coreStopCheck } from "./autoconfigRefitCore.js";
 import type { ExecutionPlan } from "./executionPlan.js";
 import type { RuntimeProfile } from "./runtimeProfile.js";
 import { makeRuntimeProfile } from "./runtimeProfile.js";
 import { applyPlannerRules, type PlannerContext } from "./autoconfigPlanner.js";
 import { DEFAULT_PLANNER_RULES } from "./autoconfigPlannerRules.js";
 import { autoConfigureRows } from "./autoconfig.js";
-import { runDedupePipeline } from "./pipeline.js";
 import { IndicatorContext } from "./indicators.js";
 import { promoteNegativeEvidence } from "./autoconfigNegativeEvidence.js";
 import { computeColumnPriors } from "./indicators.js";
@@ -211,7 +218,17 @@ export class AutoConfigController {
     } catch {
       // Defensive: if priors fail (e.g. degenerate data), continue with v0.
     }
-    const sample = this._takeSample(rows);
+    // M3: with the autoconfig wasm backend registered and the default rule
+    // table, the stop check, the refit decision and the commit pick are asked
+    // of the shared core (Python's DEFAULT_RULES). Python builds ONE indicator
+    // context per run, on the full frame, before the loop: the core's guards
+    // read its one-shot `fired` set and its memoized full-population counts.
+    const routed =
+      this.policy instanceof HeuristicRefitPolicy && this.policy.routesThroughCore();
+    const runCtx = routed ? new IndicatorContext(rows, configV0) : null;
+    let sampleSize = this.budget.sampleSizeDefault;
+    let sample = this._takeSample(rows, sampleSize);
+    const initialSampleHeight = sample.length;
     const history = new RunHistory();
     let configN: GoldenMatchConfig = configV0;
     const start = Date.now();
@@ -225,7 +242,7 @@ export class AutoConfigController {
       const iterStart = Date.now();
       let profileN: ComplexityProfile;
       try {
-        profileN = await this._assembleProfile(sample, configN, iteration);
+        profileN = await this._assembleProfile(sample, configN, iteration, rows.length);
       } catch (err) {
         const entry: HistoryEntry = {
           iteration,
@@ -251,6 +268,36 @@ export class AutoConfigController {
       };
       history.append(entry);
 
+      if (routed) {
+        const stop = coreStopCheck(history, iteration, this.budget.convergeEpsilon);
+        if (stop !== NOT_ROUTED) {
+          if (stop !== null) {
+            history.stopReason = stop;
+            break;
+          }
+          const next = this.policy.propose(profileN, configN, history, runCtx);
+          if (next === null) {
+            history.stopReason = StopReason.POLICY_SATISFIED;
+            break;
+          }
+          if (this._configsEqual(next, configN)) {
+            history.stopReason = StopReason.POLICY_NO_PROGRESS;
+            break;
+          }
+          configN = next;
+          // #125 ExpandSample: the rule asked for a larger sample. Capped at
+          // 5x the first sample, as Python's controller does.
+          const factor = history.entries[history.entries.length - 1]?.decision?.expandSample;
+          if (factor !== null && factor !== undefined) {
+            const newCap = Math.trunc(sample.length * factor);
+            if (newCap <= 5 * initialSampleHeight) {
+              sampleSize = newCap;
+              sample = this._takeSample(rows, sampleSize);
+            }
+          }
+          continue;
+        }
+      }
       // Stop check: GREEN
       if (complexityHealth(profileN) === HealthVerdict.GREEN) {
         history.stopReason = StopReason.GREEN;
@@ -296,10 +343,23 @@ export class AutoConfigController {
 
     // Append virtual v0 entry (iteration=-1) so pickCommitted can fall back
     // when every real iteration is worse than the v0 starting point.
-    const v0Entry = await this._assembleV0Entry(sample, configV0, history);
+    const v0Entry = await this._assembleV0Entry(sample, configV0, history, rows.length);
     if (v0Entry !== null) history.append(v0Entry);
 
-    const bestEntry = history.pickCommitted(0.9);
+    let bestEntry: HistoryEntry | null = null;
+    const corePick = routed
+      ? corePickCommitted(history, {
+          precisionCollapseFloor: 0.9,
+          // #1319: demote entries the precision-anchor rule would still flag,
+          // when that rule fired this run.
+          demotePrecisionAnchor: history.decisions.some(
+            (d) => d.ruleName === "precision_anchor_threshold_raise",
+          ),
+          ctx: runCtx,
+        })
+      : NOT_ROUTED;
+    if (corePick !== NOT_ROUTED) bestEntry = corePick;
+    else bestEntry = history.pickCommitted(0.9);
     if (bestEntry === null) {
       _lastControllerRun = history;
       return { committedConfig: configV0, profile: RED_PROFILE, history };
@@ -359,10 +419,10 @@ export class AutoConfigController {
     });
   }
 
-  private _takeSample(rows: readonly Row[]): readonly Row[] {
+  private _takeSample(rows: readonly Row[], sampleSize: number): readonly Row[] {
     if (rows.length < this.budget.sampleSkipBelow) return rows;
     const seed = this._seedFor(rows);
-    const n = Math.min(this.budget.sampleSizeDefault, rows.length);
+    const n = Math.min(sampleSize, rows.length);
     // Deterministic Fisher-Yates-lite based on a fast hash-derived rng.
     const arr = rows.slice();
     const rand = mulberry32(seed);
@@ -400,20 +460,35 @@ export class AutoConfigController {
     sample: readonly Row[],
     config: GoldenMatchConfig,
     iteration: number,
+    nRowsFull: number,
   ): Promise<ComplexityProfile> {
     const data = computeDataProfile(sample);
     let scoring = makeScoringProfile();
-    let blocking = makeBlockingProfile();
+    let blocking = makeBlockingProfile({ measured: false });
     let cluster = makeClusterProfile();
-    try {
-      const result = await runDedupePipeline(sample, config);
-      scoring = this._scoringFromPairs(result.scoredPairs, config);
-      blocking = this._blockingFromResult(sample.length, result.scoredPairs);
-      cluster = this._clusterFromResult(result.clusters);
-    } catch (err) {
-      // Re-throw so the controller records an error entry.
-      throw err;
+    // The last blocked matchkey's blocks and admitted scores (Python's blocker
+    // and scorer emitters: last write wins). Exact-only configs block nothing,
+    // so blocking stays unmeasured and scoring empty, as in Python.
+    let blocked: BlockedScoringInfo | null = null;
+    const result = await runDedupePipeline(sample, config, {
+      onBlockedScoring: (info) => {
+        blocked = info;
+      },
+    });
+    if (blocked !== null) {
+      const b: BlockedScoringInfo = blocked;
+      blocking = blockingProfileFromSizes(
+        sample.length,
+        b.blockSizes,
+        config.blocking?.maxBlockSize ?? 5000,
+      );
+      scoring = scoringProfileFromScores(b.scores, b.threshold, blocking.totalComparisons);
     }
+    if (iteration >= 0) {
+      const probe = recallProbe(sample, config, this._seedFor(sample));
+      if (probe !== null) scoring = { ...scoring, randomPairAboveThresholdRate: probe };
+    }
+    cluster = this._clusterFromResult(result.clusters);
     return makeComplexityProfile({
       data,
       blocking,
@@ -423,87 +498,15 @@ export class AutoConfigController {
         iteration,
         isSample: true,
         sampleSize: sample.length,
-        nRowsFull: sample.length,
+        // The full row count (Python stamps `DataProfile.n_full_rows`): the
+        // core's Chao1 cardinality and high-cardinality demotion read it.
+        nRowsFull,
       }),
     });
   }
 
-  private _scoringFromPairs(
-    pairs: readonly ScoredPair[],
-    config: GoldenMatchConfig,
-  ): ReturnType<typeof makeScoringProfile> {
-    if (pairs.length === 0) {
-      return makeScoringProfile({
-        // candidatesCompared==0 keeps this RED, matching Python's "nothing happened" path.
-        candidatesCompared: 0,
-        nPairsScored: 0,
-        massAboveThreshold: 0,
-      });
-    }
-    // Pull threshold from first weighted mk if any; default 0.85.
-    let threshold = 0.85;
-    for (const mk of config.matchkeys ?? []) {
-      if (mk.type === "weighted") {
-        threshold = mk.threshold;
-        break;
-      }
-    }
-    const histogram = new Array(20).fill(0);
-    let above = 0;
-    let borderline = 0;
-    for (const p of pairs) {
-      const idx = Math.min(19, Math.max(0, Math.floor(p.score * 20)));
-      histogram[idx] = (histogram[idx] as number) + 1;
-      if (p.score >= threshold) above += 1;
-      if (Math.abs(p.score - threshold) <= 0.1) borderline += 1;
-    }
-    const total = pairs.length;
-    // Crude dip statistic: variance of histogram counts. Healthy
-    // distributions are spread enough to clear 0.01.
-    let mean = 0;
-    for (const c of histogram) mean += c as number;
-    mean /= histogram.length;
-    let variance = 0;
-    for (const c of histogram) variance += ((c as number) - mean) ** 2;
-    const dipStat = variance > 0 ? Math.min(0.1, variance / (total * total + 1)) : 0;
-
-    return makeScoringProfile({
-      candidatesCompared: total,
-      // This surface counts unconditionally, so the count is always real.
-      candidatesCounted: true,
-      nPairsScored: total,
-      scoreHistogram: histogram,
-      dipStatistic: dipStat,
-      massAboveThreshold: above / total,
-      massInBorderline: borderline / total,
-    });
-  }
-
-  private _blockingFromResult(
-    nRows: number,
-    pairs: readonly ScoredPair[],
-  ): ReturnType<typeof makeBlockingProfile> {
-    // We don't have direct access to block stats from runDedupePipeline.
-    // Use pair count as a coarse proxy for total comparisons; reductionRatio
-    // estimates how many of the N*(N-1)/2 possible pairs were excluded.
-    const possible = (nRows * (nRows - 1)) / 2;
-    const totalCmp = Math.max(1, pairs.length);
-    const reduction = possible > 0 ? 1 - totalCmp / possible : 0;
-    return makeBlockingProfile({
-      nBlocks: Math.max(1, Math.floor(nRows / Math.max(1, totalCmp))),
-      totalComparisons: totalCmp,
-      reductionRatio: Math.max(0, Math.min(1, reduction)),
-      blockSizesP50: 1,
-      blockSizesP95: 1,
-      blockSizesP99: 1,
-      blockSizesMax: 1,
-      singletonBlockCount: 0,
-      oversizedBlockCount: 0,
-    });
-  }
-
   private _clusterFromResult(
-    clusters: ReadonlyMap<number, { members: readonly number[]; size: number }>,
+    clusters: ReadonlyMap<number, ClusterInfo>,
   ): ReturnType<typeof makeClusterProfile> {
     const sizes: number[] = [];
     let max = 0;
@@ -519,7 +522,7 @@ export class AutoConfigController {
       clusterSizeP50: p50,
       clusterSizeP99: p99,
       clusterSizeMax: max,
-      transitivityRate: 1.0,  // tracked at union-find level; approximate as healthy
+      transitivityRate: clusterTransitivityRate(clusters),
       oversizedClusterCount: 0,
     });
   }
@@ -528,6 +531,7 @@ export class AutoConfigController {
     sample: readonly Row[],
     configV0: GoldenMatchConfig,
     history: RunHistory,
+    nRowsFull: number,
   ): Promise<HistoryEntry | null> {
     // Re-stamp iter-0 if it already profiled v0.
     if (
@@ -548,7 +552,7 @@ export class AutoConfigController {
     // Slow path: run the v0 config through the sample pipeline.
     const start = Date.now();
     try {
-      const profile = await this._assembleProfile(sample, configV0, -1);
+      const profile = await this._assembleProfile(sample, configV0, -1, nRowsFull);
       return {
         iteration: -1,
         config: configV0,
@@ -577,6 +581,99 @@ function mulberry32(seed: number): () => number {
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+/**
+ * The sample's `ScoringProfile` from the last blocked matchkey's admitted
+ * scores. Python `scorer._emit_scoring_profile`: the masses and the dip are
+ * over the admitted pairs (so `massAboveThreshold` is 1.0 for any non-empty
+ * result, the #2673 tautology Python keeps deliberately), `candidatesCompared`
+ * is every within-block pair, and `admittedFraction` is the honest share.
+ */
+export function scoringProfileFromScores(
+  scores: readonly number[],
+  threshold: number,
+  candidatesCompared: number,
+): ScoringProfile {
+  const histogram = new Array<number>(20).fill(0);
+  let above = 0;
+  let borderline = 0;
+  for (const x of scores) {
+    const idx = Math.min(19, Math.max(0, Math.trunc(x * 20)));
+    histogram[idx] = histogram[idx]! + 1;
+    if (x >= threshold) above += 1;
+    if (x >= threshold - 0.1 && x <= threshold + 0.1) borderline += 1;
+  }
+  const n = scores.length;
+  return makeScoringProfile({
+    nPairsScored: n,
+    candidatesCompared,
+    candidatesCounted: true,
+    scoreHistogram: histogram,
+    dipStatistic: hartiganDip(scores),
+    massAboveThreshold: n > 0 ? above / n : 0,
+    massInBorderline: n > 0 ? borderline / n : 0,
+    ...(candidatesCompared > 0 ? { admittedFraction: Math.min(1, n / candidatesCompared) } : {}),
+  });
+}
+
+/**
+ * Python `AutoConfigController._compute_recall_probe`: score up to 100 random
+ * sample pairs with the first weighted matchkey's field scorers and return the
+ * share at or above its threshold (`null` when there is no weighted matchkey or
+ * fewer than 4 rows). Draws come from mulberry32 rather than CPython's Mersenne
+ * Twister, so the rate is numerically equivalent to Python's, not identical.
+ */
+export function recallProbe(
+  sample: readonly Row[],
+  config: GoldenMatchConfig,
+  seed: number,
+  nSamples = 100,
+): number | null {
+  const mk = (config.matchkeys ?? []).find((m) => m.type === "weighted");
+  if (mk === undefined || sample.length < 4) return null;
+  const threshold = (mk as { threshold?: number }).threshold || 0.7;
+  const rand = mulberry32(seed);
+  const n = sample.length;
+  const target = Math.min(nSamples, (n * (n - 1)) / 2);
+  let above = 0;
+  let total = 0;
+  let attempts = 0;
+  while (total < target && attempts < target * 4) {
+    attempts += 1;
+    const i = Math.floor(rand() * n);
+    const j = Math.floor(rand() * n);
+    if (i === j) continue;
+    let wsum = 0;
+    let wtot = 0;
+    for (const f of mk.fields) {
+      if (!f.scorer || !f.field) continue;
+      const scorer = f.scorer === "ensemble" ? "jaro_winkler" : f.scorer;
+      const raw = (r: Row) => {
+        const v = (r as Record<string, unknown>)[f.field];
+        return v === null || v === undefined ? null : String(v);
+      };
+      let sc: number | null;
+      try {
+        sc = scoreField(
+          applyTransforms(raw(sample[i]!), f.transforms),
+          applyTransforms(raw(sample[j]!), f.transforms),
+          scorer,
+        );
+      } catch {
+        continue;
+      }
+      if (sc === null) continue;
+      const w = f.weight || 1.0;
+      wsum += sc * w;
+      wtot += w;
+    }
+    if (wtot > 0) {
+      total += 1;
+      if (wsum / wtot >= threshold) above += 1;
+    }
+  }
+  return total > 0 ? above / total : null;
 }
 
 // Re-export StopReason for convenience.

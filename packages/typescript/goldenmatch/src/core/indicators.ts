@@ -468,6 +468,10 @@ export class IndicatorContext {
   markFired(name: string): void {
     this._firedFlags.add(name);
   }
+  /** Every rule marked fired so far (Python `ctx._fired`), sorted. */
+  firedNames(): string[] {
+    return [...this._firedFlags].sort();
+  }
 
   /** Columns of the backing data (mirrors Python's ``ctx._df.columns``). */
   get columns(): readonly string[] {

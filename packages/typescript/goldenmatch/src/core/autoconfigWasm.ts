@@ -24,6 +24,10 @@ import {
   autoconfig_classify_by_name,
   autoconfig_assemble_strong_id_union,
   autoconfig_finalize_strong_id_union,
+  autoconfig_decide_refit,
+  autoconfig_decide_stop,
+  autoconfig_pick_committed,
+  autoconfig_profile_health,
 } from "./_wasm/autoconfigWasmBindings.js";
 import { AUTOCONFIG_WASM_BASE64 } from "./_wasm/autoconfigWasmBytes.js";
 import type {
@@ -414,6 +418,34 @@ export function finalizeStrongIdUnionRawJson(inputJson: string): string {
   return autoconfig_finalize_strong_id_union(inputJson);
 }
 
+// M3 controller decisions (`autoconfig-core/src/refit`). Raw JSON both ways:
+// the inputs are built by `autoconfigRefitCore.ts` in the core's wire shape
+// (the same payloads Python's `autoconfig_refit_core.py` sends the native shim).
+
+/** `decide_refit`: JSON `RefitInput` -> JSON `RefitOutput`. */
+export function decideRefitRawJson(inputJson: string): string {
+  ensureInit();
+  return autoconfig_decide_refit(inputJson);
+}
+
+/** `decide_stop`: JSON `StopInput` -> JSON `StopOutput`. */
+export function decideStopRawJson(inputJson: string): string {
+  ensureInit();
+  return autoconfig_decide_stop(inputJson);
+}
+
+/** `pick_committed`: JSON `CommitInput` -> JSON `{"index": i|null}`. */
+export function pickCommittedRawJson(inputJson: string): string {
+  ensureInit();
+  return autoconfig_pick_committed(inputJson);
+}
+
+/** `profile_health`: JSON `ComplexityProfile` -> JSON `{"health", "red_reasons"}`. */
+export function profileHealthRawJson(profileJson: string): string {
+  ensureInit();
+  return autoconfig_profile_health(profileJson);
+}
+
 interface UnionPassJson {
   fields: string[];
   transforms: string[];
@@ -518,7 +550,9 @@ export function finalizeStrongIdUnion(
 
 /**
  * Enable the shared wasm decision core for `applyPlannerRules`, the column
- * classifier and the strong-id blocking union (`blockingUnion.ts`). After this
+ * classifier, the strong-id blocking union (`blockingUnion.ts`) and the
+ * auto-config controller's refit / stop / commit / health decisions
+ * (`autoconfigRefitCore.ts`, which then runs Python's full `DEFAULT_RULES`). After this
  * call, auto-config planning is byte-parity with Python/Rust. Pure-TS stays the default until this is called;
  * `disableAutoconfigWasm()` reverts.
  */
@@ -529,6 +563,10 @@ export function enableAutoconfigWasm(): void {
     classifyColumns,
     assembleStrongIdUnion,
     finalizeStrongIdUnion,
+    decideRefitJson: decideRefitRawJson,
+    decideStopJson: decideStopRawJson,
+    pickCommittedJson: pickCommittedRawJson,
+    profileHealthJson: profileHealthRawJson,
   });
 }
 

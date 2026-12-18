@@ -9,6 +9,7 @@
  */
 
 import type { Row } from "./types.js";
+import { NOT_ROUTED, coreProfileHealth } from "./autoconfigRefitCore.js";
 
 // ---------------------------------------------------------------------------
 // Enums (Python parity: string-valued enums)
@@ -164,6 +165,9 @@ export interface BlockingProfile {
   readonly blockSizesMax: number;
   readonly singletonBlockCount: number;
   readonly oversizedBlockCount: number;
+  /** False when no blocked matchkey ran (exact-only config): nothing was
+   *  measured, so the blocking verdict abstains. Python `BlockingProfile.measured`. */
+  readonly measured: boolean;
 }
 
 export function makeBlockingProfile(p: Partial<BlockingProfile> = {}): BlockingProfile {
@@ -178,7 +182,47 @@ export function makeBlockingProfile(p: Partial<BlockingProfile> = {}): BlockingP
     blockSizesMax: p.blockSizesMax ?? 0,
     singletonBlockCount: p.singletonBlockCount ?? 0,
     oversizedBlockCount: p.oversizedBlockCount ?? 0,
+    measured: p.measured ?? true,
   };
+}
+
+/** q-th percentile of a sorted list: `xs[ceil(q*n) - 1]`, clamped. Python
+ *  `blocker._percentile`, so both surfaces grade the same block sizes alike. */
+export function sortedPercentile(xs: readonly number[], q: number): number {
+  if (xs.length === 0) return 0;
+  const idx = Math.max(0, Math.min(xs.length - 1, Math.ceil(q * xs.length) - 1));
+  return xs[idx]!;
+}
+
+/** A measured `BlockingProfile` from the rows-per-block of one blocking pass.
+ *  Python `blocker._emit_blocking_profile`: comparisons are within-block pairs,
+ *  the reduction is against all `nRows` choose 2. */
+export function blockingProfileFromSizes(
+  nRows: number,
+  sizes: readonly number[],
+  maxBlockSize: number,
+): BlockingProfile {
+  const sorted = [...sizes].sort((a, b) => a - b);
+  let total = 0;
+  let singletons = 0;
+  let oversized = 0;
+  for (const s of sorted) {
+    total += (s * (s - 1)) / 2;
+    if (s === 1) singletons += 1;
+    if (s > maxBlockSize) oversized += 1;
+  }
+  const maxPairs = (nRows * (nRows - 1)) / 2;
+  return makeBlockingProfile({
+    nBlocks: sorted.length,
+    totalComparisons: total,
+    reductionRatio: 1 - total / Math.max(1, maxPairs),
+    blockSizesP50: sortedPercentile(sorted, 0.5),
+    blockSizesP95: sortedPercentile(sorted, 0.95),
+    blockSizesP99: sortedPercentile(sorted, 0.99),
+    blockSizesMax: sorted.length > 0 ? sorted[sorted.length - 1]! : 0,
+    singletonBlockCount: singletons,
+    oversizedBlockCount: oversized,
+  });
 }
 
 /** Blocking-skew RED thresholds. Parity with the Python
@@ -200,6 +244,7 @@ export function largestBlockPairShare(b: BlockingProfile): number {
 // `nRows` is retained for signature stability with clusterHealth and the
 // existing call sites; the skew rule no longer needs it.
 export function blockingHealth(b: BlockingProfile, _nRows: number): HealthVerdict {
+  if (!b.measured) return HealthVerdict.GREEN;
   if (b.nBlocks === 0) return HealthVerdict.RED;
   // Skew is WORK CONCENTRATION, not a size percentile. The previous rule --
   // `blockSizesP99 > 10 * (nRows / nBlocks)` -- divided a tail percentile by
@@ -237,6 +282,9 @@ export interface ScoringProfile {
   readonly massInBorderline: number;
   readonly perFieldScoreVariance: Readonly<Record<string, number>>;
   readonly randomPairAboveThresholdRate?: number;
+  /** Admitted pairs / candidates compared (Python `admitted_fraction`); unset
+   *  when nothing was counted. */
+  readonly admittedFraction?: number;
 }
 
 export function makeScoringProfile(p: Partial<ScoringProfile> = {}): ScoringProfile {
@@ -252,6 +300,7 @@ export function makeScoringProfile(p: Partial<ScoringProfile> = {}): ScoringProf
     ...(p.randomPairAboveThresholdRate !== undefined
       ? { randomPairAboveThresholdRate: p.randomPairAboveThresholdRate }
       : {}),
+    ...(p.admittedFraction !== undefined ? { admittedFraction: p.admittedFraction } : {}),
   };
 }
 
@@ -267,7 +316,8 @@ export function scoringHealth(s: ScoringProfile): HealthVerdict {
   // Borderline mass only matters when it outweighs the admitted tail. Python
   // compares against `admitted_fraction`, falling back to `mass_above_threshold`
   // when unset, which is the only value this profile carries.
-  if (s.massInBorderline > 0.3 && s.massInBorderline > s.massAboveThreshold) {
+  const tail = s.admittedFraction ?? s.massAboveThreshold;
+  if (s.massInBorderline > 0.3 && s.massInBorderline > tail) {
     return HealthVerdict.YELLOW;
   }
   return HealthVerdict.GREEN;
@@ -376,6 +426,10 @@ export function profileScoringHealth(p: ComplexityProfile): HealthVerdict {
 }
 
 export function complexityHealth(p: ComplexityProfile): HealthVerdict {
+  // M3: the rollup is owned by autoconfig-core when the wasm backend is
+  // registered; the expression below is the pure-TS fallback.
+  const routed = coreProfileHealth(p);
+  if (routed !== NOT_ROUTED) return routed;
   return maxSeverity(
     dataHealth(p.data),
     domainHealth(p.domain),

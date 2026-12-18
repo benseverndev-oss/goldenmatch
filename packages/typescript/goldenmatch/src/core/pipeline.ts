@@ -45,6 +45,13 @@ import { applyCorrections } from "./memory/corrections.js";
 import type { ScoredPair as ScoredPairTuple } from "./memory/corrections.js";
 import { MemoryLearner } from "./memory/learner.js";
 
+/** What `DedupeOptions.onBlockedScoring` receives. */
+export interface BlockedScoringInfo {
+  readonly blockSizes: readonly number[];
+  readonly scores: readonly number[];
+  readonly threshold: number;
+}
+
 // ---------------------------------------------------------------------------
 // Options
 // ---------------------------------------------------------------------------
@@ -59,6 +66,13 @@ export interface DedupeOptions {
   readonly derivedDataset?: string;
   /** Collects this run's notices for its summary (ADR 0071). */
   readonly runContext?: RunContext;
+  /** Receives, for every blocked (weighted / probabilistic) matchkey, the row
+   *  count of each block it built, the scores of the pairs it admitted and the
+   *  cut it applied: the auto-config controller's `BlockingProfile` and
+   *  `ScoringProfile` inputs (Python's blocker / scorer emitters). The last
+   *  blocked matchkey wins, as Python's emitter does. Unset (every
+   *  non-controller run) costs nothing. */
+  readonly onBlockedScoring?: (info: BlockedScoringInfo) => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -473,10 +487,14 @@ export async function runDedupePipeline(
     } else if (mk.type === "weighted") {
       // Phase 2: weighted fuzzy matching — block then score
       const blocks = buildBlocks(processed, blockingConfig, blockingStats);
-
       const pairs = scoreBlocksSequential(blocks, mk, matchedPairKeys, {
         acrossFilesOnly,
         sourceLookup,
+      });
+      options?.onBlockedScoring?.({
+        blockSizes: blocks.map((b) => b.rows.length),
+        scores: pairs.map((p) => p.score),
+        threshold: mk.threshold,
       });
 
       for (const p of pairs) {
@@ -493,6 +511,18 @@ export async function runDedupePipeline(
         blockingConfig,
         { acrossFilesOnly, sourceLookup },
       );
+      if (options?.onBlockedScoring) {
+        const scores = probabilistic.linked.map((p) => p.score);
+        // Python `profile_threshold`: a probabilistic matchkey has no fuzzy
+        // threshold, so the lowest admitted score is the operative cut.
+        let cut = Infinity;
+        for (const x of scores) if (x < cut) cut = x;
+        options.onBlockedScoring({
+          blockSizes: blocks.map((b) => b.rows.length),
+          scores,
+          threshold: scores.length > 0 ? cut : 0,
+        });
+      }
       allPairs.push(...probabilistic.linked);
       reviewCandidates.push(...probabilistic.review);
     }

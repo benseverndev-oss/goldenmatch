@@ -25,6 +25,15 @@ export interface PolicyDecision {
   readonly ruleName: string;
   readonly rationale: string;
   readonly configDiff: Readonly<Record<string, unknown>>;
+  /** The profile metric the rule predicts it moves (Python `predicts`), read
+   *  by the shared core's `rule_effect_was_negative` guard. Set on the core
+   *  route; the pure-TS rules leave it unset. */
+  readonly predicts?: string | null;
+  readonly predictsDirection?: "up" | "down";
+  /** The RED reasons the rule declares it targets (Python `targets`). */
+  readonly targets?: readonly string[];
+  /** Resample factor the rule asks for (Python `expand_sample`, #125). */
+  readonly expandSample?: number | null;
 }
 
 export interface ErrorRecord {

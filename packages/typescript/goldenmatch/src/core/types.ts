@@ -388,6 +388,18 @@ export interface OutputConfig {
 // Top-level config
 // ---------------------------------------------------------------------------
 
+/**
+ * Clustering options the auto-config controller can set. Python `ClusterConfig`
+ * (the subset the refit rules write). `splitWeakBridges` is recorded by the
+ * `low_transitivity` / `cluster_giant` refits when the shared core asks for it;
+ * the TS pipeline does not split weak transitive bridges yet (Python's
+ * `transitive_consistency` has no TS port), so here it is the controller's
+ * decision record, not a clustering change.
+ */
+export interface ClusterRefitConfig {
+  readonly splitWeakBridges?: boolean;
+}
+
 export interface GoldenMatchConfig {
   readonly matchkeys?: readonly MatchkeyConfig[];
   readonly matchSettings?: readonly MatchkeyConfig[];
@@ -395,6 +407,8 @@ export interface GoldenMatchConfig {
   readonly threshold?: number;
   readonly goldenRules?: GoldenRulesConfig;
   readonly standardization?: StandardizationConfig;
+  /** See `ClusterRefitConfig`. */
+  readonly cluster?: ClusterRefitConfig;
   readonly validation?: ValidationConfig;
   readonly quality?: QualityConfig;
   readonly transform?: TransformConfig;

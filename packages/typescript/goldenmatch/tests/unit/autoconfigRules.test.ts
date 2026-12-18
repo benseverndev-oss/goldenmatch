@@ -193,18 +193,49 @@ describe("ruleLowReductionRatio", () => {
 });
 
 describe("ruleLowTransitivity", () => {
-  it("lowers threshold when transitivity < 0.85", () => {
+  it("splits weak bridges first, then lowers the threshold (Python order)", () => {
     const profile = makeComplexityProfile({
       data: makeDataProfile({ nRows: 100, nCols: 3, columnTypes: { name: "text", zip: "text", x: "numeric" } }),
       blocking: makeBlockingProfile({ nBlocks: 5 }),
       cluster: makeClusterProfile({ transitivityRate: 0.7, nClusters: 5 }),
     });
     const cfg = withWeighted(0.85);
-    const out = ruleLowTransitivity(makeCtx({ profile, config: cfg }));
+    const first = ruleLowTransitivity(makeCtx({ profile, config: cfg }));
+    expect(first).not.toBe(null);
+    expect(first![0].cluster?.splitWeakBridges).toBe(true);
+    expect(first![1].predicts).toBe("cluster.bridge_edge_count");
+    const out = ruleLowTransitivity(makeCtx({ profile, config: first![0] }));
     expect(out).not.toBe(null);
     const newWeighted = out![0].matchkeys?.[0];
     expect(newWeighted?.type).toBe("weighted");
     expect((newWeighted as { threshold: number }).threshold).toBeCloseTo(0.8, 4);
+    expect(out![1].predicts).toBe("cluster.transitivity_rate");
+  });
+
+  it("stops once its own last action did not move what it predicted", () => {
+    const profile = makeComplexityProfile({
+      data: makeDataProfile({ nRows: 100, nCols: 3 }),
+      blocking: makeBlockingProfile({ nBlocks: 5 }),
+      cluster: makeClusterProfile({ transitivityRate: 0.7, nClusters: 5 }),
+    });
+    const history = new RunHistory();
+    history.append({
+      iteration: 0,
+      config: withWeighted(0.85),
+      profile,
+      decision: {
+        ruleName: "low_transitivity",
+        rationale: "x",
+        configDiff: {},
+        predicts: "cluster.transitivity_rate",
+        predictsDirection: "up",
+      },
+      error: null,
+      wallClockMs: 0,
+    });
+    history.append({ iteration: 1, config: withWeighted(0.8), profile, decision: null, error: null, wallClockMs: 0 });
+    const cfg = { ...withWeighted(0.8), cluster: { splitWeakBridges: true } };
+    expect(ruleLowTransitivity(makeCtx({ profile, config: cfg, history }))).toBe(null);
   });
 
   it("does not fire when transitivity healthy", () => {
