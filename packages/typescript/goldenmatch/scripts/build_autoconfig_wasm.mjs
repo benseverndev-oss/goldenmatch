@@ -33,6 +33,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync, mkdirSync, copyFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { homedir } from "node:os";
 import { dirname, resolve } from "node:path";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -47,14 +48,27 @@ const fixturesDir = resolve(tsPkg, "tests/parity/fixtures/autoconfig");
 // one (ci.yml, "Install binaryen"); another version still builds, with a warning.
 const WASM_OPT_VERSION = "134";
 
-function run(cmd, args, cwd) {
+function run(cmd, args, cwd, env = process.env) {
   console.log(`$ ${cmd} ${args.join(" ")}`);
-  execFileSync(cmd, args, { cwd, stdio: "inherit" });
+  execFileSync(cmd, args, { cwd, stdio: "inherit", env });
 }
+
+// Panic locations embed absolute source paths (this checkout, the cargo
+// registry). Remap both so the bytes do not depend on where the repo or
+// CARGO_HOME live (and carry no home directory into the npm bundle). Rustc
+// and wasm-bindgen versions still change the bytes, which is why CI diffs only
+// the fixtures. Appended to any CARGO_ENCODED_RUSTFLAGS already set.
+const repoRoot = resolve(tsPkg, "../../..");
+const cargoHome = process.env.CARGO_HOME || resolve(homedir(), ".cargo");
+const remap = [`--remap-path-prefix=${repoRoot}=/goldenmatch`, `--remap-path-prefix=${cargoHome}=/cargo`];
+const encoded = [process.env.CARGO_ENCODED_RUSTFLAGS, ...remap].filter(Boolean).join("\x1f");
 
 // 1. Build the wasm (wasm-opt disabled in the crate's Cargo.toml metadata so
 //    the build is hermetic — no binaryen download in a network-restricted CI).
-run("wasm-pack", ["build", wasmCrate, "--target", "web"], tsPkg);
+run("wasm-pack", ["build", wasmCrate, "--target", "web"], tsPkg, {
+  ...process.env,
+  CARGO_ENCODED_RUSTFLAGS: encoded,
+});
 
 // 1b. Size pass. Features come from the wasm's own target_features section
 //     (no --enable-* flags), so wasm-opt adds nothing rustc did not emit.

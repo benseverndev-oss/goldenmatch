@@ -78,12 +78,10 @@ const toJson = (p: CoreColumnProfile) => ({
 afterEach(() => disableAutoconfigWasm());
 
 describe("classify_columns: pure-TS port == the core's golden vectors", () => {
-  it("covers the vector file", () => expect(VECTORS.length).toBeGreaterThanOrEqual(39));
+  it("covers the vector file", () => expect(VECTORS.length).toBeGreaterThanOrEqual(82));
   for (const v of VECTORS) {
     it(`${v.input.name} -> ${v.expected.col_type}`, () => {
-      // Float fields within 1e-9, as the Rust golden test compares them (the
-      // file's `postal` confidence predates zip joining the name-authoritative
-      // set and is one ULP off the core's 0.9).
+      // Float fields within 1e-9, as the Rust golden test compares them.
       const got = toJson(classifyColumnsPure([toStats(v.input)])[0]!);
       expect({ ...got, confidence: 0 }).toEqual({ ...v.expected, confidence: 0 });
       expect(Math.abs(got.confidence - v.expected.confidence)).toBeLessThan(1e-9);
