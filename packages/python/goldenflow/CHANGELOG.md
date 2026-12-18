@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.4.4](https://github.com/benseverndev-oss/goldenmatch/compare/goldenflow-v2.4.3...goldenflow-v2.4.4) (2026-12-18)
+
+
+### Bug fixes
+
+* **goldenflow:** one text form for float and datetime columns on every engine ([#3550](https://github.com/benseverndev-oss/goldenmatch/issues/3550)) ([f9b0912](https://github.com/benseverndev-oss/goldenmatch/commit/f9b0912d8f6b89a819dae8086b7c5bbe91b93275))
+
 ## [2.4.3](https://github.com/benseverndev-oss/goldenmatch/compare/goldenflow-v2.4.2...goldenflow-v2.4.3) (2026-12-18)
 
 
