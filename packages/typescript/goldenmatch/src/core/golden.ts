@@ -420,73 +420,69 @@ function _mostComplete(
 
   // Tie-break by quality weight
   if (qualityWeights) {
+    // The first of the heaviest: a later one displaces it only when strictly
+    // heavier, so a NaN weight never does (the core's `>`).
     const best = longest.reduce((a, b) => {
       const wa =
         a[0] < qualityWeights.length ? qualityWeights[a[0]]! : 1.0;
       const wb =
         b[0] < qualityWeights.length ? qualityWeights[b[0]]! : 1.0;
-      return wa >= wb ? a : b;
+      return wb > wa ? b : a;
     });
     const w =
       best[0] < qualityWeights.length ? qualityWeights[best[0]]! : 1.0;
-    const conf = Math.min(1.0, 0.7 * w);
+    // Rust's f64::min (and Python's min) return 1.0 for a NaN product, where
+    // Math.min would return NaN.
+    const scaled = 0.7 * w;
+    const conf = scaled < 1.0 ? scaled : 1.0;
     return { value: best[2], confidence: conf, sourceIndex: best[0] };
   }
 
   return { value: longest[0]![2], confidence: 0.7, sourceIndex: longest[0]![0] };
 }
 
+/**
+ * survivorship-core's `majority_vote`, over the same equality the kernel path
+ * codes values with (SameValueZero: NaN equals NaN, -0 equals +0). Unweighted,
+ * the most frequent value wins at `count / n`; weighted, the heaviest weight sum
+ * wins at `winner / total` (0 when the total is not positive). Ties go to the
+ * first-seen value, and a comparison that is false (a NaN tally) never displaces
+ * the current best, as the core's `first_max_idx` does. The winner is the
+ * winning value's FIRST member, and its value is that member's own value (so a
+ * -0 stays -0; a `Map` key would have normalized it to +0).
+ */
 function _majorityVote(
   nonNull: [number, unknown][],
   qualityWeights?: readonly number[],
 ): MergeFieldResult {
-  if (qualityWeights) {
-    // Weighted vote: sum quality weights per value
-    const valueWeights = new Map<unknown, number>();
-    const valueIdx = new Map<unknown, number>();
-
-    for (const [i, v] of nonNull) {
-      const w = i < qualityWeights.length ? qualityWeights[i]! : 1.0;
-      valueWeights.set(v, (valueWeights.get(v) ?? 0) + w);
-      if (!valueIdx.has(v)) valueIdx.set(v, i);
-    }
-
-    let winner: unknown = null;
-    let bestWeight = -Infinity;
-    for (const [v, w] of valueWeights) {
-      if (w > bestWeight) {
-        bestWeight = w;
-        winner = v;
-      }
-    }
-
-    let totalWeight = 0;
-    for (const w of valueWeights.values()) totalWeight += w;
-    const conf = totalWeight > 0 ? bestWeight / totalWeight : 0.0;
-    return { value: winner, confidence: conf, sourceIndex: valueIdx.get(winner)! };
+  // value -> [first member's position in nonNull, tally], in first-seen order.
+  const tally = new Map<unknown, [number, number]>();
+  for (let p = 0; p < nonNull.length; p++) {
+    const [i, v] = nonNull[p]!;
+    const add = qualityWeights
+      ? i < qualityWeights.length
+        ? qualityWeights[i]!
+        : 1.0
+      : 1;
+    const t = tally.get(v);
+    if (t === undefined) tally.set(v, [p, add]);
+    else t[1] += add;
   }
 
-  // Unweighted: count occurrences
-  const counts = new Map<unknown, number>();
-  for (const [, v] of nonNull) {
-    counts.set(v, (counts.get(v) ?? 0) + 1);
+  let best: [number, number] | undefined;
+  let total = 0;
+  for (const t of tally.values()) {
+    if (best === undefined || t[1] > best[1]) best = t;
+    total += t[1];
   }
-
-  let winner: unknown = null;
-  let bestCount = -1;
-  for (const [v, c] of counts) {
-    if (c > bestCount) {
-      bestCount = c;
-      winner = v;
-    }
-  }
-
-  const winnerIdx = nonNull.find(([, v]) => v === winner)![0];
-  return {
-    value: winner,
-    confidence: bestCount / nonNull.length,
-    sourceIndex: winnerIdx,
-  };
+  const [winner, score] = best!;
+  const confidence = qualityWeights
+    ? total > 0
+      ? score / total
+      : 0.0
+    : score / nonNull.length;
+  const [sourceIndex, value] = nonNull[winner]!;
+  return { value, confidence, sourceIndex };
 }
 
 function _sourcePriority(

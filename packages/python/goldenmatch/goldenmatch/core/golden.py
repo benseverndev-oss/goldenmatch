@@ -327,8 +327,9 @@ def _majority_vote(non_null: list[tuple[int, object]], quality_weights: list[flo
     counts = Counter(v for _, v in non_null)
     winner, count = counts.most_common(1)[0]
     total = len(non_null)
-    # Find the index of the first occurrence of the winner
-    winner_idx = next(i for i, v in non_null if v == winner)
+    # The winner's first member, matched the way Counter grouped it (identity,
+    # then ==): a NaN winner is never == itself, so == alone found no member.
+    winner_idx = next(i for i, v in non_null if v is winner or v == winner)
     return (winner, count / total, winner_idx)
 
 
