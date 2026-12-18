@@ -12,6 +12,18 @@ the one condition it depends on: this runner's view of the index serving each
 floor. It is not a retry of the install. A floor that never shows up (raised
 to a version nobody published) still fails, with a message that says so.
 
+Two things make "the index serves it" mean "pip will see it":
+
+- The page is requested with pip's own headers. PyPI's CDN caches the simple
+  page per `Accept` header (`Vary: Accept`), so a request with a different
+  `Accept` reads a different cache entry. On #3568 this waiter asked for plain
+  PEP 691 JSON, saw goldenmatch-native 0.8.0 100 s after its upload, and pip
+  failed two seconds later on a copy that still stopped at 0.7.0.
+- A version uploaded in the last FRESH_SECONDS must be seen on CONFIRMATIONS
+  looks in a row, so one up-to-date edge among stale ones does not end the
+  wait. An older version passes on one look, so a lane whose floor was
+  published long ago pays nothing.
+
 Only floors on packages this repository publishes are checked: those are the
 ones a release moves. Everything else resolves the way it always did.
 
@@ -37,18 +49,29 @@ import time
 import tomllib
 import urllib.error
 import urllib.request
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
+from datetime import datetime
 from pathlib import Path
 
 INDEX = "https://pypi.org/simple"
-# PEP 691 JSON form of the same page pip reads. pip sends max-age=0 on index
-# pages so a stale edge revalidates; ask the same way, so this runner sees what
-# pip will see.
+# Exactly the headers pip sends for an index page
+# (pip/_internal/index/collector.py, `_get_simple_response`). The CDN keys its
+# cache on `Accept`, so any other value reads a different, possibly staler,
+# copy of the page than the one pip resolves from. PyPI answers this `Accept`
+# with PEP 691 JSON.
 HEADERS = {
-    "Accept": "application/vnd.pypi.simple.v1+json",
+    "Accept": (
+        "application/vnd.pypi.simple.v1+json, "
+        "application/vnd.pypi.simple.v1+html; q=0.1, "
+        "text/html; q=0.01"
+    ),
     "Cache-Control": "max-age=0",
     "User-Agent": "goldenmatch-ci-wait-for-pypi-floors",
 }
+# A version uploaded this recently may still be missing from some CDN edges.
+FRESH_SECONDS = 1800.0
+# Consecutive looks a fresh version must be served on before the wait ends.
+CONFIRMATIONS = 3
 
 _REQ = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[[^\]]*\])?\s*([^;]*)")
 _FLOOR = re.compile(r">=\s*([0-9][0-9A-Za-z.+!-]*)")
@@ -154,37 +177,92 @@ def project_floors(root: Path, spec: str, published: set[str]) -> dict[str, str]
     return floors
 
 
-def fetch_versions(name: str, index: str = INDEX) -> list[str]:
+def _file_version(filename: str) -> str | None:
+    """The version a wheel or sdist filename carries."""
+    if filename.endswith(".whl"):
+        parts = filename.split("-")
+        return parts[1] if len(parts) >= 5 else None
+    for ext in (".tar.gz", ".zip"):
+        if filename.endswith(ext):
+            stem = filename[: -len(ext)]
+            return stem.rsplit("-", 1)[1] if "-" in stem else None
+    return None
+
+
+def _epoch(stamp: str) -> float | None:
+    try:
+        return datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
+    except (TypeError, ValueError):
+        return None
+
+
+def parse_index(page: dict) -> dict[str, float | None]:
+    """{version: newest upload time (epoch seconds) of its files, or None}."""
+    uploaded: dict[str, float | None] = {v: None for v in page.get("versions", [])}
+    for f in page.get("files", []):
+        version = _file_version(f.get("filename", ""))
+        when = _epoch(f.get("upload-time", ""))
+        if version in uploaded and when is not None:
+            prior = uploaded[version]
+            uploaded[version] = when if prior is None else max(prior, when)
+    return uploaded
+
+
+def fetch_versions(name: str, index: str = INDEX) -> dict[str, float | None]:
     req = urllib.request.Request(f"{index}/{name}/", headers=HEADERS)
     with urllib.request.urlopen(req, timeout=30) as resp:
-        return list(json.load(resp).get("versions", []))
+        return parse_index(json.load(resp))
 
 
 def wait(
     floors: dict[str, str],
     timeout: float,
     interval: float,
-    fetch: Callable[[str], list[str]] = fetch_versions,
+    fetch: Callable[[str], Iterable[str] | Mapping[str, float | None]] = fetch_versions,
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.monotonic,
+    now: Callable[[], float] = time.time,
+    confirmations: int = CONFIRMATIONS,
+    fresh_seconds: float = FRESH_SECONDS,
+    confirm_interval: float = 5.0,
 ) -> list[str]:
-    """Poll until every floor is served. Returns the floors still missing."""
+    """Poll until every floor is served. Returns the floors still missing.
+
+    `fetch` returns the listed versions, or {version: upload epoch}. A version
+    uploaded within `fresh_seconds` must be served on `confirmations` looks in
+    a row; a miss in between starts the count again.
+    """
     pending = dict(floors)
+    streak = {name: 0 for name in pending}
     deadline = clock() + timeout
     while True:
         for name, floor in list(pending.items()):
             try:
-                hit = satisfies(fetch(name), floor)
+                listed = fetch(name)
             except (urllib.error.URLError, OSError, ValueError) as exc:
                 print(f"  {name}: index read failed ({exc}); will look again")
                 continue
-            if hit:
-                print(f"PyPI's index serves {name}>={floor} ({hit})")
+            hit = satisfies(listed, floor)
+            if not hit:
+                if streak[name]:
+                    print(f"  {name}>={floor} served then missing again; starting the count over")
+                streak[name] = 0
+                continue
+            uploaded = listed.get(hit) if isinstance(listed, Mapping) else None
+            fresh = uploaded is not None and now() - uploaded < fresh_seconds
+            streak[name] += 1
+            needed = confirmations if fresh else 1
+            if streak[name] >= needed:
+                note = (
+                    f", uploaded {now() - uploaded:.0f}s ago, seen {streak[name]}x" if fresh else ""
+                )
+                print(f"PyPI's index serves {name}>={floor} ({hit}{note})")
                 del pending[name]
         if not pending or clock() >= deadline:
             return [f"{n}>={f}" for n, f in pending.items()]
+        confirming = all(streak[n] for n in pending)
         print(f"  waiting for {', '.join(f'{n}>={f}' for n, f in pending.items())}")
-        sleep(interval)
+        sleep(confirm_interval if confirming else interval)
 
 
 def main(argv: list[str] | None = None) -> int:

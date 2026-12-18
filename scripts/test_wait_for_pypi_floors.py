@@ -125,3 +125,83 @@ def test_main_with_nothing_to_wait_for_exits_zero(tmp_path):
 def test_workspace_names_include_the_native_wheels():
     names = w.workspace_names(ROOT)
     assert {"goldenmatch", "goldenmatch-native", "goldenflow-native"} <= names
+
+
+def test_headers_match_pip_so_the_cdn_serves_pips_cache_entry():
+    # PyPI's CDN varies the simple page on Accept; anything but pip's exact
+    # header reads a different cache entry (#3568).
+    assert w.HEADERS["Accept"] == (
+        "application/vnd.pypi.simple.v1+json, "
+        "application/vnd.pypi.simple.v1+html; q=0.1, "
+        "text/html; q=0.01"
+    )
+    assert w.HEADERS["Cache-Control"] == "max-age=0"
+
+
+def test_parse_index_keeps_each_versions_newest_upload():
+    page = {
+        "versions": ["0.7.0", "0.8.0"],
+        "files": [
+            {
+                "filename": "goldenmatch_native-0.7.0-cp311-abi3-win_amd64.whl",
+                "upload-time": "2026-12-18T17:00:00Z",
+            },
+            {
+                "filename": "goldenmatch_native-0.8.0-cp311-abi3-win_amd64.whl",
+                "upload-time": "2026-12-18T20:57:59.226388Z",
+            },
+            {
+                "filename": "goldenmatch_native-0.8.0-cp311-abi3-macosx_11_0_arm64.whl",
+                "upload-time": "2026-12-18T20:58:00Z",
+            },
+            {"filename": "goldenmatch_native-0.8.0.tar.gz", "upload-time": "2026-12-18T20:57:00Z"},
+        ],
+    }
+    got = w.parse_index(page)
+    assert set(got) == {"0.7.0", "0.8.0"}
+    assert got["0.8.0"] == w._epoch("2026-12-18T20:58:00Z")
+    assert got["0.7.0"] == w._epoch("2026-12-18T17:00:00Z")
+
+
+def test_a_fresh_upload_must_be_seen_on_consecutive_looks():
+    # The #3568 shape: 0.8.0 uploaded 100 s earlier, one edge serving it, the
+    # next look landing on a stale edge.
+    up = 1_000_000.0
+    views = iter(
+        [
+            {"0.7.0": up - 9999, "0.8.0": up},
+            {"0.7.0": up - 9999},
+            {"0.7.0": up - 9999, "0.8.0": up},
+            {"0.7.0": up - 9999, "0.8.0": up},
+            {"0.7.0": up - 9999, "0.8.0": up},
+        ]
+    )
+    slept = []
+    missing = w.wait(
+        {"goldenmatch-native": "0.8.0"},
+        timeout=600,
+        interval=10,
+        fetch=lambda name: next(views),
+        sleep=slept.append,
+        clock=lambda: 0.0,
+        now=lambda: up + 100,
+        confirm_interval=5,
+    )
+    assert missing == []
+    # served (5s), missing again (10s), then three in a row (5s, 5s).
+    assert slept == [5, 10, 5, 5]
+
+
+def test_an_old_release_passes_on_one_look():
+    up = 1_000_000.0
+    slept = []
+    missing = w.wait(
+        {"goldenmatch-native": "0.7.0"},
+        timeout=600,
+        interval=10,
+        fetch=lambda name: {"0.7.0": up},
+        sleep=slept.append,
+        clock=lambda: 0.0,
+        now=lambda: up + w.FRESH_SECONDS + 1,
+    )
+    assert missing == [] and slept == []
