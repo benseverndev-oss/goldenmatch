@@ -33,6 +33,8 @@ export interface ScoreGlue {
     canonicals: string[],
   ) => void;
   set_given_name_canonicals?: (normalized: string[], canonicals: string[]) => void;
+  /** transforms-core's refdata transforms (AC-4); optional on older artifacts. */
+  refdata_transform_batch?: (values: string[], transform: string) => string[];
 }
 
 /**
@@ -78,6 +80,7 @@ const SEP = "\x1e";
 export function scorerBackendFrom(
   score: (values: string, sep: string, scorerId: number) => Float64Array,
   scorePairs?: (left: string, right: string, sep: string, scorerId: number) => Float64Array,
+  refdataTransformBatch?: (values: string[], transform: string) => string[],
 ): ScorerBackend {
   // SCORER_ID is the single source of truth (shared with the backend registry
   // and the Rust score_one discriminant): never re-literal it.
@@ -102,6 +105,12 @@ export function scorerBackendFrom(
       const r = right.length === 1 ? right[0]!.replaceAll(SEP, "") : right.map(stripSep).join(SEP);
       return scorePairs(l, r, SEP, idOf(scorerName));
     };
+  }
+  if (refdataTransformBatch !== undefined) {
+    // No separator join here: the kernel takes the array, so a value holding
+    // any character (U+001E included) round-trips unchanged.
+    backend.refdataTransformBatch = (values, transform) =>
+      refdataTransformBatch([...values], transform);
   }
   return backend;
 }

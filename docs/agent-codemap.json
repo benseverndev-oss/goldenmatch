@@ -1911,6 +1911,8 @@
             "_fmt_f32_array",
             "_fmt_f64",
             "_native_chain",
+            "_refdata_led_column",
+            "_refdata_transforms",
             "_std_email",
             "_std_name_lower",
             "_std_name_proper",
@@ -1930,6 +1932,7 @@
           ],
           "imports": [
             "goldenmatch.core.standardize",
+            "goldenmatch.refdata.transforms_kernel",
             "goldenmatch.utils.transforms"
           ]
         },
@@ -7666,11 +7669,13 @@
             "is_available",
             "known_tokens",
             "normalize_address",
+            "normalize_address_fallback",
             "register_transforms"
           ],
           "imports": [
             "goldenmatch.plugins.base",
-            "goldenmatch.plugins.registry"
+            "goldenmatch.plugins.registry",
+            "goldenmatch.refdata.transforms_kernel"
           ]
         },
         {
@@ -7709,11 +7714,13 @@
             "is_available",
             "known_variants",
             "register_transforms",
-            "strip_legal_form"
+            "strip_legal_form",
+            "strip_legal_form_fallback"
           ],
           "imports": [
             "goldenmatch.plugins.base",
-            "goldenmatch.plugins.registry"
+            "goldenmatch.plugins.registry",
+            "goldenmatch.refdata.transforms_kernel"
           ]
         },
         {
@@ -7829,6 +7836,22 @@
             "surname_frequency",
             "surname_idf",
             "surname_rank"
+          ]
+        },
+        {
+          "module": "goldenmatch.refdata.transforms_kernel",
+          "file": "packages/python/goldenmatch/goldenmatch/refdata/transforms_kernel.py",
+          "purpose": "Routing for the refdata matchkey transforms owned by ``transforms-core``.",
+          "defines": [
+            "_fallback",
+            "_kernel",
+            "apply_batch",
+            "kernel_scalar"
+          ],
+          "imports": [
+            "goldenmatch.core._native_loader",
+            "goldenmatch.refdata.addresses",
+            "goldenmatch.refdata.business"
           ]
         },
         {

@@ -1510,6 +1510,10 @@
       "rate": 0.8515,
       "statements": 101
     },
+    "goldenmatch/refdata/transforms_kernel.py": {
+      "rate": 0.9259,
+      "statements": 27
+    },
     "goldenmatch/sail/__init__.py": {
       "rate": 0.8947,
       "statements": 19

@@ -141,9 +141,9 @@ def test_the_jvm_transform_set_refuses_what_is_python_only():
     """
     from goldenmatch.spark.jvm import jvm_supports_transform, unsupported_transforms
 
-    for name in ("lowercase", "soundex", "substring:0:3", "qgram:2"):
+    for name in ("lowercase", "soundex", "substring:0:3", "qgram:2", "legal_form_strip"):
         assert jvm_supports_transform(name), name
-    for name in ("bloom_filter", "bloom_filter:high", "legal_form_strip"):
+    for name in ("bloom_filter", "bloom_filter:high", "naics_normalize"):
         assert not jvm_supports_transform(name), name
     # A malformed parameterised spec must not read as supported and then
     # silently become a no-op on the executor.

@@ -2840,6 +2840,7 @@ jobs:
             packages/python/goldenmatch/tests/identity/test_deterministic_merge_plan.py \
             packages/python/goldenmatch/tests/test_fs_em_kernel_equivalence.py \
             packages/python/goldenmatch/tests/test_survivorship_conformance.py \
+            packages/python/goldenmatch/tests/test_refdata_transforms_kernel.py \
             -v
       - name: Pure-Python == Rust-kernel equivalence (adversarial corpus)
         # Promotes scripts/check_kernel_equivalence.py from the manual

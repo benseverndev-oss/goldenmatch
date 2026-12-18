@@ -33,3 +33,9 @@ name = "goldenmatch_transforms_core"
 # silent divergence, so both are declared and each transform names its source.
 goldenmatch-score-core = { path = "../score-core" }
 goldenphonetic-core = { path = "../goldenphonetic-core" }
+
+[dev-dependencies]
+# Reads the committed refdata golden vectors (tests/fixtures/
+# refdata_transforms_golden.json, emitted from pure Python). Dev-only: it never
+# reaches the rlib that native / score-wasm / score-jni link.
+serde_json = "1"

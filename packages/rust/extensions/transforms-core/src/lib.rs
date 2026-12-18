@@ -13,7 +13,10 @@
 //!
 //! `bloom_filter` (PPRL CLK, HMAC-keyed, security-level presets) and plugin
 //! transforms (arbitrary Python from a registry). Both are refused by
-//! [`apply_transform`] rather than approximated.
+//! [`apply_transform`] rather than approximated. The two reference-data
+//! plugin transforms the auto-config emits, `legal_form_strip` and
+//! `address_normalize`, are the exception: their data ships with goldenmatch
+//! and is embedded here, and this crate is now their owner ([`refdata`]).
 //!
 //! **A transform that almost matches is worse than one that is missing.**
 //! Normalization feeds blocking and scoring, so a one-character difference does
@@ -40,6 +43,11 @@
 //!   `qgram`.
 
 use std::borrow::Cow;
+
+pub mod refdata;
+mod refdata_data;
+
+pub use refdata::{address_normalize, legal_form_strip};
 
 /// Honorifics stripped by `strip_honorifics`, matching
 /// `goldenmatch.utils.transforms._HONORIFICS`.
@@ -104,7 +112,7 @@ fn strip_all(value: &str) -> String {
 }
 
 /// `re.sub(r"\s+", " ", value).strip()`.
-fn normalize_whitespace(value: &str) -> String {
+pub(crate) fn normalize_whitespace(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     let mut in_space = false;
     for c in value.chars() {
@@ -122,7 +130,7 @@ fn normalize_whitespace(value: &str) -> String {
 }
 
 /// Python's `value.strip()`.
-fn py_strip(value: &str) -> &str {
+pub(crate) fn py_strip(value: &str) -> &str {
     value.trim_matches(is_py_space)
 }
 
@@ -217,7 +225,9 @@ pub fn supports(name: &str) -> bool {
         | "token_sort"
         | "first_token"
         | "last_token"
-        | "strip_honorifics" => true,
+        | "strip_honorifics"
+        | "legal_form_strip"
+        | "address_normalize" => true,
         _ => {
             (name.starts_with("substring:") && parse_substring(name).is_some())
                 || (name.starts_with("qgram:") && parse_qgram(name).is_some())
@@ -283,6 +293,9 @@ pub fn apply_transform(value: Option<&str>, name: &str) -> Result<Option<String>
             .last()
             .map_or_else(|| v.to_string(), |s| s.to_string()),
         "strip_honorifics" => return Ok(strip_honorifics(v)),
+        // The reference-data transforms (AC-4), owned by `refdata`.
+        "legal_form_strip" => legal_form_strip(v),
+        "address_normalize" => address_normalize(v),
         _ => {
             if let Some((a, b)) = name
                 .starts_with("substring:")
@@ -421,7 +434,7 @@ mod tests {
         for name in [
             "bloom_filter",
             "bloom_filter:high",
-            "legal_form_strip",
+            "naics_normalize",
             "nope",
         ] {
             assert!(!supports(name), "{name} should not be supported");

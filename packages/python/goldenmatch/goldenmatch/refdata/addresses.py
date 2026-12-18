@@ -135,9 +135,28 @@ def normalize_address(value: str | None) -> str | None:
     suffix / directional / secondary-unit variant to its USPS canonical
     short form. Unknown tokens pass through unchanged.
 
-    ``None`` → ``None``. Data file missing → lowercase + whitespace-
-    collapse pass-through.
+    ``None`` → ``None``.
+
+    The Rust ``transforms-core`` kernel owns this transform (AC-4): it runs
+    there whenever the native wheel carries ``refdata_transform``, and
+    :func:`normalize_address_fallback` is the pure-Python fallback, pinned to
+    the kernel by ``transforms-core/tests/fixtures/refdata_transforms_golden.json``.
     """
+    if value is None:
+        return None
+    from goldenmatch.refdata.transforms_kernel import kernel_scalar
+
+    kernel = kernel_scalar()
+    if kernel is not None:
+        return kernel(value, "address_normalize")
+    return normalize_address_fallback(value)
+
+
+def normalize_address_fallback(value: str | None) -> str | None:
+    """Pure-Python ``address_normalize``: the fallback when the native kernel
+    is absent or ``GOLDENMATCH_NATIVE=0``, and the oracle the golden vectors
+    are generated from. Data file missing → lowercase + whitespace-collapse
+    pass-through."""
     if value is None:
         return None
     cleaned = value.strip()

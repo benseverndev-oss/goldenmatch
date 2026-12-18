@@ -21,6 +21,7 @@ mod identity;
 mod key_integrity;
 mod pairs;
 mod perceptual;
+mod refdata;
 mod score;
 mod sketch;
 mod suggest;
@@ -143,6 +144,8 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(golden::golden_fused, m)?)?;
     m.add_function(wrap_pyfunction!(golden::golden_fused_v2, m)?)?;
     m.add_function(wrap_pyfunction!(golden::survivorship_decide, m)?)?;
+    m.add_function(wrap_pyfunction!(refdata::refdata_transform, m)?)?;
+    m.add_function(wrap_pyfunction!(refdata::refdata_transform_batch, m)?)?;
     m.add_function(wrap_pyfunction!(golden::survivorship_decide_values, m)?)?;
     m.add_function(wrap_pyfunction!(em::train_em_from_counts_native, m)?)?;
     m.add_function(wrap_pyfunction!(em::em_iterate_native, m)?)?;

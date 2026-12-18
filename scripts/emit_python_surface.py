@@ -62,8 +62,13 @@ def _scorers() -> list[str]:
 
 
 def _transforms() -> list[str]:
+    # The built-in transforms, plus the bundled reference-data transforms that
+    # have a cross-language owner (transforms-core, AC-4). Python registers those
+    # as plugins (`goldenmatch.refdata`), so they are not in VALID_SIMPLE_TRANSFORMS,
+    # but they are valid config transforms on both surfaces.
     from goldenmatch.config.schemas import VALID_SIMPLE_TRANSFORMS
-    return sorted(VALID_SIMPLE_TRANSFORMS)
+    from goldenmatch.refdata.transforms_kernel import REFDATA_TRANSFORMS
+    return sorted(VALID_SIMPLE_TRANSFORMS | REFDATA_TRANSFORMS)
 
 
 def _blocking_strategies() -> list[str]:

@@ -50,8 +50,21 @@ version = "0.1.0"
 dependencies = [
  "goldenmatch-fs-core",
  "goldenmatch-score-core",
+ "goldenmatch-transforms-core",
  "wasm-bindgen",
 ]
+
+[[package]]
+name = "goldenmatch-transforms-core"
+version = "0.1.0"
+dependencies = [
+ "goldenmatch-score-core",
+ "goldenphonetic-core",
+]
+
+[[package]]
+name = "goldenphonetic-core"
+version = "0.1.2"
 
 [[package]]
 name = "memchr"

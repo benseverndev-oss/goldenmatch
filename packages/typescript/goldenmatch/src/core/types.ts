@@ -595,6 +595,10 @@ export const VALID_TRANSFORMS = new Set([
   "first_token",
   "last_token",
   "strip_honorifics",
+  // Reference-data transforms owned by transforms-core (AC-4); the data is
+  // embedded, so they are always available (refdata/refdataTransforms.ts).
+  "legal_form_strip",
+  "address_normalize",
 ] as const);
 
 export const VALID_STRATEGIES = new Set([

@@ -29,6 +29,10 @@ goldenmatch-score-core = { path = "../score-core", features = ["alias"] }
 # only dep is `score-core` (default-features = false, so no regex reaches the edge
 # bundle). The TS loader injects the census / alias tables at `enableWasm()`.
 goldenmatch-fs-core = { path = "../fs-core" }
+# The reference-data matchkey transforms (legal_form_strip / address_normalize,
+# AC-4) from their owner, with the data embedded (~33 KB of tables). It brings
+# no new dependency: score-core is already here and goldenphonetic-core is small.
+goldenmatch-transforms-core = { path = "../transforms-core" }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"

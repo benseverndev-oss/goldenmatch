@@ -233,3 +233,18 @@ test("behavioral: the batteries default scores through the inlined kernel, same 
     sub.disableScoreWasm();
   }
 });
+
+// AC-4: the batteries entry's score-wasm backend carries transforms-core's
+// refdata transforms, so legal_form_strip / address_normalize reach the kernel
+// from npm, not only from src.
+// (Earlier tests disable the slot, and index.js may already be cached, so
+// register through the subpath the batteries entry calls.)
+test("scorer: the score-wasm backend exposes refdataTransformBatch", async () => {
+  const m = await import(`${dist}/core/scoreWasm.js`);
+  m.enableScoreWasm();
+  const b = slot("scorer");
+  assert.notEqual(b, null);
+  assert.equal(typeof b.refdataTransformBatch, "function");
+  assert.deepEqual(b.refdataTransformBatch(["Acme Widgets, Inc."], "legal_form_strip"), ["Acme Widgets"]);
+  m.disableScoreWasm();
+});

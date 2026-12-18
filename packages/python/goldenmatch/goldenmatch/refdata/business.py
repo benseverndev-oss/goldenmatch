@@ -159,8 +159,26 @@ def strip_legal_form(value: str | None) -> str | None:
     "Acme Inc." → "Acme", "Acme Limited Liability Company" → "Acme",
     "Acme GmbH" → "Acme". Idempotent. If no known suffix matches, the
     value is returned with whitespace collapsed only. ``None`` → ``None``.
-    Data file missing → whitespace-collapse pass-through.
+
+    The Rust ``transforms-core`` kernel owns this transform (AC-4): it runs
+    there whenever the native wheel carries ``refdata_transform``, and
+    :func:`strip_legal_form_fallback` is the pure-Python fallback, pinned to
+    the kernel by ``transforms-core/tests/fixtures/refdata_transforms_golden.json``.
     """
+    if value is None:
+        return None
+    from goldenmatch.refdata.transforms_kernel import kernel_scalar
+
+    kernel = kernel_scalar()
+    if kernel is not None:
+        return kernel(value, "legal_form_strip")
+    return strip_legal_form_fallback(value)
+
+
+def strip_legal_form_fallback(value: str | None) -> str | None:
+    """Pure-Python ``legal_form_strip``: the fallback when the native kernel is
+    absent or ``GOLDENMATCH_NATIVE=0``, and the oracle the golden vectors are
+    generated from. Data file missing → whitespace-collapse pass-through."""
     if value is None:
         return None
     cleaned = re.sub(r"\s+", " ", value).strip()

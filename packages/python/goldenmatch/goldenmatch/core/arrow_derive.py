@@ -157,6 +157,8 @@ def transformed_column(arr: Any, transforms: Sequence[str]) -> Any:
     cast = cast_utf8(arr)
     if not transforms:
         return cast
+    if transforms[0] in _refdata_transforms():
+        return _refdata_led_column(cast, list(transforms))
     native = _native_chain(cast, list(transforms))
     if native is not None:
         return native
@@ -189,6 +191,34 @@ def transformed_column(arr: Any, transforms: Sequence[str]) -> Any:
             None if v is None else apply_transforms(v, chain)
             for v in cast.to_pylist()
         ]
+    return pa.array(vals, type=pa.large_string())
+
+
+def _refdata_transforms() -> frozenset[str]:
+    from goldenmatch.refdata.transforms_kernel import REFDATA_TRANSFORMS
+
+    return REFDATA_TRANSFORMS
+
+
+def _refdata_led_column(cast: Any, chain: list[str]) -> Any:
+    """A chain that starts with ``legal_form_strip`` / ``address_normalize``
+    (what auto-config emits): those run column-wise in ONE transforms-core call
+    each (the pure fallback per value without the kernel), then the rest of the
+    chain per value exactly as the generic fallback below would. Identical to
+    ``apply_transforms(v, chain)`` per value: a refdata transform never turns a
+    string into None, so applying it first column-wise cannot change what the
+    later steps see. The tail stays on ``apply_transforms`` (not the pc chain)
+    because the pc kernels are pinned to Polars, not to the Python transforms
+    this path has always produced."""
+    import pyarrow as pa
+
+    from goldenmatch.refdata.transforms_kernel import REFDATA_TRANSFORMS, apply_batch
+
+    vals = cast.to_pylist()
+    while chain and chain[0] in REFDATA_TRANSFORMS:
+        vals = apply_batch(chain.pop(0), vals)
+    if chain:
+        vals = [None if v is None else apply_transforms(v, chain) for v in vals]
     return pa.array(vals, type=pa.large_string())
 
 
