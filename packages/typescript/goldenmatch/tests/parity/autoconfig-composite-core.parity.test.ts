@@ -20,6 +20,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { enableAutoconfigWasm } from "../../src/core/autoconfigWasm.js";
 import { disableAutoconfigWasm } from "../../src/core/autoconfigWasmBackend.js";
 import {
+  buildCompositeMatchkeys,
   compositeCoreCalls,
   decideCompositeMatchkeys,
   resetCompositeCoreCalls,
@@ -110,5 +111,41 @@ describe("autoConfigureRows routes the composite decision", () => {
       expect(composites(rows)).toEqual(pythonComposites);
       expect(compositeCoreCalls.decideCompositeMatchkeys).toBe(0);
     }, 60_000);
+  }
+});
+
+// The host measures the anchor on the rows it has, as Python now does on a
+// Polars frame AND an Arrow table (tests/test_autoconfig_anchor_arrow.py, same
+// two cases): the cardinality ratio is the fallback only when there are no rows.
+// Python's Arrow path once took the ratio for every frame, which is what these
+// cases tell apart: the ratio and the distinct count disagree on both.
+describe("the phonetic anchor is measured on the rows, not the ratio", () => {
+  const cases: [number, number, number, boolean][] = [
+    // rows, distinct dob values, profile ratio, phonetic_identity expected
+    [10_000, 600, 0.06, true],
+    [200, 60, 0.3, false],
+  ];
+  for (const [n, nDob, ratio, phonetic] of cases) {
+    it(`${n} rows, ${nDob} distinct DOBs, ratio ${ratio}`, () => {
+      const rows: Row[] = Array.from({ length: n }, (_, i) => ({
+        first_name: `f${i % 120}`,
+        last_name: `l${i % 180}`,
+        dob: i === 0 ? null : `19${String(Math.floor((i % nDob) / 12)).padStart(2, "0")}-${String((i % 12) + 1).padStart(2, "0")}-01`,
+      }));
+      const cols = [
+        { name: "first_name", col_type: "name", null_rate: 0, cardinality_ratio: 0.4 },
+        { name: "last_name", col_type: "name", null_rate: 0, cardinality_ratio: 0.6 },
+        { name: "dob", col_type: "date", null_rate: 0, cardinality_ratio: ratio },
+      ];
+      const names = () => buildCompositeMatchkeys(cols, rows).map((m) => m.name);
+      enableAutoconfigWasm();
+      const core = names();
+      expect(compositeCoreCalls.decideCompositeMatchkeys).toBe(1);
+      disableAutoconfigWasm();
+      expect(names()).toEqual(core);
+      expect(core.includes("phonetic_identity")).toBe(phonetic);
+      // With no rows the ratio decides, so the answer flips.
+      expect(buildCompositeMatchkeys(cols, null).map((m) => m.name).includes("phonetic_identity")).toBe(!phonetic);
+    });
   }
 });
