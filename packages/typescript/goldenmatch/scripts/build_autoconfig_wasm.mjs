@@ -184,6 +184,7 @@ for (const name of [
   "composite_vectors.json",
   "negative_evidence_vectors.json",
   "exclusions_vectors.json",
+  "blocking_vectors.json",
 ]) {
   copyFileSync(
     resolve(coreCrate, "golden", name),
