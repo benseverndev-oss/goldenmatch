@@ -327,10 +327,13 @@ const KNOWN: Record<string, { reason: string; datasets: string[] }> = {
   },
   "v0.matchkeys.fields": {
     reason:
-      "scorer choice and transforms: Python's noise-aware upgrade sends address/string columns to " +
-      "`jaro_winkler` (TS keeps `token_sort`), adds `address_normalize` on addresses and " +
-      "`legal_form_strip` on company names, routes short codes to `qgram`, and adds the " +
-      "domain-extracted `__color__` field on products",
+      "scorer choice converges (M4: one `decide_fields` owner; the noise-aware `jaro_winkler` " +
+      "upgrade and the `qgram` short-code route now run on TS too). What remains is not the " +
+      "decision: person and company lack `address_normalize` / `legal_form_strip` because TS has " +
+      "no such transforms and reports those refdata packs absent (AC-4); biblio `title` and " +
+      "product `description` follow classify (TS types them `string`, so they get " +
+      "`jaro_winkler`, not the description `token_sort`; M2); product also lacks the " +
+      "domain-extracted `__color__` field (M10)",
     datasets: [...PERSON, "company_small", "biblio_small", "product_small"],
   },
   "v0.matchkeys.weights": {
@@ -372,8 +375,9 @@ const KNOWN: Record<string, { reason: string; datasets: string[] }> = {
   },
   "committed.matchkeys.fields": {
     reason:
-      "same as v0.matchkeys.fields; on product Python's committed config also drops the excluded " +
-      "`description` field",
+      "same as v0.matchkeys.fields (AC-4 transforms on person and company, classify on biblio, " +
+      "classify + domain on product); on product Python's committed config also drops the " +
+      "excluded `description` field (M6)",
     datasets: [...PERSON, "company_small", "biblio_small", "product_small"],
   },
   "committed.matchkeys.weights": {
@@ -433,8 +437,11 @@ const KNOWN: Record<string, { reason: string; datasets: string[] }> = {
 
 /**
  * Wasm mode: families whose diverging datasets differ from `KNOWN`. The
- * classifier and blocking-union changes are the wasm core's own (pre-M3); the
- * controller rows are M3's (the shared core running Python's DEFAULT_RULES).
+ * classifier and blocking-union changes are the wasm core's own (pre-M3).
+ * (biblio_small's `controller.health` / `stop_reason` diverged here until M4:
+ * with the shared field decision its `title` scores with `jaro_winkler` at the
+ * core classifier's confidence, TS measures the same low transitivity and rolls
+ * up RED as Python does.)
  */
 const KNOWN_WASM: Record<string, { reason: string; datasets: string[] }> = {
   classify: {
@@ -444,7 +451,7 @@ const KNOWN_WASM: Record<string, { reason: string; datasets: string[] }> = {
     datasets: ["biblio_small", "product_small", "id_heavy_medium"],
   },
   "v0.matchkeys.fields": {
-    reason: "as KNOWN, plus id_heavy_medium's `ssn` field following classify",
+    reason: "as KNOWN, plus id_heavy_medium's `ssn` field following classify (`identifier` -> `strip`, Python's `phone` -> `digits_only`)",
     datasets: [...PERSON, "company_small", "biblio_small", "product_small", "id_heavy_medium"],
   },
   "committed.matchkeys.fields": {
@@ -459,16 +466,6 @@ const KNOWN_WASM: Record<string, { reason: string; datasets: string[] }> = {
   "committed.blocking": {
     reason: "as KNOWN minus id-heavy (v0.blocking converges there)",
     datasets: ["person_medium", "company_small", "biblio_small", "product_small", "sparse_person"],
-  },
-  "controller.health": {
-    reason:
-      "as KNOWN, plus biblio_small: with the core classifier the biblio fields score differently, " +
-      "TS measures transitivity 0.99 and rolls up GREEN where Python is RED",
-    datasets: ["person_medium", "product_small", "biblio_small"],
-  },
-  "controller.stop_reason": {
-    reason: "follows controller.health",
-    datasets: ["person_medium", "product_small", "biblio_small"],
   },
 };
 

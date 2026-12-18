@@ -33,10 +33,6 @@ from goldenmatch.config.schemas import (
     NegativeEvidenceField,
     OutputConfig,
 )
-from goldenmatch.core.autoconfig_discriminative import (
-    should_demote_attribute_field,
-    should_veto_exact,
-)
 from goldenmatch.core.blocking_union_core import (
     assemble_union,
     finalize_union,
@@ -90,6 +86,8 @@ except Exception as _refdata_import_exc:  # noqa: BLE001 — see comment above
         scorer: str,
         transforms: list[str],
         col_type: str | None = None,
+        *,
+        pack_available: Any = None,
     ) -> tuple[str, list[str]]:
         return scorer, transforms
 
@@ -1865,289 +1863,83 @@ def exact_matchkey_floor(col_type: str) -> float:
     return _exact_matchkey_floor_py(col_type)
 
 
+def _log_skipped_exact(kind: str, column: str, reason: str) -> None:
+    """The log line each exact-matchkey skip had inline before M4 (the core
+    returns the kind and reason; the wording and level stay the host's)."""
+    if kind == "group_attribute":
+        logger.info(
+            "Demoting exact matchkey '%s' to blocking-only (%s). "
+            "Column remains a blocking candidate.",
+            column, reason,
+        )
+    elif kind == "blocking_signal":
+        logger.warning(
+            "Skipping exact matchkey for '%s' (%s). "
+            "Column remains a blocking candidate.",
+            column, reason,
+        )
+    elif kind == "cardinality_floor":
+        logger.warning(
+            "Skipping exact matchkey for '%s' (%s). "
+            "Exact match would create spurious mega-clusters.",
+            column, reason,
+        )
+    elif kind == "surrogate":
+        logger.info("Skipping exact matchkey for '%s' (%s).", column, reason)
+    elif kind == "veto":
+        logger.warning("Skipping exact matchkey for '%s' (%s).", column, reason)
+    # multi_source_phone: recorded in the aggregate warning only, as before.
+
+
 def build_matchkeys(
     profiles: list[ColumnProfile], df: pl.DataFrame | None = None,
     *, multi_source: bool = False,
 ) -> list[MatchkeyConfig]:
-    """Generate matchkeys from column profiles."""
-    # Separate exact and fuzzy columns
-    exact_fields = []
-    fuzzy_fields = []
-    description_columns = []
+    """Generate matchkeys from column profiles.
+
+    The per-column field decision (scorer, weight, transforms, the exact-matchkey
+    guards, the multi-source demotions, the fuzzy-field budget and the
+    confidence cap) is ``decide_fields`` in ``autoconfig-core`` (migration M4),
+    reached through :mod:`goldenmatch.core.autoconfig_fields_core`; this host
+    measures what the core asks for (refdata packs, the group-attribute and
+    discriminative verdicts, the TF tables) and assembles the matchkeys.
+    """
+    from goldenmatch.core.autoconfig_fields_core import resolve_fields  # noqa: PLC0415
+
+    decided = resolve_fields(profiles, df, multi_source=multi_source)
 
     # Track why each exact-eligible column was skipped, so the aggregate
     # warning below can explain *which* columns were lost and *why* instead
     # of just a count. This is the difference between a notebook user
     # noticing their config silently degraded and not.
     skipped_exact: list[tuple[str, str]] = []  # (column, reason)
+    for s in decided["skipped_exact"]:
+        _log_skipped_exact(s["kind"], s["column"], s["reason"])
+        skipped_exact.append((s["column"], s["reason"]))
+    for d in decided["demoted_weighted"]:
+        logger.info(
+            "Demoting weighted field '%s' to blocking-only "
+            "(multi-source: low-cardinality non-person-name shared attribute, "
+            "cardinality_ratio=%.4f). Avoids collapsing distinct people who "
+            "share this value; column remains a blocking candidate.",
+            d["column"], d["cardinality_ratio"],
+        )
 
-    # Person-name columns are the co-agreement anchor for the attribute-demotion
-    # check in the loop below: a workplace/locality attribute is one whose
-    # shared-value records do NOT share a person NAME. Built once (name-typed AND
-    # person-name only, so an org/company "name" field is never in the anchor).
+    # Person-name columns: the co-agreement anchor for the attribute demotion
+    # and the facility full-name NE below.
     _person_name_basket: list[tuple[str, bool]] = [
-        (p.name, True)
-        for p in profiles
-        if getattr(p, "col_type", None) in ("name", "multi_name")
-        and _is_person_name_column(p.name)
+        (c, True) for c in decided["person_name_basket"]
     ]
 
-    for p in profiles:
-        # identifier columns ARE matchable: a real shared identifier
-        # (NPI/SSN/MRN) backs an exact matchkey, gated below by the
-        # cardinality band. Per-record surrogate keys (card==1.0) are
-        # excluded by the upper bound. See #715.
-        if p.col_type in ("numeric", "date", "year"):
-            continue  # year is blocking-only
-
-        if p.col_type == "description":
-            fuzzy_fields.append(MatchkeyField(
-                field=p.name,
-                scorer="token_sort",
-                weight=1.5,  # higher weight ensures survival past max_fuzzy_fields truncation
-                transforms=["lowercase", "strip"],
-            ))
-            description_columns.append(p)
-            continue
-
-        if p.col_type == "multi_name":
-            fuzzy_fields.append(MatchkeyField(
-                field=p.name,
-                scorer="token_sort",
-                weight=1.0,
-                transforms=["lowercase", "strip"],
-            ))
-            continue
-
-        scorer_info = _SCORER_MAP.get(p.col_type)
-        if not scorer_info:
-            continue
-
-        scorer, weight, transforms = scorer_info
-
-        # Refdata hook: swap scorer / prepend transforms when the column
-        # name signals a refdata-handled shape (last_name, first_name,
-        # company name, address). No-op when goldenmatch.refdata isn't
-        # imported or the relevant pack's data file is missing — the
-        # module-top fallback at line ~38 wires a pass-through stub for
-        # that case. Lift numbers per refdata pack are in CHANGELOG
-        # entries for slices #2-#5. ``p.col_type`` gates each refinement
-        # on the profiled data shape so a column literally named
-        # ``last_name`` but holding non-name data isn't silently swapped.
-        scorer, transforms = _refdata_refine_matchkey_field(
-            p.name, scorer, transforms, p.col_type,
-        )
-
-        # #491: short opaque codes (SKU, part-no) score badly under the
-        # generic string scorers — token_sort/ensemble assume word-ish text.
-        # Route them to the char-n-gram qgram scorer instead. Gated on
-        # _is_short_code (letter+digit mix, short, high-cardinality) so real
-        # names/words/identifiers keep their tuned scorers untouched.
-        if scorer in ("token_sort", "ensemble") and _is_short_code(p):
-            scorer = "qgram"
-
-        # #662: noise-aware refinement (opt-in, default OFF). Upgrade token_sort
-        # -> jaro_winkler/ensemble on corruption-prone free-text col_types. Runs
-        # AFTER the qgram short-code guard so a code-like string keeps qgram (the
-        # guard already rewrote it; this no-ops on non-token_sort). See
-        # _noise_aware_scorer.
-        scorer = _noise_aware_scorer(p.col_type, scorer)
-
-        # Group/list-attribute demotion for EXACT matchkeys (single-source
-        # counterpart to the #858 multi-source demotion; gated, default OFF).
-        # A shared group/list/facility value -- a clinic ``phone`` line, a
-        # mailing-list / campaign ``identifier`` (tl_id), a facility NPI -- as an
-        # EXACT matchkey force-merges every DIFFERENT person sharing it into one
-        # mega-cluster (the DERM over-merge: exact_phone / exact_tl_id).
-        #
-        # Scoped to EXACT uses ONLY, deliberately. The same attribute as a
-        # WEIGHTED fuzzy contributor is NOT demoted: it is a soft signal, not a
-        # force-merge, and on corruption-heavy data (febrl3, whose synthetic
-        # addresses also collide across people) it is LOAD-BEARING -- names are
-        # too corrupted to carry identity alone, so the weighted address field is
-        # needed to match true duplicates. Demoting the weighted use there
-        # regressed febrl3 F1 0.99->0.86 in the accuracy sweep; restricting to
-        # exact keeps that recall while still killing the hard force-merges.
-        #
-        # Verdict is data-measured (group-size-aware co-agreement on the person
-        # name; see should_demote_attribute_field) and a no-op where the value is
-        # genuinely identity-correlated (a personal cell / personal id whose
-        # shared-value records DO co-agree on name is kept). Column stays a
-        # blocking candidate.
-        if scorer == "exact" and should_demote_attribute_field(
-            df, p.name, p.col_type, _person_name_basket,
-            is_person_name=_is_person_name_column(p.name),
-        ):
-            reason = (
-                "group-attribute: the different people sharing its value do not "
-                "co-agree on the person name -- a shared group/list/facility "
-                "value, not an identity claim"
-            )
-            logger.info(
-                "Demoting exact matchkey '%s' to blocking-only (%s). "
-                "Column remains a blocking candidate.",
-                p.name, reason,
-            )
-            skipped_exact.append((p.name, reason))
-            continue
-
-        # #858: when multi-source, phone is a blocking signal, not an identity
-        # claim -- an exact match on phone collapses distinct people who share a
-        # work / household phone. Demote to blocking-only (this continue skips
-        # both exact_fields and fuzzy_fields; phone remains a build_blocking
-        # candidate, which is unchanged).
-        if multi_source and scorer == "exact" and p.col_type == "phone":
-            skipped_exact.append((
-                p.name,
-                "multi-source: phone is a blocking signal, not an identity claim",
-            ))
-            continue
-
-        # Geo and zip are blocking signals, NOT identity claims. An exact
-        # matchkey on a city column asserts "two records sharing a city are
-        # the same entity", which collapses every record per city into one
-        # mega-cluster. These columns still drive blocking via build_blocking;
-        # they just cannot back matchkeys themselves.
-        if scorer == "exact" and p.col_type in ("zip", "geo"):
-            reason = f"col_type={p.col_type} is a blocking signal, not an identity claim"
-            logger.warning(
-                "Skipping exact matchkey for '%s' (%s). "
-                "Column remains a blocking candidate.",
-                p.name, reason,
-            )
-            skipped_exact.append((p.name, reason))
-            continue
-
-        # Exact matchkeys assert identity equivalence, so the backing column
-        # must be plausibly unique. S3 (spec 2026-06-22, issue #715): the floor
-        # is per-type via the shared exact_matchkey_floor kernel -- emails are
-        # near-unique (0.70), phones are legitimately shared (0.30), everything
-        # else keeps the historical 0.50. This catches low-cardinality numeric
-        # columns misclassified by upstream transforms (e.g. a 4-digit year
-        # reshaped into an ISO date looking phone-shaped) that would collapse
-        # every row sharing that value into one mega-cluster.
-        _exact_floor = exact_matchkey_floor(p.col_type)
-        if scorer == "exact" and p.cardinality_ratio > 0 and p.cardinality_ratio < _exact_floor:
-            reason = (
-                f"cardinality_ratio={p.cardinality_ratio:.4f} < {_exact_floor:.2f} "
-                f"(col_type={p.col_type}) -- lacks identifier-level uniqueness"
-            )
-            logger.warning(
-                "Skipping exact matchkey for '%s' (%s). "
-                "Exact match would create spurious mega-clusters.",
-                p.name, reason,
-            )
-            skipped_exact.append((p.name, reason))
-            continue
-
-        # Exact matchkeys are a Polars hash self-join (find_exact_matches),
-        # not a nested loop, and do not pass through fuzzy blocking. Their
-        # cost is the number of emitted equal-pairs, bounded by cardinality:
-        # a high-cardinality column emits few pairs and is both cheap and
-        # mega-cluster-safe. So there is NO row-count guard here (the old
-        # df.height > 10000 guard mismodeled the cost and orphaned real
-        # identifiers -- see #715). The mega-cluster risk is the OPPOSITE
-        # shape (low cardinality), already caught by the >= 0.5 gate above.
-        #
-        # Upper bound: a perfectly-unique column (card == 1.0) is a
-        # per-record surrogate key (e.g. a row PK). It is never shared, so an
-        # exact match emits zero pairs and asserts no real identity. Exclude
-        # it for config hygiene.
-        if scorer == "exact" and _is_perfect_surrogate(p):
-            _measured = (
-                f"full-frame cardinality_ratio={p.full_cardinality_ratio:.4f}"
-                if p.full_cardinality_ratio is not None
-                else f"sampled cardinality_ratio={p.cardinality_ratio:.4f}"
-            )
-            reason = (
-                f"{_measured} >= 1.0 "
-                f"-- perfectly-unique surrogate key, no shared identity to match"
-            )
-            logger.info(
-                "Skipping exact matchkey for '%s' (%s).", p.name, reason,
-            )
-            skipped_exact.append((p.name, reason))
-            continue
-
-        # #1351: discriminative-power veto. A column that clears the cardinality
-        # gates can still be a shared LOCALITY attribute (e.g. a zip mis-promoted
-        # to "identifier") rather than an identity key. Veto its exact matchkey
-        # when records sharing its value don't co-agree on other identity fields.
-        # Fail-safe keep (df is None / thin support / empty basket) is handled
-        # inside should_veto_exact, so near-unique identity keys are unaffected.
-        if scorer == "exact" and should_veto_exact(df, p.name, profiles):
-            reason = "discriminative-power veto: shared-value records do not co-agree on identity fields"
-            logger.warning("Skipping exact matchkey for '%s' (%s).", p.name, reason)
-            skipped_exact.append((p.name, reason))
-            continue
-
-        # #858: under multi-source, a low-cardinality "name"-typed field whose
-        # column is NOT a person name (company, job_title, department, ...) is a
-        # shared workplace/categorical attribute, NOT an identity claim. As a
-        # full-weight positive feature in the weighted matchkey it collapses
-        # distinct people who share an employer / title -- the dominant driver of
-        # the multi-source over-merge (crm_multisource_realistic: bare F1 0.13;
-        # demoting company + job_title -> 0.77). Demote to blocking-only, exactly
-        # like the phone demotion above (real person-name fields and
-        # high-cardinality fields are kept). Gated on the multi_source detection,
-        # so single-source autoconfig is byte-identical.
-        if (
-            multi_source
-            and scorer != "exact"
-            and p.col_type == "name"
-            and 0 < p.cardinality_ratio < 0.5
-            and not _is_person_name_column(p.name)
-        ):
-            logger.info(
-                "Demoting weighted field '%s' to blocking-only "
-                "(multi-source: low-cardinality non-person-name shared attribute, "
-                "cardinality_ratio=%.4f). Avoids collapsing distinct people who "
-                "share this value; column remains a blocking candidate.",
-                p.name, p.cardinality_ratio,
-            )
-            continue
-
-        mf = MatchkeyField(
-            field=p.name,
-            scorer=scorer,
-            weight=weight,
-            transforms=transforms,
-        )
-
-        # #1207 PR2a: arm the data-driven name-frequency downweight. The
-        # name_freq_weighted_jw scorer applies a per-dataset common-value
-        # downweight ONLY when handed a frequency table; without this it falls
-        # back to the static US-Census surname path. Build the table from the
-        # SAME (df, transforms) the scorer sees at score time: find_fuzzy_matches
-        # scores apply_transforms(value, field.transforms), and these transforms
-        # include `lowercase`, which neutralizes the `name_proper` standardizer
-        # auto-config also emits (title-case only) -- so raw-df-plus-transforms
-        # keys align byte-for-byte with the post-standardization scored values.
-        # Skip when the table has no signal (<2 distinct values) or df is absent.
-        if (
-            scorer == "name_freq_weighted_jw"
-            and df is not None
-            and _tf_name_weighting_enabled()
-        ):
-            from goldenmatch.core.tf_tables import value_frequencies  # noqa: PLC0415
-
-            _tf = value_frequencies(df, p.name, transforms)
-            if len(_tf) >= 2:
-                mf.tf_freqs = _tf
-
-        if scorer == "exact":
-            exact_fields.append(mf)
-        else:
-            fuzzy_fields.append(mf)
+    exact_fields = [
+        MatchkeyField(field=f["field"], transforms=f["transforms"])
+        for f in decided["exact"]
+    ]
 
     # Aggregate warning: if every exact-eligible column was filtered out,
     # explain which ones and why. This is the load-bearing surface that tells
     # a notebook user their auto-config silently degraded to fuzzy-only.
-    _exact_eligible = [
-        p for p in profiles
-        if p.col_type not in ("numeric", "date", "description")
-        and _SCORER_MAP.get(p.col_type, (None,))[0] == "exact"
-    ]
+    _exact_eligible = decided["exact_eligible"]
     if _exact_eligible and not exact_fields:
         if skipped_exact:
             detail = "; ".join(f"{col} ({why})" for col, why in skipped_exact)
@@ -2157,7 +1949,7 @@ def build_matchkeys(
             # dropped profile, or a scorer_info lookup miss. Surface this
             # shape loudly so a future refactor that starts dropping columns
             # silently can be noticed.
-            eligible_names = ", ".join(p.name for p in _exact_eligible)
+            eligible_names = ", ".join(_exact_eligible)
             detail = (
                 f"no per-column reason captured — eligible columns "
                 f"({eligible_names}) were filtered before reaching the "
@@ -2281,53 +2073,42 @@ def build_matchkeys(
             ],
         ))
 
-    # Weighted matchkey from fuzzy fields
-    all_weighted = list(fuzzy_fields)
+    # Weighted matchkey from fuzzy fields: the core's final list (description
+    # columns' record_embedding appended, truncated to the field budget, then
+    # confidence-capped). The TF table stays host-side (bulk): the core marks
+    # the field, this attaches it.
+    all_weighted: list[MatchkeyField] = []
+    for f in decided["weighted"]:
+        if f["field"] is None:
+            mf = MatchkeyField(
+                scorer=f["scorer"], columns=f["columns"], weight=f["weight"], model=None,
+            )
+        else:
+            mf = MatchkeyField(
+                field=f["field"], scorer=f["scorer"], weight=f["weight"],
+                transforms=f["transforms"],
+            )
+        # #1207 PR2a: arm the data-driven name-frequency downweight. The
+        # name_freq_weighted_jw scorer applies a per-dataset common-value
+        # downweight ONLY when handed a frequency table; without this it falls
+        # back to the static US-Census surname path. Build the table from the
+        # SAME (df, transforms) the scorer sees at score time (the transforms
+        # include `lowercase`, which neutralizes the `name_proper` standardizer
+        # auto-config also emits). Skip when the table has no signal.
+        if f["tf"] and df is not None:
+            from goldenmatch.core.tf_tables import value_frequencies  # noqa: PLC0415
 
-    # Add description columns as record_embedding
-    if description_columns:
-        all_weighted.append(MatchkeyField(
-            scorer="record_embedding",
-            columns=[p.name for p in description_columns],
-            weight=1.0,
-            model=None,  # auto-selected later
-        ))
-
-    # Limit fuzzy fields to prevent OOM on wide datasets
-    # Rank by match utility: cardinality * completeness * string length
-    max_fuzzy_fields = 5
-    if len(all_weighted) > max_fuzzy_fields:
-        profile_lookup = {p.name: p for p in profiles}
-
-        def _field_utility(f: MatchkeyField) -> float:
-            if not f.field or f.field not in profile_lookup:
-                return f.weight or 0.0
-            p = profile_lookup[f.field]
-            return p.cardinality_ratio * (1 - p.null_rate) * min(p.avg_len / 20, 1.0)
-
-        all_weighted.sort(key=_field_utility, reverse=True)
-        dropped = [f.field for f in all_weighted[max_fuzzy_fields:] if f.field]
-        all_weighted = all_weighted[:max_fuzzy_fields]
+            _tf = value_frequencies(df, f["field"], f["transforms"])
+            if len(_tf) >= 2:
+                mf.tf_freqs = _tf
+        all_weighted.append(mf)
+    if decided["truncation"] is not None:
+        _t = decided["truncation"]
         logger.info(
             "Truncated fuzzy fields from %d to %d. Dropped: %s",
-            len(all_weighted) + len(dropped), max_fuzzy_fields, dropped,
+            _t["before"], _t["kept"], _t["dropped"],
         )
 
-    # Confidence-gated weighting: when a profile's classification confidence
-    # is low (<0.5), cap the weight at 0.3 so noisy/ambiguous columns can't
-    # dominate a weighted matchkey. Profile lookup is by column name.
-    # Ordering note: this cap runs AFTER field-utility truncation above.
-    # _field_utility uses f.weight only as a fallback when a profile is
-    # missing; more importantly, we don't want the cap to skew the utility
-    # ranking used by the truncation step. Reorder at your peril.
-    _profile_lookup = {p.name: p for p in profiles}
-    for f in all_weighted:
-        if f.field is None:
-            continue
-        prof = _profile_lookup.get(f.field)
-        if prof is not None and prof.confidence < 0.5:
-            if (f.weight or 0) > 0.3:
-                f.weight = 0.3
 
     if all_weighted:
         threshold = _adaptive_threshold(all_weighted)

@@ -28,6 +28,7 @@ import {
   autoconfig_decide_stop,
   autoconfig_pick_committed,
   autoconfig_profile_health,
+  autoconfig_decide_fields,
 } from "./_wasm/autoconfigWasmBindings.js";
 import { AUTOCONFIG_WASM_BASE64 } from "./_wasm/autoconfigWasmBytes.js";
 import type {
@@ -446,6 +447,14 @@ export function profileHealthRawJson(profileJson: string): string {
   return autoconfig_profile_health(profileJson);
 }
 
+/** M4 `decide_fields`: JSON `FieldsInput` -> JSON `FieldsOutput` (`need` /
+ *  `decided`). The input is built by `autoconfigFieldsCore.ts` in the core's
+ *  wire shape, the same payload Python's `autoconfig_fields_core.py` sends. */
+export function decideFieldsRawJson(inputJson: string): string {
+  ensureInit();
+  return autoconfig_decide_fields(inputJson);
+}
+
 interface UnionPassJson {
   fields: string[];
   transforms: string[];
@@ -552,7 +561,8 @@ export function finalizeStrongIdUnion(
  * Enable the shared wasm decision core for `applyPlannerRules`, the column
  * classifier, the strong-id blocking union (`blockingUnion.ts`) and the
  * auto-config controller's refit / stop / commit / health decisions
- * (`autoconfigRefitCore.ts`, which then runs Python's full `DEFAULT_RULES`). After this
+ * (`autoconfigRefitCore.ts`, which then runs Python's full `DEFAULT_RULES`) and
+ * the matchkey field decision (`autoconfigFieldsCore.ts`, M4). After this
  * call, auto-config planning is byte-parity with Python/Rust. Pure-TS stays the default until this is called;
  * `disableAutoconfigWasm()` reverts.
  */
@@ -567,6 +577,7 @@ export function enableAutoconfigWasm(): void {
     decideStopJson: decideStopRawJson,
     pickCommittedJson: pickCommittedRawJson,
     profileHealthJson: profileHealthRawJson,
+    decideFieldsJson: decideFieldsRawJson,
   });
 }
 

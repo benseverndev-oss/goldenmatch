@@ -10,7 +10,7 @@ version = "0.1.0"
 edition = "2021"
 license = "MIT"
 authors = ["Ben Severn <benzsevern@gmail.com>"]
-description = "Deterministic auto-config decisions (8-rule planner, column classifier, controller refit rules; no pyo3) shared across the native ext and the WASM/TS port"
+description = "Deterministic auto-config decisions (8-rule planner, column classifier, controller refit rules, matchkey field decisions; no pyo3) shared across the native ext and the WASM/TS port"
 
 [lib]
 name = "goldenmatch_autoconfig_core"

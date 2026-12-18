@@ -4,7 +4,7 @@
   "packages": {
     "goldenmatch": {
       "root": "packages/python/goldenmatch/goldenmatch",
-      "module_count": 493,
+      "module_count": 494,
       "modules": [
         {
           "module": "goldenmatch",
@@ -2007,6 +2007,7 @@
             "_legacy_auto_configure_v0",
             "_llm_classify_columns",
             "_llm_suggest_blocking_keys",
+            "_log_skipped_exact",
             "_looks_like_latlong",
             "_make_quality_column_profile",
             "_match_mode_autoconfig",
@@ -2072,7 +2073,7 @@
             "goldenmatch.core._native_loader",
             "goldenmatch.core._profile_helpers",
             "goldenmatch.core.autoconfig_controller",
-            "goldenmatch.core.autoconfig_discriminative",
+            "goldenmatch.core.autoconfig_fields_core",
             "goldenmatch.core.autoconfig_memory",
             "goldenmatch.core.autoconfig_native",
             "goldenmatch.core.autoconfig_planner",
@@ -2208,6 +2209,30 @@
           "imports": [
             "goldenmatch._polars_lazy",
             "goldenmatch.core.frame"
+          ]
+        },
+        {
+          "module": "goldenmatch.core.autoconfig_fields_core",
+          "file": "packages/python/goldenmatch/goldenmatch/core/autoconfig_fields_core.py",
+          "purpose": "Route the matchkey field decision through ``autoconfig-core``.",
+          "defines": [
+            "_Missing",
+            "_decide_column",
+            "_finite",
+            "_is_short_code_dict",
+            "_kernel",
+            "column_dict",
+            "decide_fields",
+            "decide_fields_py",
+            "fields_input",
+            "knobs",
+            "resolve_fields"
+          ],
+          "imports": [
+            "goldenmatch.core._native_loader",
+            "goldenmatch.core.autoconfig",
+            "goldenmatch.core.autoconfig_discriminative",
+            "goldenmatch.refdata.autoconfig_hooks"
           ]
         },
         {
@@ -7563,6 +7588,7 @@
             "_business_available",
             "_given_names_available",
             "_industries_available",
+            "_pack_check",
             "_surnames_available",
             "refine_matchkey_field"
           ],

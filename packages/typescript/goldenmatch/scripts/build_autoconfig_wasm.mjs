@@ -96,6 +96,7 @@ export function autoconfig_decide_refit(input_json: string): string;
 export function autoconfig_decide_stop(input_json: string): string;
 export function autoconfig_pick_committed(input_json: string): string;
 export function autoconfig_profile_health(profile_json: string): string;
+export function autoconfig_decide_fields(input_json: string): string;
 export type SyncInitInput = BufferSource | WebAssembly.Module;
 export function initSync(
   module: { module: SyncInitInput } | SyncInitInput,
@@ -126,6 +127,7 @@ for (const name of [
   "sparse_match_floor_vectors.json",
   "exact_matchkey_floor_vectors.json",
   "refit_vectors.json",
+  "fields_vectors.json",
 ]) {
   copyFileSync(
     resolve(coreCrate, "golden", name),

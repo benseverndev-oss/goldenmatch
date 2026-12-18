@@ -136,3 +136,14 @@ pub fn autoconfig_profile_health(profile_json: &str) -> Result<String, JsError> 
         .map_err(|e| JsError::new(&format!("bad ComplexityProfile json: {e}")))?;
     serde_json::to_string(&profile_health(&p)).map_err(|e| JsError::new(&e.to_string()))
 }
+
+/// M4: the matchkey field decision (`build_matchkeys`' per-column loop). JSON
+/// `FieldsInput` -> JSON `FieldsOutput` (`need` / `decided`). Same core call as
+/// the native shim.
+#[wasm_bindgen]
+pub fn autoconfig_decide_fields(input_json: &str) -> Result<String, JsError> {
+    let input: goldenmatch_autoconfig_core::FieldsInput = serde_json::from_str(input_json)
+        .map_err(|e| JsError::new(&format!("bad FieldsInput json: {e}")))?;
+    serde_json::to_string(&goldenmatch_autoconfig_core::decide_fields(&input))
+        .map_err(|e| JsError::new(&e.to_string()))
+}
