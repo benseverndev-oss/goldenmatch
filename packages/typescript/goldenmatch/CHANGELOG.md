@@ -4,6 +4,19 @@ All notable changes to goldenmatch-js are documented in this file.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follows [Semantic Versioning](https://semver.org/) (strict after v1.0.0).
 
+## [2.5.0](https://github.com/benseverndev-oss/goldenmatch/compare/goldenmatch-js-v2.4.0...goldenmatch-js-v2.5.0) (2026-12-18)
+
+
+### Features
+
+* **refdata:** one Rust owner for legal_form_strip and address_normalize (AC-4) ([#3551](https://github.com/benseverndev-oss/goldenmatch/issues/3551)) ([ec97991](https://github.com/benseverndev-oss/goldenmatch/commit/ec979910968a16d87987ab224b033fd6426597a4))
+
+
+### Bug fixes
+
+* **autoconfig:** measure the composite date anchor on Arrow frames ([#3562](https://github.com/benseverndev-oss/goldenmatch/issues/3562)) ([c982c57](https://github.com/benseverndev-oss/goldenmatch/commit/c982c57a2c2b3b811bf0d9366847caac63ada42d))
+* **survivorship:** pure fallbacks match survivorship-core when NaN wins the vote ([#3549](https://github.com/benseverndev-oss/goldenmatch/issues/3549)) ([57f64af](https://github.com/benseverndev-oss/goldenmatch/commit/57f64af93f75e7dfe08b392090a33b36f302023c))
+
 ## [2.4.0](https://github.com/benseverndev-oss/goldenmatch/compare/goldenmatch-js-v2.3.0...goldenmatch-js-v2.4.0) (2026-12-18)
 
 
