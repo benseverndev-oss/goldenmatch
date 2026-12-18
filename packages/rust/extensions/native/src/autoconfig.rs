@@ -7,8 +7,8 @@ use goldenmatch_autoconfig_core::{
     ColumnStats, ExtrapolationInput, PlannerInput, UnionFinalizeInput,
 };
 use goldenmatch_autoconfig_core::{
-    decide_refit, decide_stop, pick_committed, profile_health, refit::ComplexityProfile,
-    CommitInput, RefitInput, StopInput,
+    decide_fields, decide_refit, decide_stop, pick_committed, profile_health,
+    refit::ComplexityProfile, CommitInput, FieldsInput, RefitInput, StopInput,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -117,4 +117,13 @@ pub fn autoconfig_profile_health(profile_json: &str) -> PyResult<String> {
     let p: ComplexityProfile = serde_json::from_str(profile_json)
         .map_err(|e| PyValueError::new_err(format!("bad ComplexityProfile json: {e}")))?;
     serde_json::to_string(&profile_health(&p)).map_err(|e| PyValueError::new_err(e.to_string()))
+}
+
+/// M4: the matchkey field decision (`build_matchkeys`' per-column loop). JSON
+/// `FieldsInput` -> JSON `FieldsOutput` (`need` / `decided`).
+#[pyfunction]
+pub fn autoconfig_decide_fields(input_json: &str) -> PyResult<String> {
+    let input: FieldsInput = serde_json::from_str(input_json)
+        .map_err(|e| PyValueError::new_err(format!("bad FieldsInput json: {e}")))?;
+    serde_json::to_string(&decide_fields(&input)).map_err(|e| PyValueError::new_err(e.to_string()))
 }

@@ -23,24 +23,20 @@ function makePeople(n: number): Row[] {
 }
 
 describe("autoConfigureRows", () => {
-  it("produces a weighted matchkey; preflight drops near-unique exact matchkeys", () => {
+  it("produces a weighted matchkey; perfectly-unique columns back no exact matchkey", () => {
     const rows = makePeople(40);
     const cfg = autoConfigureRows(rows);
     const names = (cfg.matchkeys ?? []).map((m) => m.name);
-    // email/phone are 100% unique in this fixture -> preflight Check 2
-    // drops them as "near-unique, never agree".
+    // email/phone are 100% unique in this fixture: the shared field decision
+    // (M4, Python's #876 surrogate guard) never builds them, so preflight has
+    // nothing to repair.
     expect(names).not.toContain("exact_email");
     expect(names).not.toContain("exact_phone");
     // Weighted matchkey survives (named "fuzzy_match" — Python parity).
     expect(names).toContain("fuzzy_match");
-    // The drop is surfaced as a repaired warning in the report.
     const report = cfg._preflightReport;
     expect(report).toBeDefined();
-    expect(
-      report!.findings.some(
-        (f) => f.check === "cardinality_high" && f.repaired,
-      ),
-    ).toBe(true);
+    expect(report!.findings.some((f) => f.check === "cardinality_high")).toBe(false);
   });
 
   it("zip and geo columns do NOT back exact matchkeys (blocking signal only)", () => {
@@ -102,10 +98,11 @@ describe("autoConfigureRows", () => {
     expect(keyFields).not.toContain("email");
   });
 
-  it("email column: 100%-unique fixtures have their exact matchkey dropped by preflight", () => {
-    // With every email unique, preflight's cardinality_high check repairs
-    // the config by dropping exact_email. Autoconfig still builds it — the
-    // preflight report records the repair.
+  it("email column: 100%-unique fixtures build no exact matchkey", () => {
+    // With every email unique, the field decision skips exact_email as a
+    // perfectly-unique surrogate (Python parity, M4); before M4 TS built it and
+    // preflight's cardinality_high check repaired it away. Preflight still
+    // catches a near-unique (>= 0.99, < 1.0) one, tested below.
     const rows: Row[] = [];
     const firsts = ["Alice", "Bob", "Carol", "David"];
     for (let i = 0; i < 20; i++) {
@@ -118,14 +115,25 @@ describe("autoConfigureRows", () => {
     const cfg = autoConfigureRows(rows);
     const names = (cfg.matchkeys ?? []).map((m) => m.name);
     expect(names).not.toContain("exact_email");
-    const report = cfg._preflightReport;
-    expect(report).toBeDefined();
+    expect(cfg._preflightReport).toBeDefined();
+  });
+
+  it("preflight still repairs a near-unique (not perfectly unique) exact matchkey", () => {
+    const rows: Row[] = [];
+    const firsts = ["Alice", "Bob", "Carol", "David"];
+    for (let i = 0; i < 200; i++) {
+      rows.push({
+        __row_id__: i,
+        // 199 distinct of 200: cardinality 0.995, not a surrogate.
+        email: `user${i === 199 ? 0 : i}@x.com`,
+        first_name: firsts[i % firsts.length]!,
+      });
+    }
+    const cfg = autoConfigureRows(rows);
+    expect((cfg.matchkeys ?? []).map((m) => m.name)).not.toContain("exact_email");
     expect(
-      report!.findings.some(
-        (f) =>
-          f.check === "cardinality_high" &&
-          f.repaired &&
-          f.subject === "exact_email",
+      cfg._preflightReport!.findings.some(
+        (f) => f.check === "cardinality_high" && f.repaired && f.subject === "exact_email",
       ),
     ).toBe(true);
   });

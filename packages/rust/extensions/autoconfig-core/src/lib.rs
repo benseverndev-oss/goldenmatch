@@ -9,6 +9,7 @@
 //! records).
 pub mod classify;
 pub mod extrapolate;
+pub mod fields;
 pub mod planner;
 pub mod refit;
 pub mod select_blocking;
@@ -35,3 +36,5 @@ pub use refit::{
     decide_refit, decide_stop, pick_committed, profile_health, CommitInput, CommitOutput,
     HealthOutput, RefitInput, RefitOutput, StopInput, StopOutput,
 };
+// M4 field scorer and transforms (`build_matchkeys` per-column decisions)
+pub use fields::{decide_fields, FieldColumn, FieldsInput, FieldsKnobs, FieldsOutput};

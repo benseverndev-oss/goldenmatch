@@ -1,6 +1,6 @@
 """Pure-Python fallbacks that no test executes with the native kernel off.
 
-goldenflow's 108 `_py` functions and goldenmatch's 9 are DELIBERATE duplication
+goldenflow's 108 `_py` functions and goldenmatch's 10 are DELIBERATE duplication
 -- a supported execution mode (GOLDENFLOW_NATIVE=0), not dead code. The risk is
 drift between two live implementations, and drift is only caught where a test
 actually runs the pure path. This reports the ones nothing runs.

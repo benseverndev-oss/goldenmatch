@@ -53,6 +53,12 @@ export interface AutoconfigWasmBackend {
   decideStopJson?(inputJson: string): string;
   pickCommittedJson?(inputJson: string): string;
   profileHealthJson?(profileJson: string): string;
+  /**
+   * M4: the matchkey field decision (`autoconfig-core/src/fields.rs`), JSON in
+   * / JSON out in the core's wire shape. Optional for the older-copy reason
+   * above: without it, `autoconfigFieldsCore.ts` runs its pure-TS port.
+   */
+  decideFieldsJson?(inputJson: string): string;
 }
 
 const _slot = kernelSlot<AutoconfigWasmBackend>("autoconfig");

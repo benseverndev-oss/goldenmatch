@@ -26,47 +26,7 @@ import type { UnionColumn } from "./blockingUnion.js";
 import { tryStrongIdUnion } from "./blockingUnionMeasure.js";
 import { detectDomain } from "./domain.js";
 import { preflight, ConfigValidationError } from "./autoconfigVerify.js";
-import { isAvailable as givenNamesAvailable } from "./refdata/givenNames.js";
-import { isAvailable as surnamesAvailable } from "./refdata/surnames.js";
-
-// Port of refdata.autoconfig_hooks._LAST_NAME_RE.
-const LAST_NAME_RE =
-  /(^last.?name|^l.?name|^lname|surname|family.?name|^last$|^surname$|^family$)/i;
-// Port of refdata.autoconfig_hooks._FIRST_NAME_RE.
-const FIRST_NAME_RE =
-  /(^first.?name|^f.?name|^fname|given.?name|forename|^first$|^given$)/i;
-const STRING_SIM_SCORERS = new Set([
-  "jaro_winkler",
-  "levenshtein",
-  "token_sort",
-  "ensemble",
-  "dice",
-  "jaccard",
-]);
-
-/**
- * Refdata refine (port of refine_matchkey_field): swap a string-similarity
- * scorer to a refdata-aware name scorer. Last-name is checked BEFORE first-name
- * (mirrors Python's if/elif order). colType is the Python col_type key.
- *
- * Note: Python's gate also passes when col_type is None; both TS call sites pass
- * a concrete colType, so the None pass-through is intentionally omitted.
- */
-function refineNameScorer(
-  columnName: string,
-  scorer: string,
-  colType: string,
-): string {
-  if (STRING_SIM_SCORERS.has(scorer) && (colType === "name" || colType === "multi_name")) {
-    if (LAST_NAME_RE.test(columnName) && surnamesAvailable()) {
-      return "name_freq_weighted_jw";
-    }
-    if (FIRST_NAME_RE.test(columnName) && givenNamesAvailable()) {
-      return "given_name_aliased_jw";
-    }
-  }
-  return scorer;
-}
+import { resolveFields, type FieldColumnJson } from "./autoconfigFieldsCore.js";
 
 // ---------------------------------------------------------------------------
 // Options
@@ -230,74 +190,16 @@ export function classifyColumn(profile: ColumnProfile): ClassifiedKind {
 // Heuristic builders
 // ---------------------------------------------------------------------------
 
-/** Python `_SCORER_MAP` parity — col_type → (scorer, weight, transforms). */
-const SCORER_MAP: Readonly<
-  Record<string, readonly [string, number, readonly string[]]>
-> = {
-  email: ["exact", 1.0, ["lowercase", "strip"]],
-  phone: ["exact", 0.8, ["digits_only"]],
-  zip: ["exact", 0.5, ["strip"]],
-  name: ["ensemble", 1.0, ["lowercase", "strip"]],
-  address: ["token_sort", 0.8, ["lowercase", "strip"]],
-  identifier: ["exact", 1.0, ["strip"]],
-  geo: ["exact", 0.3, ["lowercase", "strip"]],
-  string: ["token_sort", 0.5, ["lowercase", "strip"]],
-};
-
-/** Map TS ClassifiedKind → Python-equivalent col_type key into SCORER_MAP. */
-function colTypeFor(kind: ClassifiedKind): string {
-  if (kind === "email") return "email";
-  if (kind === "phone") return "phone";
-  if (kind === "zip") return "zip";
-  if (kind === "name") return "name";
-  if (kind === "multi_name") return "multi_name"; // handled outside map
-  if (kind === "geo") return "geo";
-  if (kind === "id") return "identifier";
-  if (kind === "address") return "address";
-  if (kind === "text") return "string";
-  return "skip"; // numeric, date, year, etc.
-}
-
-function buildExactMatchkeys(
-  profiles: readonly ColumnProfile[],
-): MatchkeyConfig[] {
-  const out: MatchkeyConfig[] = [];
-  for (const p of profiles) {
-    const kind = classifyColumn(p);
-    const colType = colTypeFor(kind);
-    // Skip non-matchable columns (Python parity).
-    if (colType === "skip" || kind === "multi_name") continue;
-    const info = SCORER_MAP[colType];
-    if (info === undefined) continue;
-    const [scorer, , transforms] = info;
-    if (scorer !== "exact") continue;
-    // zip/geo are blocking signals, not identity claims.
-    if (colType === "zip" || colType === "geo") continue;
-    // Exact matchkeys need plausibly-unique values.
-    if (p.cardinalityRatio > 0 && p.cardinalityRatio < 0.5) continue;
-    if (p.nullRate > 0.4) continue;
-    if (p.cardinalityRatio < 0.01) continue;
-
-    // Python emits exact MatchkeyField with field+transforms only (scorer
-    // and weight default to None on the Pydantic side). TS `MatchkeyField`
-    // requires non-optional scorer/weight; we stamp "exact"/1.0 here and
-    // normalize them away in the byte-equal parity test.
-    out.push(
-      makeMatchkeyConfig({
-        name: `exact_${p.name}`,
-        type: "exact",
-        fields: [
-          makeMatchkeyField({
-            field: p.name,
-            transforms: [...transforms],
-            scorer: "exact",
-            weight: 1.0,
-          }),
-        ],
-      }),
-    );
+/** TS classifier kind -> the Python `col_type` the field decision keys on. */
+function fieldColTypeFor(kind: ClassifiedKind): string {
+  switch (kind) {
+    case "id":
+      return "identifier";
+    case "text":
+      return "string";
+    default:
+      return kind; // email phone zip geo name multi_name address date year numeric
   }
-  return out;
 }
 
 /** Python ``_adaptive_threshold`` parity. */
@@ -314,80 +216,61 @@ function adaptiveThreshold(fields: readonly MatchkeyField[]): number {
   return 0.8;
 }
 
-function buildWeightedMatchkey(
-  profiles: readonly ColumnProfile[],
-): MatchkeyConfig | null {
-  // Python's `build_matchkeys` splits columns into exact vs fuzzy via
-  // SCORER_MAP. Exact-mapped columns become their own `exact_<col>`
-  // matchkeys (handled by buildExactMatchkeys); fuzzy-mapped columns are
-  // all combined into one weighted matchkey named "fuzzy_match".
-  const fuzzy: MatchkeyField[] = [];
+/**
+ * The exact matchkeys and the weighted matchkey, from the shared field decision
+ * (`decide_fields`, migration M4): the wasm core when `enableAutoconfigWasm()`
+ * registered it, else the pure-TS port pinned to it (`autoconfigFieldsCore.ts`).
+ * The host keeps the classification (TS's own, until M2), the threshold ladder
+ * and the matchkey assembly.
+ */
+function buildFieldMatchkeys(profiles: readonly ColumnProfile[]): {
+  exact: MatchkeyConfig[];
+  weighted: MatchkeyConfig | null;
+} {
+  const columns: FieldColumnJson[] = profiles.map((p) => ({
+    name: p.name,
+    col_type: fieldColTypeFor(classifyColumn(p)),
+    confidence: p.confidence,
+    null_rate: p.nullRate,
+    cardinality_ratio: p.cardinalityRatio,
+    // TS profiles the whole frame, so the ratio is already the full-frame one.
+    full_cardinality_ratio: null,
+    avg_len: p.avgLength,
+    sample_values: [...p.sampleValues],
+  }));
+  const decided = resolveFields(columns);
 
-  for (const p of profiles) {
-    const kind = classifyColumn(p);
-    // Python parity (#860): `build_matchkeys` applies NO null gate to fuzzy
-    // fields. High-null columns are kept here and demoted downstream via the
-    // avg-null threshold adjustment (in `autoConfigureRows`), not dropped. A
-    // `nullRate > 0.5` gate here diverged from Python and silently emptied the
-    // weighted matchkey on sparse name data (sparse_people: ~75% null
-    // first/last produced an empty MK instead of the given_name_aliased_jw +
-    // name_freq_weighted_jw weighted matchkey at threshold 0.75).
-    const colType = colTypeFor(kind);
+  // Python emits exact MatchkeyField with field+transforms only (scorer and
+  // weight default to None on the Pydantic side). TS `MatchkeyField` requires
+  // non-optional scorer/weight; stamp "exact"/1.0 (the parity test normalizes).
+  const exact = decided.exact.map((f) =>
+    makeMatchkeyConfig({
+      name: `exact_${f.field}`,
+      type: "exact",
+      fields: [
+        makeMatchkeyField({ field: f.field, transforms: f.transforms, scorer: "exact", weight: 1.0 }),
+      ],
+    }),
+  );
 
-    if (kind === "multi_name") {
-      fuzzy.push({
-        field: p.name,
-        // Python's multi_name branch hardcodes token_sort and does NOT call the
-        // refdata refine (it early-exits before the refine call); keep parity.
-        scorer: "token_sort",
-        weight: 1.0,
-        transforms: ["lowercase", "strip"],
-      });
-      continue;
-    }
-
-    if (colType === "skip") continue;
-    const info = SCORER_MAP[colType];
-    if (info === undefined) continue;
-    const [scorer, weight, transforms] = info;
-
-    // Exact-scorer columns: handled by buildExactMatchkeys when cardinality
-    // permits. Skip in the weighted branch.
-    if (scorer === "exact") continue;
-
-    fuzzy.push({
-      field: p.name,
-      scorer: refineNameScorer(p.name, scorer, colType),
-      weight,
-      transforms: [...transforms],
-    });
-  }
-
-  if (fuzzy.length === 0) return null;
-
-  // Confidence-gated weight cap (Python parity §5.5). Only cap when
-  // existing weight > 0.3.
-  const profileByName: Record<string, ColumnProfile> = {};
-  for (const p of profiles) profileByName[p.name] = p;
-  const capped: MatchkeyField[] = fuzzy.map((f) => {
-    const prof = profileByName[f.field];
-    if (
-      prof !== undefined &&
-      prof.confidence < 0.5 &&
-      (f.weight ?? 0) > 0.3
-    ) {
-      return { ...f, weight: 0.3 };
-    }
-    return f;
-  });
-
-  return makeMatchkeyConfig({
-    name: "fuzzy_match",
-    type: "weighted",
-    fields: capped,
-    threshold: adaptiveThreshold(capped),
-    rerank: false,
-  });
+  // `tf` (the per-dataset name-frequency table) is not attached: the TS
+  // name_freq_weighted_jw scorer does not read one.
+  const fields: MatchkeyField[] = decided.weighted.map((f) =>
+    f.field === null
+      ? { field: "__record__", scorer: f.scorer, weight: f.weight, transforms: [], columns: f.columns ?? [] }
+      : { field: f.field, scorer: f.scorer, weight: f.weight, transforms: f.transforms },
+  );
+  const weighted =
+    fields.length === 0
+      ? null
+      : makeMatchkeyConfig({
+          name: "fuzzy_match",
+          type: "weighted",
+          fields,
+          threshold: adaptiveThreshold(fields),
+          rerank: false,
+        });
+  return { exact, weighted };
 }
 
 /** Default block-size ceiling for scale-safety, matching TS blocking configs. */
@@ -533,8 +416,8 @@ export function autoConfigureRows(
   const profile: DatasetProfile = profileRows(rows);
   const profiles = profile.columns;
 
-  const exactKeys = buildExactMatchkeys(profiles);
-  let weighted = buildWeightedMatchkey(profiles);
+  const { exact: exactKeys, weighted: weighted0 } = buildFieldMatchkeys(profiles);
+  let weighted = weighted0;
 
   // Python parity: post-build adaptive threshold adjustment based on data
   // quality of the fuzzy fields.  avg_null > 0.15 → drop by 0.05 (floor 0.5);

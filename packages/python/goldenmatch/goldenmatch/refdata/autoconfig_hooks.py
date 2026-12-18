@@ -44,6 +44,7 @@ behavior for callers that don't have a profile (tests, ad-hoc use).
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 
 # Patterns are tighter than ``autoconfig._NAME_PATTERNS`` on purpose:
 # autoconfig's pattern only distinguishes "name-shaped" from anything else
@@ -133,11 +134,19 @@ _ADDRESS_TYPES = frozenset({"address", "string"})
 _INDUSTRY_TYPES = frozenset({"identifier", "numeric", "string", "description"})
 
 
+def _pack_check(name: str) -> bool:
+    """The real availability check for pack ``name``, looked up by module
+    attribute at call time (tests monkeypatch ``_surnames_available`` etc.)."""
+    return bool(globals()[f"_{name}_available"]())
+
+
 def refine_matchkey_field(
     column_name: str,
     scorer: str,
     transforms: list[str],
     col_type: str | None = None,
+    *,
+    pack_available: Callable[[str], bool] | None = None,
 ) -> tuple[str, list[str]]:
     """Return a refdata-aware ``(scorer, transforms)`` tuple.
 
@@ -149,7 +158,15 @@ def refine_matchkey_field(
     data shape so a column literally named ``last_name`` but holding
     non-name data (numeric IDs, dates) isn't silently degraded by a
     scorer swap. ``None`` preserves the legacy name-only behavior.
+
+    ``pack_available`` -- when given, answers "is pack ``<name>`` loaded"
+    (``surnames``, ``given_names``, ``business``, ``addresses``,
+    ``industries``) instead of the real checks. The auto-config field decision
+    (``autoconfig_fields_core``) passes its host-answered flags through it, so
+    this stays the one Python copy of the rules. It is asked only when a
+    column name matches that pack's pattern, as the real checks are.
     """
+    _avail = pack_available if pack_available is not None else _pack_check
     refined_scorer = scorer
     refined_transforms = list(transforms)  # copy — don't mutate caller's list
 
@@ -162,9 +179,9 @@ def refine_matchkey_field(
     }
     name_shape_ok = col_type is None or col_type in _NAME_TYPES
     if scorer in string_sim_scorers and name_shape_ok:
-        if _LAST_NAME_RE.search(column_name) and _surnames_available():
+        if _LAST_NAME_RE.search(column_name) and _avail("surnames"):
             refined_scorer = "name_freq_weighted_jw"
-        elif _FIRST_NAME_RE.search(column_name) and _given_names_available():
+        elif _FIRST_NAME_RE.search(column_name) and _avail("given_names"):
             refined_scorer = "given_name_aliased_jw"
 
     # Transform prepends. These compose with the scorer swap above —
@@ -175,7 +192,7 @@ def refine_matchkey_field(
     if (
         company_shape_ok
         and _COMPANY_NAME_RE.search(column_name)
-        and _business_available()
+        and _avail("business")
         and "legal_form_strip" not in refined_transforms
     ):
         refined_transforms.insert(0, "legal_form_strip")
@@ -184,7 +201,7 @@ def refine_matchkey_field(
     if (
         address_shape_ok
         and _ADDRESS_RE.search(column_name)
-        and _addresses_available()
+        and _avail("addresses")
         and "address_normalize" not in refined_transforms
     ):
         refined_transforms.insert(0, "address_normalize")
@@ -193,7 +210,7 @@ def refine_matchkey_field(
     if (
         industry_shape_ok
         and _INDUSTRY_RE.search(column_name)
-        and _industries_available()
+        and _avail("industries")
         and "naics_normalize" not in refined_transforms
     ):
         refined_transforms.insert(0, "naics_normalize")
