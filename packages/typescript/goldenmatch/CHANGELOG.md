@@ -4,6 +4,16 @@ All notable changes to goldenmatch-js are documented in this file.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follows [Semantic Versioning](https://semver.org/) (strict after v1.0.0).
 
+## [2.4.0](https://github.com/benseverndev-oss/goldenmatch/compare/goldenmatch-js-v2.3.0...goldenmatch-js-v2.4.0) (2026-12-18)
+
+
+### Features
+
+* **autoconfig:** M6, the column-exclusion decision in autoconfig-core ([#3552](https://github.com/benseverndev-oss/goldenmatch/issues/3552)) ([2567087](https://github.com/benseverndev-oss/goldenmatch/commit/25670878ea57cdfb4153a312a9c5c0bef2d9c9fa))
+* **autoconfig:** M7 TS half, the blocking builder through autoconfig-core ([#3561](https://github.com/benseverndev-oss/goldenmatch/issues/3561)) ([d71a8b8](https://github.com/benseverndev-oss/goldenmatch/commit/d71a8b8f9a90ff49e5dc066e1fd55d7d7f07bf91))
+* **autoconfig:** M7, the blocking builder in autoconfig-core (Python half) ([#3555](https://github.com/benseverndev-oss/goldenmatch/issues/3555)) ([0bd7f6f](https://github.com/benseverndev-oss/goldenmatch/commit/0bd7f6f51c7a01dedfb62af94883f4cda799375c))
+* **autoconfig:** negative-evidence gate in autoconfig-core (M8) ([#3554](https://github.com/benseverndev-oss/goldenmatch/issues/3554)) ([eecb632](https://github.com/benseverndev-oss/goldenmatch/commit/eecb63232a415cbf90fc6f819f14d5185d553938))
+
 ## [2.3.0](https://github.com/benseverndev-oss/goldenmatch/compare/goldenmatch-js-v2.2.0...goldenmatch-js-v2.3.0) (2026-12-18)
 
 

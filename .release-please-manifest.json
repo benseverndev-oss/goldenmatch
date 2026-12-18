@@ -21,7 +21,7 @@
   "packages/rust/extensions/duckdb": "0.8.0",
   "packages/rust/extensions/embed-py": "0.2.0",
   "packages/rust/extensions/hnsw-py": "0.2.0",
-  "packages/typescript/goldenmatch": "2.3.0",
+  "packages/typescript/goldenmatch": "2.4.0",
   "packages/python/goldenmatch-kg": "0.2.0",
   "packages/rust/extensions/native": "0.7.0",
   "packages/jvm/goldenmatch-spark": "0.2.1",
