@@ -213,9 +213,16 @@ export function percentage_normalize(s: string): number | undefined;
 export function phone_digits(s: string): string;
 
 /**
- * `phone_digits` over a NUL-joined column of NON-NULL values; NUL-joined out.
+ * `phone_digits` over a NUL-joined column of NON-NULL values. The outputs
+ * come back CONCATENATED (no separator), and `ends[i]` receives the end
+ * offset of value `i` in that string, so the TS caller slices once per value
+ * instead of running `split("\0")` over the decoded column (about 31 ms of
+ * the ~60 ms column call per 1M values). The kernel emits ASCII digits only,
+ * so a byte offset is also the UTF-16 offset JS `slice` takes. `None` (JS
+ * `undefined`) when the piece count is not `ends.len()`: a value contained
+ * NUL, and the caller falls back per value.
  */
-export function phone_digits_joined(joined: Uint8Array | number[]): string;
+export function phone_digits_joined(joined: Uint8Array | number[], ends: Uint32Array): string | undefined;
 
 export function remove_digits(s: string): string;
 

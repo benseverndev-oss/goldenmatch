@@ -654,18 +654,29 @@ mod wasm {
         })
     }
 
-    /// `phone_digits` over a NUL-joined column of NON-NULL values; NUL-joined out.
+    /// `phone_digits` over a NUL-joined column of NON-NULL values. The outputs
+    /// come back CONCATENATED (no separator), and `ends[i]` receives the end
+    /// offset of value `i` in that string, so the TS caller slices once per value
+    /// instead of running `split("\0")` over the decoded column (about 31 ms of
+    /// the ~60 ms column call per 1M values). The kernel emits ASCII digits only,
+    /// so a byte offset is also the UTF-16 offset JS `slice` takes. `None` (JS
+    /// `undefined`) when the piece count is not `ends.len()`: a value contained
+    /// NUL, and the caller falls back per value.
     #[wasm_bindgen]
-    pub fn phone_digits_joined(joined: &[u8]) -> Result<String, JsError> {
+    pub fn phone_digits_joined(joined: &[u8], ends: &mut [u32]) -> Result<Option<String>, JsError> {
         let joined = joined_str(joined)?;
         let mut out = String::with_capacity(joined.len());
-        for (i, v) in joined.split('\0').enumerate() {
-            if i > 0 {
-                out.push('\0');
+        let mut n = 0;
+        for v in joined.split('\0') {
+            if n == ends.len() {
+                return Ok(None);
             }
             phone::phone_digits_into(v, &mut out);
+            ends[n] = u32::try_from(out.len())
+                .map_err(|_| JsError::new("phone_digits column output exceeds 4 GiB"))?;
+            n += 1;
         }
-        Ok(out)
+        Ok((n == ends.len()).then_some(out))
     }
 
     /// `strip_titles` over a NUL-joined column of NON-NULL values; NUL-joined out.

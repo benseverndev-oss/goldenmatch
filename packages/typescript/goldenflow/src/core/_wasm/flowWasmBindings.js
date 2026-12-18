@@ -1229,29 +1229,40 @@ export function phone_digits(s) {
 }
 
 /**
- * `phone_digits` over a NUL-joined column of NON-NULL values; NUL-joined out.
+ * `phone_digits` over a NUL-joined column of NON-NULL values. The outputs
+ * come back CONCATENATED (no separator), and `ends[i]` receives the end
+ * offset of value `i` in that string, so the TS caller slices once per value
+ * instead of running `split("\0")` over the decoded column (about 31 ms of
+ * the ~60 ms column call per 1M values). The kernel emits ASCII digits only,
+ * so a byte offset is also the UTF-16 offset JS `slice` takes. `None` (JS
+ * `undefined`) when the piece count is not `ends.len()`: a value contained
+ * NUL, and the caller falls back per value.
  * @param {Uint8Array | number[]} joined
- * @returns {string}
+ * @param {Uint32Array} ends
+ * @returns {string | undefined}
  */
-export function phone_digits_joined(joined) {
-    let deferred3_0;
-    let deferred3_1;
+export function phone_digits_joined(joined, ends) {
+    let ptr0, len0, ptr1, len1;
     try {
-        const ptr0 = passArray8ToWasm0(joined, wasm.__wbindgen_malloc);
-        const len0 = WASM_VECTOR_LEN;
-        const ret = wasm.phone_digits_joined(ptr0, len0);
-        var ptr2 = ret[0];
-        var len2 = ret[1];
-        if (ret[3]) {
-            ptr2 = 0; len2 = 0;
-            throw takeFromExternrefTable0(ret[2]);
-        }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
-    } finally {
-        wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+        ptr0 = passArray8ToWasm0(joined, wasm.__wbindgen_malloc);
+        len0 = WASM_VECTOR_LEN;
+        ptr1 = passArray32ToWasm0(ends, wasm.__wbindgen_malloc);
+        len1 = WASM_VECTOR_LEN;
+    } catch (e) {
+        if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 4, 4); }
+        if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+        throw e;
     }
+    const ret = wasm.phone_digits_joined(ptr0, len0, ptr1, len1, ends);
+    if (ret[3]) {
+        throw takeFromExternrefTable0(ret[2]);
+    }
+    let v3;
+    if (ret[0] !== 0) {
+        v3 = getStringFromWasm0(ret[0], ret[1]);
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+    }
+    return v3;
 }
 
 /**
@@ -1871,6 +1882,9 @@ function __wbg_get_imports() {
         __wbg_Error_208446807d0d1e30: function(arg0, arg1) {
             const ret = Error(getStringFromWasm0(arg0, arg1));
             return ret;
+        },
+        __wbg___wbindgen_copy_to_typed_array_680b191e71920dc1: function(arg0, arg1, arg2) {
+            new Uint8Array(arg2.buffer, arg2.byteOffset, arg2.byteLength).set(getArrayU8FromWasm0(arg0, arg1));
         },
         __wbg___wbindgen_is_null_c22311b1cc228e3a: function(arg0) {
             const ret = arg0 === null;

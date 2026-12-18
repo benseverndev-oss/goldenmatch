@@ -45,7 +45,8 @@ export type FlowGlue = {
   ein_format: (s: string) => string;
   phone_digits: (s: string) => string;
   // The joined column crosses as UTF-8 bytes (see the column-crossing note below).
-  phone_digits_joined: (joined: Uint8Array) => string;
+  // Outputs come back concatenated; `ends` receives each value's end offset.
+  phone_digits_joined: (joined: Uint8Array, ends: Uint32Array) => string | undefined;
   parse_date_joined: (joined: Uint8Array) => Int32Array;
   strip_titles_joined: (joined: Uint8Array) => string;
   null_standardize_joined: (joined: Uint8Array) => Uint8Array;
@@ -137,9 +138,12 @@ export type FlowGlue = {
 
 /*
  * Column crossings: one column goes over as ONE NUL-joined string (one UTF-8
- * encode instead of one marshal per element) and comes back the same way. No
+ * encode instead of one marshal per element) and comes back the same way, except
+ * `phone_digits`, whose outputs come back concatenated with one end offset per
+ * value (see `sliceAt`). No
  * pre-scan for a NUL inside a value: the kernel splits on NUL, so such a value
- * comes back as extra pieces and the length check below declines (`null`), and
+ * comes back as extra pieces and the length check below declines (`null`; for
+ * `phone_digits` the kernel counts the pieces and returns `undefined`), and
  * the caller falls back to the per-value path. That check replaces an
  * `includes("\0")` pass over every value (about 8 ms per 1M values).
  *
@@ -150,6 +154,20 @@ export type FlowGlue = {
  */
 const encoder = new TextEncoder();
 const joinBytes = (values: readonly string[]): Uint8Array => encoder.encode(values.join("\0"));
+
+/** Cut a concatenated kernel output into one string per value at the end
+ * offsets the kernel wrote (UTF-16 units). One `slice` per value is about 40%
+ * cheaper than `split("\0")` over a NUL-joined decode (~19 vs ~33 ms per 1M). */
+function sliceAt(text: string, ends: Uint32Array): string[] {
+  const out = new Array<string>(ends.length);
+  let start = 0;
+  for (let i = 0; i < ends.length; i++) {
+    const end = ends[i]!;
+    out[i] = text.slice(start, end);
+    start = end;
+  }
+  return out;
+}
 
 /** Wrap the glue exports as a FlowWasmBackend. Building the object touches no
  * wasm export; each method calls into the module only when invoked. */
@@ -192,8 +210,9 @@ export function adaptGlue(glue: FlowGlue): FlowWasmBackend {
     phoneDigits: (s) => glue.phone_digits(s),
     phoneDigitsColumn: (values) => {
       if (values.length === 0) return [];
-      const out = glue.phone_digits_joined(joinBytes(values)).split("\0");
-      return out.length === values.length ? out : null;
+      const ends = new Uint32Array(values.length);
+      const text = glue.phone_digits_joined(joinBytes(values), ends);
+      return text === undefined ? null : sliceAt(text, ends);
     },
     parseDateColumn: (values) => {
       if (values.length === 0) return new Int32Array(0);

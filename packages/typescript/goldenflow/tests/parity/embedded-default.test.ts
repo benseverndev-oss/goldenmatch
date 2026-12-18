@@ -240,8 +240,27 @@ describe("column crossings == the Python reference (identifiers_corpus)", () => 
     });
   }
 
-  it("strip_titles / null_standardize decline on a NUL value and still match pure TS", () => {
-    for (const op of ["strip_titles", "null_standardize"]) {
+  it("phoneDigitsColumn: offsets cut every value exactly where the per-value kernel ends", () => {
+    // Empty values (zero-length slices), digit-free values, non-ASCII digits the
+    // kernel drops, leading/trailing empties, and a lone value.
+    const cols: string[][] = [
+      ["", "(555) 123-4567", "", "no digits", "\u0661\u0662\u0663", "+1 800 FLOWERS", ""],
+      ["x"],
+      ["", ""],
+      ["\u00e9 1\u00a02\u20033 caf\u00e9 4"],
+    ];
+    for (const col of cols) {
+      expect(embeddedFlowBackend.phoneDigitsColumn(col)).toEqual(
+        col.map((v) => embeddedFlowBackend.phoneDigits(v)),
+      );
+    }
+    // A NUL inside a value: the kernel sees an extra piece and declines.
+    expect(embeddedFlowBackend.phoneDigitsColumn(["1\u00002", "3"])).toBeNull();
+    expect(embeddedFlowBackend.phoneDigitsColumn(["1", "2\u0000"])).toBeNull();
+  });
+
+  it("phone_digits / strip_titles / null_standardize decline on a NUL value and still match pure TS", () => {
+    for (const op of ["phone_digits", "strip_titles", "null_standardize"]) {
       const inputs: ColumnValue[] = ["Dr. A\u0000B", "N/A", " Mrs Jones ", "x\u0000"];
       const viaKernel = runOp(op, inputs);
       disableWasm();
