@@ -146,7 +146,10 @@ KNOWN: set[tuple[str, str, str, str]] = {
      'if candidate in df.columns:'),
     ('config/splink_upgrade_measure.py', '_resolve_ids', 'df',
      'if id_column not in df.columns:'),
-    ('core/autoconfig.py', 'build_matchkeys', 'df',
+    # Moved out of build_matchkeys by M5 (the composite phonetic-anchor
+    # measurement, shared by the pure path and the autoconfig-core shim);
+    # behavior kept as it was, so it stays on the floor.
+    ('core/autoconfig.py', '_anchor_n_unique', 'df',
      'if df is not None and p.name in df.columns:'),
     ('core/block_analyzer.py', '_target_pairs_from_similarity', 'sample_frame',
      'valid_cols = [c for c in matchkey_columns if c in sample_frame.columns]'),

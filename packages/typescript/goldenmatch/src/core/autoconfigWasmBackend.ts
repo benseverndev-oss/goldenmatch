@@ -59,6 +59,12 @@ export interface AutoconfigWasmBackend {
    * above: without it, `autoconfigFieldsCore.ts` runs its pure-TS port.
    */
   decideFieldsJson?(inputJson: string): string;
+  /**
+   * M5: the composite identity matchkeys (`autoconfig-core/src/composite.rs`),
+   * JSON `CompositeInput` in, JSON matchkey array out. `autoconfigCompositeCore.ts`
+   * builds the input; without this method it runs its pure-TS port.
+   */
+  decideCompositeMatchkeysJson?(inputJson: string): string;
 }
 
 const _slot = kernelSlot<AutoconfigWasmBackend>("autoconfig");

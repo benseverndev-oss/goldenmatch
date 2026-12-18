@@ -8,6 +8,7 @@
 //! <https://github.com/benseverndev-oss/goldenmatch> (source, issues, design
 //! records).
 pub mod classify;
+pub mod composite;
 pub mod extrapolate;
 pub mod fields;
 pub mod planner;
@@ -38,3 +39,7 @@ pub use refit::{
 };
 // M4 field scorer and transforms (`build_matchkeys` per-column decisions)
 pub use fields::{decide_fields, FieldColumn, FieldsInput, FieldsKnobs, FieldsOutput};
+// M5 composite identity matchkeys (`*.matchkeys.set`, person and biblio)
+pub use composite::{
+    decide_composite_matchkeys, CompositeColumn, CompositeField, CompositeInput, CompositeMatchkey,
+};
