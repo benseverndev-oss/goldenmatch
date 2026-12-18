@@ -30,15 +30,10 @@ import { getMatchkeys } from "./types.js";
 import type { ColumnPrior } from "./complexityProfile.js";
 import { applyTransforms } from "./transforms.js";
 import { scoreField, asString } from "./scorer.js";
-
-// ---------------------------------------------------------------------------
-// Constants — match Python autoconfig_negative_evidence.py
-// ---------------------------------------------------------------------------
-
-const IDENTITY_SCORE_THRESHOLD = 0.75;
-const CARDINALITY_THRESHOLD = 0.5;
-const DEFAULT_NE_THRESHOLD = 0.4;
-const DEFAULT_NE_PENALTY = 0.3;
+import {
+  promoteNegativeEvidenceCore,
+  type PromoteNegativeEvidenceOptions,
+} from "./autoconfigNegativeEvidenceCore.js";
 
 // ---------------------------------------------------------------------------
 // Scorer picker (mirrors Python _pick_scorer_for_column — name-keyed, since
@@ -179,108 +174,28 @@ export function applyNegativeEvidenceToExactPairs<P extends ExactPair>(
 /**
  * Add NE fields to weighted AND exact matchkeys (v1.12) based on column
  * priors. Probabilistic matchkeys are skipped. Returns a new config; does
- * not mutate input. No-op when rows or column priors are empty.
+ * not mutate input. No-op when rows, column priors or matchkeys are empty.
  *
- * Eligibility (weighted branch):
- *   identityScore >= 0.75
- *   AND col is a field in some exact matchkey (anchor safety)
- *   AND cardinalityRatio >= 0.5
- *   AND col is not in this matchkey's fields
- *   AND col is not in any blocking key
- *
- * Eligibility (exact branch — v1.12):
- *   Same gates EXCEPT the `is_exact_matchkey_field` gate is skipped.
- *   When NE is added to an exact matchkey with no threshold, threshold
- *   defaults to 0.5 to activate the score-and-threshold path.
+ * M8: the gate is decided by `autoconfig-core` (`decide_negative_evidence`),
+ * through autoconfig-wasm when its backend is registered, else the pure-TS
+ * port in `autoconfigNegativeEvidenceCore.ts`. Per column and matchkey:
+ * identity score >= 0.75; weighted keys also need the column to back an exact
+ * matchkey; not one of the matchkey's fields; not in a blocking key;
+ * cardinality ratio >= 0.5 (nulls count as one value); a generic column unique
+ * on every row is a row key and is skipped (#2986); a generic column of whole
+ * numbers compares `exact` (#3012). An exact matchkey that gains negative
+ * evidence with no threshold gets 0.5.
  */
 export function promoteNegativeEvidence(
   config: GoldenMatchConfig,
   rows: readonly Row[],
   columnPriors: Readonly<Record<string, ColumnPrior>>,
+  opts: PromoteNegativeEvidenceOptions = {},
 ): GoldenMatchConfig {
   if (rows.length === 0) return config;
   if (Object.keys(columnPriors).length === 0) return config;
-
-  const allMatchkeys = getMatchkeys(config);
-  if (allMatchkeys.length === 0) return config;
-
-  const blockingFields = collectBlockingFields(config);
-  const exactFieldSet = collectExactMatchkeyFields(allMatchkeys);
-  const colSet = new Set<string>();
-  if (rows.length > 0) {
-    for (const k of Object.keys(rows[0] as object)) colSet.add(k);
-  }
-
-  const cardinalityCache = new Map<string, number>();
-
-  const newMatchkeys: MatchkeyConfig[] = [];
-  for (const mk of allMatchkeys) {
-    if (mk.type !== "weighted" && mk.type !== "exact") {
-      newMatchkeys.push(mk);
-      continue;
-    }
-    const existingNe = mk.negativeEvidence ? [...mk.negativeEvidence] : [];
-    const existingNeFields = new Set(existingNe.map((n) => n.field));
-    const mkFieldSet = new Set(mk.fields.map((f) => f.field));
-    const additions: NegativeEvidenceField[] = [];
-
-    for (const [col, prior] of Object.entries(columnPriors)) {
-      if (existingNeFields.has(col)) continue;
-      if (prior.identityScore < IDENTITY_SCORE_THRESHOLD) continue;
-      // v1.12: exact-matchkey gate ONLY on weighted branch.
-      if (mk.type === "weighted") {
-        if (!exactFieldSet.has(col)) continue;
-      }
-      if (mkFieldSet.has(col)) continue;
-      if (blockingFields.has(col)) continue;
-      if (!colSet.has(col)) continue;
-
-      let cardRatio = cardinalityCache.get(col);
-      if (cardRatio === undefined) {
-        cardRatio = computeCardinalityRatio(rows, col);
-        cardinalityCache.set(col, cardRatio);
-      }
-      if (cardRatio < CARDINALITY_THRESHOLD) continue;
-
-      const { transforms, scorer } = pickScorerForColumn(col, "");
-      additions.push({
-        field: col,
-        transforms,
-        scorer,
-        threshold: DEFAULT_NE_THRESHOLD,
-        penalty: DEFAULT_NE_PENALTY,
-      });
-    }
-
-    if (additions.length === 0) {
-      newMatchkeys.push(mk);
-      continue;
-    }
-
-    const merged: NegativeEvidenceField[] = [...existingNe, ...additions];
-    if (mk.type === "weighted") {
-      const updated: WeightedMatchkey = { ...mk, negativeEvidence: merged };
-      newMatchkeys.push(updated);
-    } else {
-      // exact: set threshold default 0.5 when none
-      const updated: ExactMatchkey = {
-        ...mk,
-        negativeEvidence: merged,
-        ...(mk.threshold === undefined ? { threshold: 0.5 } : {}),
-      };
-      newMatchkeys.push(updated);
-    }
-  }
-
-  // Mirror Python's `config.matchkeys` placement — write back via the same
-  // key the caller used. Preserve match_settings vs matchkeys spelling.
-  if (config.matchkeys !== undefined) {
-    return { ...config, matchkeys: newMatchkeys };
-  }
-  if (config.matchSettings !== undefined) {
-    return { ...config, matchSettings: newMatchkeys };
-  }
-  return { ...config, matchkeys: newMatchkeys };
+  if (getMatchkeys(config).length === 0) return config;
+  return promoteNegativeEvidenceCore(config, rows, columnPriors, opts);
 }
 
 // ---------------------------------------------------------------------------
@@ -307,39 +222,4 @@ function exactThresholdForNe(mk: MatchkeyConfig): number {
     return (mk as ProbabilisticMatchkey).threshold ?? 0.5;
   }
   return 0.5;
-}
-
-function collectBlockingFields(config: GoldenMatchConfig): Set<string> {
-  const out = new Set<string>();
-  const bk = config.blocking;
-  if (!bk) return out;
-  // Blocking KEYS only, as Python's `_is_in_blocking`. Counting multi-pass
-  // `passes` too excluded every column auto-config adds a pass for (phone,
-  // the name pair), so a weighted name matchkey got no negative evidence and
-  // merged everyone sharing a name (#3388).
-  for (const k of bk.keys ?? []) for (const f of k.fields ?? []) out.add(f);
-  return out;
-}
-
-function collectExactMatchkeyFields(
-  matchkeys: readonly MatchkeyConfig[],
-): Set<string> {
-  const out = new Set<string>();
-  for (const mk of matchkeys) {
-    if (mk.type === "exact") {
-      for (const f of mk.fields) out.add(f.field);
-    }
-  }
-  return out;
-}
-
-function computeCardinalityRatio(rows: readonly Row[], col: string): number {
-  if (rows.length === 0) return 0;
-  const distinct = new Set<string>();
-  for (const r of rows) {
-    const v = (r as Record<string, unknown>)[col];
-    if (v === null || v === undefined) continue;
-    distinct.add(String(v));
-  }
-  return distinct.size / rows.length;
 }

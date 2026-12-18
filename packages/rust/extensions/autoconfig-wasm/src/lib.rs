@@ -159,3 +159,15 @@ pub fn autoconfig_decide_composite_matchkeys(input_json: &str) -> Result<String,
     ))
     .map_err(|e| JsError::new(&e.to_string()))
 }
+
+/// M8: the negative-evidence gate (`decide_negative_evidence`).
+/// JSON `NeInput` -> JSON `NeOutput` (`need` or `decided`).
+#[wasm_bindgen]
+pub fn autoconfig_decide_negative_evidence(input_json: &str) -> Result<String, JsError> {
+    let input: goldenmatch_autoconfig_core::NeInput = serde_json::from_str(input_json)
+        .map_err(|e| JsError::new(&format!("bad NeInput json: {e}")))?;
+    serde_json::to_string(&goldenmatch_autoconfig_core::decide_negative_evidence(
+        &input,
+    ))
+    .map_err(|e| JsError::new(&e.to_string()))
+}

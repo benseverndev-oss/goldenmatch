@@ -815,6 +815,8 @@ native:
   - 'packages/python/goldenmatch/tests/test_autoconfig_native_parity.py'
   - 'packages/python/goldenmatch/goldenmatch/core/autoconfig_fields_core.py'
   - 'packages/python/goldenmatch/tests/test_autoconfig_fields_core_parity.py'
+  - 'packages/python/goldenmatch/goldenmatch/core/autoconfig_negative_evidence_core.py'
+  - 'packages/python/goldenmatch/tests/test_autoconfig_negative_evidence_core_parity.py'
   # suggest-core: the native ext exposes the config-suggestion kernel
   # (suggest_config) via PyO3. The default-pipeline healer surface +
   # the artifacts-in adapter are wired into dedupe_df, so a change to

@@ -30,6 +30,7 @@ import {
   autoconfig_profile_health,
   autoconfig_decide_fields,
   autoconfig_decide_composite_matchkeys,
+  autoconfig_decide_negative_evidence,
 } from "./_wasm/autoconfigWasmBindings.js";
 import { AUTOCONFIG_WASM_BASE64 } from "./_wasm/autoconfigWasmBytes.js";
 import type {
@@ -563,12 +564,19 @@ export function decideCompositeMatchkeysRawJson(inputJson: string): string {
   return autoconfig_decide_composite_matchkeys(inputJson);
 }
 
+/** M8 `decide_negative_evidence`: JSON `NeInput` -> JSON `NeOutput`. */
+export function decideNegativeEvidenceRawJson(inputJson: string): string {
+  ensureInit();
+  return autoconfig_decide_negative_evidence(inputJson);
+}
+
 /**
  * Route `applyPlannerRules`, the column classifier (`profileRows`), the
  * strong-id blocking union (`blockingUnion.ts`), the auto-config controller's
  * refit / stop / commit / health decisions (`autoconfigRefitCore.ts`), the
- * matchkey field decision (`autoconfigFieldsCore.ts`, M4) and the composite
- * identity matchkeys (`autoconfigCompositeCore.ts`, M5) through the shared wasm
+ * matchkey field decision (`autoconfigFieldsCore.ts`, M4), the composite
+ * identity matchkeys (`autoconfigCompositeCore.ts`, M5) and the negative-evidence
+ * gate (`autoconfigNegativeEvidenceCore.ts`, M8) through the shared wasm
  * core, so auto-config decides as Python does. Idempotent; the wasm compiles on
  * the first kernel call, not here, so registering it is free. The batteries
  * `goldenmatch` entry registers it by default; from `goldenmatch/core`, call
@@ -586,6 +594,7 @@ export function enableAutoconfigWasm(): void {
     profileHealthJson: profileHealthRawJson,
     decideFieldsJson: decideFieldsRawJson,
     decideCompositeMatchkeysJson: decideCompositeMatchkeysRawJson,
+    decideNegativeEvidenceJson: decideNegativeEvidenceRawJson,
   });
 }
 

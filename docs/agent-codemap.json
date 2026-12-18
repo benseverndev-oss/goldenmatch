@@ -4,7 +4,7 @@
   "packages": {
     "goldenmatch": {
       "root": "packages/python/goldenmatch/goldenmatch",
-      "module_count": 495,
+      "module_count": 496,
       "modules": [
         {
           "module": "goldenmatch",
@@ -2354,11 +2354,35 @@
             "_is_row_key",
             "_looks_like_numeric_id",
             "_pick_scorer_for_column",
+            "_promote_negative_evidence_pure",
             "promote_negative_evidence"
           ],
           "imports": [
             "goldenmatch._polars_lazy",
             "goldenmatch.config.schemas",
+            "goldenmatch.core.autoconfig_negative_evidence_core",
+            "goldenmatch.core.complexity_profile",
+            "goldenmatch.core.frame",
+            "goldenmatch.core.quality"
+          ]
+        },
+        {
+          "module": "goldenmatch.core.autoconfig_negative_evidence_core",
+          "file": "packages/python/goldenmatch/goldenmatch/core/autoconfig_negative_evidence_core.py",
+          "purpose": "Route the negative-evidence gate through ``autoconfig-core``.",
+          "defines": [
+            "_NotRouted",
+            "_blocking_json",
+            "_cardinality",
+            "_kernel",
+            "core_promote_negative_evidence",
+            "decide",
+            "ne_input"
+          ],
+          "imports": [
+            "goldenmatch.config.schemas",
+            "goldenmatch.core._native_loader",
+            "goldenmatch.core.autoconfig_negative_evidence",
             "goldenmatch.core.complexity_profile",
             "goldenmatch.core.frame",
             "goldenmatch.core.quality"
