@@ -23,7 +23,9 @@ crate-type = ["cdylib", "rlib"]  # cdylib for wasm; rlib so host unit tests link
 # `set_given_name_canonicals`), so the edge bundle carries the `regex` engine
 # (~+36 KB) to canonicalize legal-form suffixes byte-for-byte with Python. Every
 # other score-core default feature is inherited.
-goldenmatch-score-core = { path = "../score-core", features = ["alias"] }
+# `domain` adds domain feature extraction (score-core/src/domain.rs, the
+# `__brand__` / `__title_key__` / ... columns) and `fancy-regex` on top of `regex`.
+goldenmatch-score-core = { path = "../score-core", features = ["alias", "domain"] }
 # `fs-core` carries the name scorers (name_freq_weighted_jw / given_name_aliased_jw)
 # as `*_sim` fns over INJECTED reference-data tables -- it bundles no data and its
 # only dep is `score-core` (default-features = false, so no regex reaches the edge
@@ -45,6 +47,11 @@ wasm-bindgen = "0.2"
 opt-level = "s"
 lto = true
 codegen-units = 1
+# Drop the wasm "name" section (function names, ~370 KB of a 1.9 MB module); it
+# only labels devtools stack frames. Taken when domain extraction (`domain`
+# feature, +~370 KB of regex machinery) joined the module, so the embedded
+# batteries bytes stay the size they were (2026-12-18).
+strip = "symbols"
 
 # wasm-opt (binaryen) is downloaded on demand by wasm-pack, which fails in
 # offline CI sandboxes; opt-level="s" + lto already give the size win.

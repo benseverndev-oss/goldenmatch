@@ -38,6 +38,11 @@ pub use alias::{alias_match, set_business_aliases, set_given_name_canonicals};
 // shim in C2. No wiring yet — this module is self-contained + unit-tested.
 pub mod em_core;
 
+// Domain feature extraction (the `__`-prefixed product / bibliographic columns),
+// the one owner of what Python's core/domain.py extracts per row.
+#[cfg(feature = "domain")]
+pub mod domain;
+
 /// `rapidfuzz.fuzz.token_sort_ratio` preprocessing: split on whitespace, sort
 /// the tokens, rejoin with a single space. (Then `fuzz::ratio` on the result.)
 /// Private: its only callers (`token_sort_ratio` + `score_one`) live in this
@@ -431,7 +436,11 @@ fn array_intersect_token_set(s: &str) -> rustc_hash::FxHashSet<&str> {
                 std::iter::once(tok).collect()
             }
         }
-        Some(&c) => s.split(c).map(str::trim).filter(|t| !t.is_empty()).collect(),
+        Some(&c) => s
+            .split(c)
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .collect(),
     }
 }
 
@@ -752,10 +761,7 @@ fn strip_parentheticals(s: &str) -> String {
 
 /// Python `token.strip().rstrip(".,").lower()` (the per-token legal-form key).
 fn normalize_token_for_legal(token: &str) -> String {
-    token
-        .trim()
-        .trim_end_matches(['.', ','])
-        .to_lowercase()
+    token.trim().trim_end_matches(['.', ',']).to_lowercase()
 }
 
 /// Python `str.isupper()`: at least one cased char and no lowercase char.
@@ -863,164 +869,167 @@ fn legal_forms() -> &'static std::collections::HashSet<String> {
 mod alias {
     use regex::Regex;
 
-struct BusinessAliasTable {
-    strip_re: Regex,
-    surface_to_canonical: std::collections::HashMap<String, String>,
-}
+    struct BusinessAliasTable {
+        strip_re: Regex,
+        surface_to_canonical: std::collections::HashMap<String, String>,
+    }
 
-static BUSINESS_ALIAS: std::sync::OnceLock<BusinessAliasTable> = std::sync::OnceLock::new();
-static GIVEN_NAME_CANON: std::sync::OnceLock<std::collections::HashMap<String, String>> =
-    std::sync::OnceLock::new();
+    static BUSINESS_ALIAS: std::sync::OnceLock<BusinessAliasTable> = std::sync::OnceLock::new();
+    static GIVEN_NAME_CANON: std::sync::OnceLock<std::collections::HashMap<String, String>> =
+        std::sync::OnceLock::new();
 
-/// Collapse whitespace runs to a single space and trim, mirroring Python
-/// `re.sub(r"\s+", " ", s).strip()`. NOTE: `char::is_whitespace()` uses the
-/// Unicode White_Space property, which (like the `regex` crate's `\s`) differs
-/// from Python `re`'s `\s` on the C1 separators `\x1c`-`\x1f`/`\x85`; an
-/// ASCII-scoped parity edge shared with the other refdata ports (business names
-/// are ASCII/Latin in practice).
-fn collapse_ws(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut prev_ws = false;
-    for ch in s.chars() {
-        if ch.is_whitespace() {
-            if !prev_ws {
-                out.push(' ');
+    /// Collapse whitespace runs to a single space and trim, mirroring Python
+    /// `re.sub(r"\s+", " ", s).strip()`. NOTE: `char::is_whitespace()` uses the
+    /// Unicode White_Space property, which (like the `regex` crate's `\s`) differs
+    /// from Python `re`'s `\s` on the C1 separators `\x1c`-`\x1f`/`\x85`; an
+    /// ASCII-scoped parity edge shared with the other refdata ports (business names
+    /// are ASCII/Latin in practice).
+    fn collapse_ws(s: &str) -> String {
+        let mut out = String::with_capacity(s.len());
+        let mut prev_ws = false;
+        for ch in s.chars() {
+            if ch.is_whitespace() {
+                if !prev_ws {
+                    out.push(' ');
+                }
+                prev_ws = true;
+            } else {
+                out.push(ch);
+                prev_ws = false;
             }
-            prev_ws = true;
-        } else {
-            out.push(ch);
-            prev_ws = false;
         }
+        out.trim().to_string()
     }
-    out.trim().to_string()
-}
 
-/// Rust port of `refdata.business.strip_legal_form`: whitespace-collapse, then
-/// iteratively (bounded to 4, like Python) remove a trailing legal-form suffix
-/// via the installed regex. The `$`-anchored pattern strips exactly the LAST
-/// token per pass, so compound suffixes ("Acme Holdings Inc.") peel one at a time.
-fn strip_legal_form(value: &str, table: &BusinessAliasTable) -> String {
-    let mut cleaned = collapse_ws(value);
-    if cleaned.is_empty() {
-        return cleaned;
-    }
-    for _ in 0..4 {
-        // `Regex::replace` == Python `pattern.sub("", ...)`: the `$` anchor admits
-        // one match, then `.trim()` mirrors the Python `.strip()`.
-        let new = table.strip_re.replace(&cleaned, "").trim().to_string();
-        if new == cleaned || new.is_empty() {
-            // Python: `cleaned = new if new else cleaned` -- keep `cleaned` when a
-            // strip would empty the string; otherwise `new == cleaned` (no-op).
-            if !new.is_empty() {
-                cleaned = new;
+    /// Rust port of `refdata.business.strip_legal_form`: whitespace-collapse, then
+    /// iteratively (bounded to 4, like Python) remove a trailing legal-form suffix
+    /// via the installed regex. The `$`-anchored pattern strips exactly the LAST
+    /// token per pass, so compound suffixes ("Acme Holdings Inc.") peel one at a time.
+    fn strip_legal_form(value: &str, table: &BusinessAliasTable) -> String {
+        let mut cleaned = collapse_ws(value);
+        if cleaned.is_empty() {
+            return cleaned;
+        }
+        for _ in 0..4 {
+            // `Regex::replace` == Python `pattern.sub("", ...)`: the `$` anchor admits
+            // one match, then `.trim()` mirrors the Python `.strip()`.
+            let new = table.strip_re.replace(&cleaned, "").trim().to_string();
+            if new == cleaned || new.is_empty() {
+                // Python: `cleaned = new if new else cleaned` -- keep `cleaned` when a
+                // strip would empty the string; otherwise `new == cleaned` (no-op).
+                if !new.is_empty() {
+                    cleaned = new;
+                }
+                break;
             }
-            break;
+            cleaned = new;
         }
-        cleaned = new;
+        cleaned
     }
-    cleaned
-}
 
-/// Business `_normalize`: `strip_legal_form` -> whitespace-collapse -> lowercase,
-/// byte-for-byte with `refdata.business_aliases._normalize`.
-fn business_normalize(name: &str, table: &BusinessAliasTable) -> String {
-    let stripped = strip_legal_form(name, table);
-    collapse_ws(&stripped).to_lowercase()
-}
-
-/// `refdata.business_aliases.canonical_company_form` (table always installed here):
-/// normalize, then map surface->canonical with a passthrough default.
-fn canonical_company_form(name: &str, table: &BusinessAliasTable) -> String {
-    let norm = business_normalize(name, table);
-    if norm.is_empty() {
-        return String::new();
+    /// Business `_normalize`: `strip_legal_form` -> whitespace-collapse -> lowercase,
+    /// byte-for-byte with `refdata.business_aliases._normalize`.
+    fn business_normalize(name: &str, table: &BusinessAliasTable) -> String {
+        let stripped = strip_legal_form(name, table);
+        collapse_ws(&stripped).to_lowercase()
     }
-    table
-        .surface_to_canonical
-        .get(&norm)
-        .cloned()
-        .unwrap_or(norm)
-}
 
-/// Given-name `_normalize`: keep only alphabetic chars, lowercase -- byte-for-byte
-/// with `refdata.given_names._normalize` (`"".join(c for c in s if c.isalpha()).lower()`).
-fn given_normalize(name: &str) -> String {
-    name.chars()
-        .filter(|c| c.is_alphabetic())
-        .collect::<String>()
-        .to_lowercase()
-}
-
-/// `refdata.given_names.canonical_form` via the pre-resolved lex-first map:
-/// normalize, then look up `min(canonical set)` with a passthrough default.
-fn canonical_given_form(name: &str, gmap: &std::collections::HashMap<String, String>) -> String {
-    let norm = given_normalize(name);
-    if norm.is_empty() {
-        return String::new();
-    }
-    gmap.get(&norm).cloned().unwrap_or(norm)
-}
-
-/// Install the business alias table. `variants` are the normalized legal-form
-/// variants (`refdata.business._state.variants_normalized`), rebuilt here into the
-/// SAME regex Python compiles -- `[\s,\-.]+(?:v...)[\s.,]*$` (IGNORECASE), variants
-/// sorted DESCENDING by char length so multi-word forms are preferred (Python's
-/// `sorted(key=lambda s: (-len(s), s))`). `surface_to_canonical` is the raw alias
-/// map. `OnceLock` first-wins; returns `false` if already set or the regex fails.
-pub fn set_business_aliases(
-    variants: Vec<String>,
-    surface_to_canonical: Vec<(String, String)>,
-) -> bool {
-    let mut sorted = variants;
-    sorted.sort_by(|a, b| {
-        b.chars()
-            .count()
-            .cmp(&a.chars().count())
-            .then_with(|| a.cmp(b))
-    });
-    let alt = sorted
-        .iter()
-        .map(|v| regex::escape(v))
-        .collect::<Vec<_>>()
-        .join("|");
-    let pattern = format!(r"(?i)[\s,\-.]+(?:{alt})[\s.,]*$");
-    let strip_re = match Regex::new(&pattern) {
-        Ok(re) => re,
-        Err(_) => return false,
-    };
-    BUSINESS_ALIAS
-        .set(BusinessAliasTable {
-            strip_re,
-            surface_to_canonical: surface_to_canonical.into_iter().collect(),
-        })
-        .is_ok()
-}
-
-/// Install the given-name canonical map (`normalized -> min(canonical set)`,
-/// lex-first resolution done host-side). `OnceLock` first-wins.
-pub fn set_given_name_canonicals(pairs: Vec<(String, String)>) -> bool {
-    GIVEN_NAME_CANON.set(pairs.into_iter().collect()).is_ok()
-}
-
-/// `1.0` if both values canonicalize to the same NON-EMPTY business alias OR the
-/// same given-name canonical; else `0.0`. Byte-for-byte with
-/// `_alias_match_single`. Returns `0.0` for a half whose table isn't installed --
-/// the Python fast-path guard requires BOTH installed before routing here.
-pub fn alias_match(a: &str, b: &str) -> f64 {
-    if let Some(table) = BUSINESS_ALIAS.get() {
-        let cb_a = canonical_company_form(a, table);
-        if !cb_a.is_empty() && cb_a == canonical_company_form(b, table) {
-            return 1.0;
+    /// `refdata.business_aliases.canonical_company_form` (table always installed here):
+    /// normalize, then map surface->canonical with a passthrough default.
+    fn canonical_company_form(name: &str, table: &BusinessAliasTable) -> String {
+        let norm = business_normalize(name, table);
+        if norm.is_empty() {
+            return String::new();
         }
+        table
+            .surface_to_canonical
+            .get(&norm)
+            .cloned()
+            .unwrap_or(norm)
     }
-    if let Some(gmap) = GIVEN_NAME_CANON.get() {
-        let cg_a = canonical_given_form(a, gmap);
-        if !cg_a.is_empty() && cg_a == canonical_given_form(b, gmap) {
-            return 1.0;
+
+    /// Given-name `_normalize`: keep only alphabetic chars, lowercase -- byte-for-byte
+    /// with `refdata.given_names._normalize` (`"".join(c for c in s if c.isalpha()).lower()`).
+    fn given_normalize(name: &str) -> String {
+        name.chars()
+            .filter(|c| c.is_alphabetic())
+            .collect::<String>()
+            .to_lowercase()
+    }
+
+    /// `refdata.given_names.canonical_form` via the pre-resolved lex-first map:
+    /// normalize, then look up `min(canonical set)` with a passthrough default.
+    fn canonical_given_form(
+        name: &str,
+        gmap: &std::collections::HashMap<String, String>,
+    ) -> String {
+        let norm = given_normalize(name);
+        if norm.is_empty() {
+            return String::new();
         }
+        gmap.get(&norm).cloned().unwrap_or(norm)
     }
-    0.0
-}
+
+    /// Install the business alias table. `variants` are the normalized legal-form
+    /// variants (`refdata.business._state.variants_normalized`), rebuilt here into the
+    /// SAME regex Python compiles -- `[\s,\-.]+(?:v...)[\s.,]*$` (IGNORECASE), variants
+    /// sorted DESCENDING by char length so multi-word forms are preferred (Python's
+    /// `sorted(key=lambda s: (-len(s), s))`). `surface_to_canonical` is the raw alias
+    /// map. `OnceLock` first-wins; returns `false` if already set or the regex fails.
+    pub fn set_business_aliases(
+        variants: Vec<String>,
+        surface_to_canonical: Vec<(String, String)>,
+    ) -> bool {
+        let mut sorted = variants;
+        sorted.sort_by(|a, b| {
+            b.chars()
+                .count()
+                .cmp(&a.chars().count())
+                .then_with(|| a.cmp(b))
+        });
+        let alt = sorted
+            .iter()
+            .map(|v| regex::escape(v))
+            .collect::<Vec<_>>()
+            .join("|");
+        let pattern = format!(r"(?i)[\s,\-.]+(?:{alt})[\s.,]*$");
+        let strip_re = match Regex::new(&pattern) {
+            Ok(re) => re,
+            Err(_) => return false,
+        };
+        BUSINESS_ALIAS
+            .set(BusinessAliasTable {
+                strip_re,
+                surface_to_canonical: surface_to_canonical.into_iter().collect(),
+            })
+            .is_ok()
+    }
+
+    /// Install the given-name canonical map (`normalized -> min(canonical set)`,
+    /// lex-first resolution done host-side). `OnceLock` first-wins.
+    pub fn set_given_name_canonicals(pairs: Vec<(String, String)>) -> bool {
+        GIVEN_NAME_CANON.set(pairs.into_iter().collect()).is_ok()
+    }
+
+    /// `1.0` if both values canonicalize to the same NON-EMPTY business alias OR the
+    /// same given-name canonical; else `0.0`. Byte-for-byte with
+    /// `_alias_match_single`. Returns `0.0` for a half whose table isn't installed --
+    /// the Python fast-path guard requires BOTH installed before routing here.
+    pub fn alias_match(a: &str, b: &str) -> f64 {
+        if let Some(table) = BUSINESS_ALIAS.get() {
+            let cb_a = canonical_company_form(a, table);
+            if !cb_a.is_empty() && cb_a == canonical_company_form(b, table) {
+                return 1.0;
+            }
+        }
+        if let Some(gmap) = GIVEN_NAME_CANON.get() {
+            let cg_a = canonical_given_form(a, gmap);
+            if !cg_a.is_empty() && cg_a == canonical_given_form(b, gmap) {
+                return 1.0;
+            }
+        }
+        0.0
+    }
 } // mod alias
 
 // ---- bloom / hash scorers (dice / jaccard / phash) --------------------------
@@ -1122,7 +1131,10 @@ pub fn jaccard_similarity(a: &str, b: &str) -> f64 {
 /// longer of the two hashes in bits (a trailing byte XOR implicit zero is the
 /// byte itself, so it counts in `dist`). Empty -> `nbits == 0` -> `0.0`.
 pub fn phash_similarity(a: &str, b: &str) -> f64 {
-    let (pa, pb) = match (decode_hex(&norm_phash_hex(a)), decode_hex(&norm_phash_hex(b))) {
+    let (pa, pb) = match (
+        decode_hex(&norm_phash_hex(a)),
+        decode_hex(&norm_phash_hex(b)),
+    ) {
         (Some(x), Some(y)) => (x, y),
         _ => return 0.0,
     };
@@ -1439,7 +1451,7 @@ mod tests {
         assert_eq!(date_similarity("1980-01-01", "1980-01-01"), 1.0); // same
         assert_eq!(date_similarity("1980-01-01", "1980-01-02"), 0.90); // 1-digit typo
         assert_eq!(date_similarity("1980-01-01", "1975-11-30"), 0.0); // unrelated (>=3 edits)
-        // A single-digit typo must clear a typical 0.85 cutoff; unrelated must not.
+                                                                      // A single-digit typo must clear a typical 0.85 cutoff; unrelated must not.
         assert!(date_similarity("1980-01-01", "1980-01-02") >= 0.85);
         assert!(date_similarity("1980-01-01", "1975-01-01") < 0.85); // 2-edit year change
     }
@@ -1530,16 +1542,25 @@ mod tests {
         let s = numeric_diff_similarity("100", "105", "numeric_diff");
         assert!((s - (1.0 - (5.0 / 105.0) / 0.1)).abs() < 1e-12, "got {s}");
         // pct: |100-900|/900 = 0.888 >= 0.1 -> 0.0
-        assert_eq!(numeric_diff_similarity("100", "900", "numeric_diff:pct:0.1"), 0.0);
+        assert_eq!(
+            numeric_diff_similarity("100", "900", "numeric_diff:pct:0.1"),
+            0.0
+        );
         // abs mode: |10-11| = 1 < band 2 -> 1 - 0.5 = 0.5
-        assert_eq!(numeric_diff_similarity("10", "11", "numeric_diff:abs:2"), 0.5);
+        assert_eq!(
+            numeric_diff_similarity("10", "11", "numeric_diff:abs:2"),
+            0.5
+        );
         // abs mode: |10-13| = 3 >= band 2 -> 0.0
-        assert_eq!(numeric_diff_similarity("10", "13", "numeric_diff:abs:2"), 0.0);
+        assert_eq!(
+            numeric_diff_similarity("10", "13", "numeric_diff:abs:2"),
+            0.0
+        );
         // unparseable -> exact-string fallback
         assert_eq!(numeric_diff_similarity("x", "x", "numeric_diff"), 1.0);
         assert_eq!(numeric_diff_similarity("x", "y", "numeric_diff"), 0.0);
         assert_eq!(numeric_diff_similarity("nan", "nan", "numeric_diff"), 1.0); // nan unparseable -> exact
-        // malformed spec -> default pct:0.1
+                                                                                // malformed spec -> default pct:0.1
         assert_eq!(
             numeric_diff_similarity("100", "105", "numeric_diff:bogus"),
             numeric_diff_similarity("100", "105", "numeric_diff"),
@@ -1580,13 +1601,13 @@ mod tests {
         // length mismatch -> exact-string fallback
         assert_eq!(cosine_similarity("1,0", "1,0,0"), 0.0);
         assert_eq!(cosine_similarity("1,0,0", "1,0,0 "), 1.0); // trailing space trimmed -> parses equal
-        // unparseable -> exact-string fallback (equal strings -> 1.0, else 0.0)
+                                                               // unparseable -> exact-string fallback (equal strings -> 1.0, else 0.0)
         assert_eq!(cosine_similarity("x,y", "x,y"), 1.0);
         assert_eq!(cosine_similarity("x,y", "a,b"), 0.0);
         // zero-norm -> exact-string fallback
         assert_eq!(cosine_similarity("0,0", "1,0"), 0.0);
         assert_eq!(cosine_similarity("0,0", "0,0"), 1.0); // equal strings
-        // non-finite component -> unparseable -> exact fallback
+                                                          // non-finite component -> unparseable -> exact fallback
         assert_eq!(cosine_similarity("inf,0", "inf,0"), 1.0);
         assert_eq!(cosine_similarity("inf,0", "1,0"), 0.0);
     }
@@ -1595,10 +1616,7 @@ mod tests {
     fn score_one_id23_is_cosine() {
         assert_eq!(score_one(23, "1,0,0", "1,0,0"), 1.0);
         assert_eq!(score_one(23, "1,0", "0,1"), 0.0);
-        assert_eq!(
-            score_one(23, "1,0", "1,1"),
-            cosine_similarity("1,0", "1,1"),
-        );
+        assert_eq!(score_one(23, "1,0", "1,1"), cosine_similarity("1,0", "1,1"),);
     }
 
     #[test]
@@ -1617,13 +1635,13 @@ mod tests {
         // depends on (matches jellyfish; the strip variant regressed it).
         assert_eq!(soundex("joseph bradshaw"), "J211"); // P then B kept (not merged to "J216")
         assert_eq!(soundex("warren nale"), "W655"); // N | N kept (not merged to "W654")
-        // Accented Latin folds via NFKD to the base letter -- byte-identical here.
+                                                    // Accented Latin folds via NFKD to the base letter -- byte-identical here.
         assert_eq!(soundex("Ürüm"), "U650");
         assert_eq!(soundex("José"), "J200");
         assert_eq!(soundex("Muñoz"), "M520"); // ñ folds to n (jellyfish drops it -> "M200")
         assert_eq!(soundex("ß"), "S000"); // upper() -> "SS" -> dup-collapse
-        // No surviving letter -> "" (the DIVERGENCE from jellyfish, which would
-        // seed the literal digit/symbol: "123" -> "1000").
+                                          // No surviving letter -> "" (the DIVERGENCE from jellyfish, which would
+                                          // seed the literal digit/symbol: "123" -> "1000").
         assert_eq!(soundex(""), "");
         assert_eq!(soundex("123"), "");
         assert_eq!(soundex("!!"), "");
@@ -1636,8 +1654,8 @@ mod tests {
         assert_eq!(soundex("4abc"), "A120"); // leading sep -> "abc"
         assert_eq!(soundex("12ab"), "A100"); // leading seps -> "ab"
         assert_eq!(soundex("S1S"), "S200"); // S | S: the "1" breaks adjacency -> 2 re-emitted
-        // Exotic non-decomposable letters are separators too (jellyfish keeps the
-        // raw char as the literal seed: "Þór"->"Þ600", "Æthel"->"Æ340").
+                                            // Exotic non-decomposable letters are separators too (jellyfish keeps the
+                                            // raw char as the literal seed: "Þór"->"Þ600", "Æthel"->"Æ340").
         assert_eq!(soundex("Þór"), "O600"); // Þ sep -> "or"
         assert_eq!(soundex("Æthel"), "T400"); // Æ sep -> "thel"
         assert_eq!(soundex("Đặng"), "A520"); // Đ + combining seps -> "ang"
@@ -1678,17 +1696,27 @@ mod tests {
     fn score_one_id6_is_soundex_match() {
         assert_eq!(score_one(6, "Robert", "Rupert"), 1.0); // same code
         assert_eq!(score_one(6, "Robert", "Smith"), 0.0); // different code
-        // Empty-code guard: garbage never matches (id 6 == soundex_match).
+                                                          // Empty-code guard: garbage never matches (id 6 == soundex_match).
         assert_eq!(score_one(6, "123", "456"), 0.0);
         assert_eq!(score_one(6, "123", "123"), 0.0); // both "" -> guarded to 0.0
     }
 
     fn _legal_forms() -> std::collections::HashSet<String> {
         // subset of refdata.business.entity_form_variants() relevant to the tests
-        ["inc", "corp", "corporation", "llc", "ltd", "gmbh", "ab", "company", "co"]
-            .iter()
-            .map(|s| s.to_string())
-            .collect()
+        [
+            "inc",
+            "corp",
+            "corporation",
+            "llc",
+            "ltd",
+            "gmbh",
+            "ab",
+            "company",
+            "co",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect()
     }
 
     #[test]
@@ -1697,9 +1725,15 @@ mod tests {
         // ground truth from goldenmatch.core.acronym.derive_initialism
         assert_eq!(derive_initialism("IBM", &lf), "IBM"); // lone acronym -> itself
         assert_eq!(derive_initialism("Apple", &lf), ""); // lone non-acronym
-        assert_eq!(derive_initialism("International Business Machines", &lf), "IBM");
         assert_eq!(
-            derive_initialism("International Business Machines Corporation (Armonk, NY)", &lf),
+            derive_initialism("International Business Machines", &lf),
+            "IBM"
+        );
+        assert_eq!(
+            derive_initialism(
+                "International Business Machines Corporation (Armonk, NY)",
+                &lf
+            ),
             "IBM" // parenthetical stripped, "Corporation" dropped
         );
         assert_eq!(derive_initialism("Acme Industries LLC", &lf), "AI"); // keep descriptive
@@ -1713,11 +1747,24 @@ mod tests {
     #[test]
     fn initialism_match_matches_python_reference() {
         let lf = _legal_forms();
-        assert_eq!(initialism_match("International Business Machines", "IBM", &lf), 1.0);
-        assert_eq!(initialism_match("IBM", "International Business Machines", &lf), 1.0);
+        assert_eq!(
+            initialism_match("International Business Machines", "IBM", &lf),
+            1.0
+        );
+        assert_eq!(
+            initialism_match("IBM", "International Business Machines", &lf),
+            1.0
+        );
         assert_eq!(initialism_match("Apple", "Apricot", &lf), 0.0);
         // known false positive: same initials -> 1.0 by design
-        assert_eq!(initialism_match("International Business Machines", "Indian Banana Market", &lf), 1.0);
+        assert_eq!(
+            initialism_match(
+                "International Business Machines",
+                "Indian Banana Market",
+                &lf
+            ),
+            1.0
+        );
         assert_eq!(initialism_match("Acme Industries LLC", "AI", &lf), 1.0);
     }
 
@@ -1744,8 +1791,17 @@ mod tests {
         // refdata.business._state.variants_normalized / business_aliases +
         // given_names (norm -> min(canonical)).
         let variants: Vec<String> = [
-            "inc", "incorporated", "corp", "corporation", "llc", "ltd", "gmbh",
-            "co", "company", "holdings", "limited liability company",
+            "inc",
+            "incorporated",
+            "corp",
+            "corporation",
+            "llc",
+            "ltd",
+            "gmbh",
+            "co",
+            "company",
+            "holdings",
+            "limited liability company",
         ]
         .iter()
         .map(|s| s.to_string())
@@ -1779,12 +1835,12 @@ mod tests {
         assert_eq!(score_one(8, "Acme Limited Liability Company", "Acme"), 1.0); // multi-word
         assert_eq!(score_one(8, "Google", "Alphabet"), 1.0); // alias map
         assert_eq!(score_one(8, "Acme", "Globex"), 0.0); // distinct passthrough
-        // Given-name: nickname canonical equality.
+                                                         // Given-name: nickname canonical equality.
         assert_eq!(score_one(8, "Bob", "Robert"), 1.0);
         assert_eq!(score_one(8, "Bill", "William"), 1.0);
         assert_eq!(score_one(8, "Kate", "Catherine"), 1.0);
         assert_eq!(score_one(8, "Bob", "Bill"), 0.0); // different canonicals
-        // Empty both -> no canonical -> 0.0.
+                                                      // Empty both -> no canonical -> 0.0.
         assert_eq!(score_one(8, "", ""), 0.0);
     }
 
@@ -1800,7 +1856,7 @@ mod tests {
         assert_eq!(score_one(9, "00ff", "ff00"), 0.0); // disjoint
         assert_eq!(score_one(9, "abcd", "abcd"), 1.0);
         assert_eq!(score_one(9, "0000", "ffff"), 0.0); // empty A -> total>0, inter 0
-        // jaccard = |A&B| / |A|B|
+                                                       // jaccard = |A&B| / |A|B|
         assert_eq!(score_one(10, "ab12", "cd34"), 4.0 / 11.0);
         assert_eq!(score_one(10, "ffff", "0f0f"), 0.5);
         assert_eq!(score_one(10, "ab", "abcd"), 0.5);
@@ -1813,7 +1869,7 @@ mod tests {
         assert_eq!(score_one(11, "abcd", "abcd"), 1.0);
         assert_eq!(score_one(11, "0x00ff", "ff00"), 0.0); // 0x prefix stripped
         assert_eq!(score_one(11, "f", "f"), 1.0); // odd length left-padded to "0f"
-        // Unparseable hex -> 0.0 (kernel can't raise like the single fns do).
+                                                  // Unparseable hex -> 0.0 (kernel can't raise like the single fns do).
         assert_eq!(score_one(9, "zz", "abcd"), 0.0);
         assert_eq!(score_one(11, "", ""), 0.0); // nbits == 0
     }
@@ -1835,7 +1891,11 @@ mod tests {
             let sx = score_one(6, a, b);
             let want = jw.max(ts).max(0.8 * sx);
             assert_eq!(score_one(12, a, b), want, "score_one(12) for {a:?}/{b:?}");
-            assert_eq!(ensemble_similarity(a, b), want, "ensemble_similarity {a:?}/{b:?}");
+            assert_eq!(
+                ensemble_similarity(a, b),
+                want,
+                "ensemble_similarity {a:?}/{b:?}"
+            );
         }
         // Identical strings -> 1.0 (jw dominates). Soundex-only agreement floors at 0.8.
         assert_eq!(score_one(12, "robert", "robert"), 1.0);
@@ -1848,9 +1908,9 @@ mod tests {
         // --- radial (id 13): rotation-aligned Pearson, clamped to [0, 1] ---
         // identity of a NON-constant profile -> 1.0 (pearson(a,a)==1 at shift 0)
         assert_eq!(score_one(13, "01ff02", "01ff02"), 1.0); // [1,-1,2]
-        // a cyclic rotation of the same profile recovers 1.0 (the whole point)
+                                                            // a cyclic rotation of the same profile recovers 1.0 (the whole point)
         assert_eq!(score_one(13, "01ff02", "ff0201"), 1.0); // [-1,2,1] is a shift
-        // constant profile -> variance 0 -> pearson 0 -> 0.0
+                                                            // constant profile -> variance 0 -> pearson 0 -> 0.0
         assert_eq!(score_one(13, "010101", "020202"), 0.0);
         // mismatched length / empty / unparseable -> 0.0
         assert_eq!(score_one(13, "0102", "010203"), 0.0);
@@ -1862,7 +1922,7 @@ mod tests {
         assert_eq!(score_one(14, "0x00000001", "00000001"), 1.0); // 0x prefix stripped
         assert_eq!(score_one(14, "", ""), 0.0); // empty -> BER 1.0 -> 1-1
         assert_eq!(score_one(14, "zz", "00000001"), 0.0); // unparseable
-        // offset search: [0,1] vs [1] aligns the shared word -> BER 0 -> 1.0
+                                                          // offset search: [0,1] vs [1] aligns the shared word -> BER 0 -> 1.0
         assert_eq!(score_one(14, "0000000000000001", "00000001"), 1.0);
         // arm N == the standalone fn across a mixed set
         for (a, b) in [

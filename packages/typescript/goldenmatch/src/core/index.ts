@@ -501,6 +501,24 @@ export type {
   SoftwareExtractionResult,
   BiblioFeatures,
 } from "./domain.js";
+export {
+  DOMAIN_KIND_COLUMNS,
+  extractDomainColumns,
+  extractDomainColumnsPure,
+  extractDomainFeatures,
+  extractProductFeatures,
+  normalizeModel,
+  detectProductSubdomainFromSample,
+  profileExtractedColumns,
+} from "./domainExtract.js";
+export type {
+  DomainExtractKind,
+  DomainColumns,
+  DomainExtractionPlan,
+  DomainExtractionResult,
+  ExtractedColumnProfile,
+  ProductFeatures,
+} from "./domainExtract.js";
 export { buildLineage, lineageToJson, lineageFromJson } from "./lineage.js";
 export type { LineageEdge, LineageBundle } from "./lineage.js";
 export { learnBlockingRules, applyLearnedBlocks } from "./learned-blocking.js";

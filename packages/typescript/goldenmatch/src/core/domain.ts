@@ -8,6 +8,11 @@
  */
 
 import type { Row } from "./types.js";
+import {
+  extractBiblioFeaturesPure,
+  extractDomainFeatures,
+  extractSoftwareFeaturesPure,
+} from "./domainExtract.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -18,15 +23,27 @@ export interface DomainProfile {
   readonly confidence: number;
   readonly textColumns: readonly string[];
   readonly featureColumns: readonly string[];
+  /** Product subdomain ("electronics" / "software") when known; otherwise
+   *  `extractFeatures` decides from the data, as Python does. */
+  readonly subdomain?: string | null;
 }
 
-/** Columns that extractFeatures may add to a Row. Used by preflight Check 1
- *  to identify "missing but producible" column references and auto-repair
- *  config.domain. If a future PR adds more extraction outputs, append here. */
+/** Columns that extractFeatures may add to a Row (Python's
+ *  `_DOMAIN_EXTRACTED_COLS`). Used by preflight Check 1 to identify "missing but
+ *  producible" column references and auto-repair config.domain. */
 export const DOMAIN_EXTRACTED_COLS: ReadonlySet<string> = new Set([
+  "__title_key__",
   "__brand__",
   "__model__",
-  "__version__",
+  "__model_norm__",
+  "__color__",
+  "__specs__",
+  "__sw_name__",
+  "__sw_version__",
+  "__sw_edition__",
+  "__sw_platform__",
+  "__sw_part_num__",
+  "__extract_confidence__",
 ]);
 
 // ---------------------------------------------------------------------------
@@ -170,86 +187,15 @@ export function detectDomain(columns: readonly string[]): DomainProfile {
 // Feature extraction
 // ---------------------------------------------------------------------------
 
-function asString(value: unknown): string | null {
-  if (value === null || value === undefined) return null;
-  const s = typeof value === "string" ? value : String(value);
-  const trimmed = s.trim();
-  return trimmed.length === 0 ? null : trimmed;
-}
-
-const KNOWN_BRANDS = new Set(
-  [
-    "apple",
-    "samsung",
-    "sony",
-    "lg",
-    "dell",
-    "hp",
-    "lenovo",
-    "asus",
-    "acer",
-    "microsoft",
-    "google",
-    "amazon",
-    "bose",
-    "canon",
-    "nikon",
-    "panasonic",
-    "philips",
-    "toshiba",
-  ].map((s) => s.toLowerCase()),
-);
-
-const MODEL_RE = /\b([A-Z0-9]{2,}[\-_]?[A-Z0-9]{2,}|[A-Z][A-Z0-9]{3,})\b/;
-const SEMVER_RE = /\b(\d+\.\d+(?:\.\d+)?(?:[\-+][A-Za-z0-9.]+)?)\b/;
-
-function extractBrand(row: Row, profile: DomainProfile): string | null {
-  const manufacturer =
-    asString(row["manufacturer"]) ??
-    asString(row["brand"]) ??
-    asString(row["mfr"]);
-  if (manufacturer) return manufacturer.toLowerCase();
-
-  for (const col of profile.textColumns) {
-    const val = asString(row[col]);
-    if (!val) continue;
-    const first = val.split(/\s+/)[0];
-    if (first && KNOWN_BRANDS.has(first.toLowerCase())) {
-      return first.toLowerCase();
-    }
-  }
-  return null;
-}
-
-function extractModel(row: Row, profile: DomainProfile): string | null {
-  const explicit = asString(row["model"]) ?? asString(row["mpn"]);
-  if (explicit) {
-    return explicit.replace(/[\-_\s]/g, "").toUpperCase();
-  }
-  for (const col of profile.textColumns) {
-    const val = asString(row[col]);
-    if (!val) continue;
-    const m = MODEL_RE.exec(val);
-    if (m && m[1]) return m[1].replace(/[\-_]/g, "").toUpperCase();
-  }
-  return null;
-}
-
-function extractVersion(row: Row, profile: DomainProfile): string | null {
-  const explicit = asString(row["version"]) ?? asString(row["ver"]);
-  if (explicit) return explicit;
-  for (const col of profile.textColumns) {
-    const val = asString(row[col]);
-    if (!val) continue;
-    const m = SEMVER_RE.exec(val);
-    if (m && m[1]) return m[1];
-  }
-  return null;
-}
-
 /**
- * Annotate rows with domain-specific extracted columns.
- * Returns enriched rows plus indices with low extraction confidence.
+ * Annotate rows with domain-specific extracted columns: Python
+ * `extract_features`. Product data gets `__brand__` / `__model__` /
+ * `__model_norm__` / `__color__` / `__specs__` (or the `__sw_*__` columns for
+ * software) plus `__extract_confidence__`; bibliographic data gets
+ * `__title_key__`. The text column is `profile.textColumns[0]`. Runs on
+ * score-core's kernel when score-wasm is registered (`domainExtract.ts`).
+ * Returns enriched rows plus the low-confidence row ids (`__row_id__`, else
+ * the row index).
  */
 export function extractFeatures(
   rows: readonly Row[],
@@ -259,33 +205,12 @@ export function extractFeatures(
   if (profile.name === "generic" || profile.confidence === 0) {
     return { rows: rows.map((r) => ({ ...r })), lowConfidenceIds: [] };
   }
-
-  const lowConfidenceIds: number[] = [];
-  const out: Row[] = [];
-
-  for (let i = 0; i < rows.length; i++) {
-    const row = rows[i]!;
-    const enriched: Record<string, unknown> = { ...row };
-
-    if (profile.name === "product") {
-      const brand = extractBrand(row, profile);
-      const model = extractModel(row, profile);
-      const version = extractVersion(row, profile);
-
-      if (brand !== null) enriched["__brand__"] = brand;
-      if (model !== null) enriched["__model__"] = model;
-      if (version !== null) enriched["__version__"] = version;
-
-      const expected = 3;
-      const got = [brand, model, version].filter((v) => v !== null).length;
-      const conf = got / expected;
-      if (conf < confidenceThreshold) lowConfidenceIds.push(i);
-    }
-
-    out.push(enriched as Row);
-  }
-
-  return { rows: out, lowConfidenceIds };
+  const r = extractDomainFeatures(
+    rows,
+    { name: profile.name, textColumns: profile.textColumns, subdomain: profile.subdomain ?? null },
+    confidenceThreshold,
+  );
+  return { rows: r.rows, lowConfidenceIds: r.lowConfidenceIds };
 }
 
 // ---------------------------------------------------------------------------
@@ -303,109 +228,13 @@ export interface SoftwareExtractionResult {
   readonly confidence: number;
 }
 
-// Python `_SW_VERSION`: "6.5" / "v. 9.4" | "cs3"/"cc 2024" | "2007".
-// Three capture groups, matched case-insensitively.
-const SW_VERSION_RE = /\b(?:v\.?\s*)?(\d+(?:\.\d+)+)\b|\b((?:cs|cc)\s*\d+)\b|\b(20[0-2]\d)\b/i;
-const SW_VERSION_RE_G = new RegExp(SW_VERSION_RE.source, "gi");
-const SW_EDITION_RE =
-  /\b(professional|pro|standard|enterprise|premium|basic|ultimate|home|personal|academic|student|unlimited|plus|lite|express|starter|essentials?)\b/i;
-const SW_EDITION_RE_G = new RegExp(SW_EDITION_RE.source, "gi");
-// Python `_SW_PLATFORM`: three capture groups.
-const SW_PLATFORM_RE =
-  /\b(windows?|win|mac(?:intosh)?|linux|unix|osx?|ios|android)\b|\b(win(?:\/mac|\\mac))\b|\bfor\s+(pc|mac)\b/i;
-const SW_PLATFORM_RE_G = new RegExp(SW_PLATFORM_RE.source, "gi");
-const SW_PART_NUMBER_RE = /\b(\d{5,})\b/;
-const SW_PART_NUMBER_RE_G = /\b(\d{5,})\b/g;
-const SW_UPGRADE_RE = /\b(upgrade|upg|update)\b/i;
-const SW_UPGRADE_RE_G = /\b(upgrade|upg|update)\b/gi;
-const SW_PAREN_RE_G = /\([^)]*\)/g;
-const SW_PUNCT_RE_G = /[^\w\s]/g;
-
-const SW_STOP_WORDS = new Set([
-  "the", "a", "an", "for", "and", "or", "with", "by", "from", "to",
-  "in", "of", "-", "inc", "inc.", "llc", "corp", "software", "edition",
-  "version", "ver", "cd", "dvd", "rom", "cd-rom", "dvd-rom",
-  "jewel", "case", "package", "complete", "license", "media",
-]);
-
 /**
- * Extract structured features from a software product title. Faithful port of
- * Python ``extract_software_features``.
+ * Extract structured features from a software product title. Exact port of
+ * Python ``extract_software_features`` (`domainExtract.ts`, pinned to the
+ * Python-emitted vectors).
  */
 export function extractSoftwareFeatures(text: string): SoftwareExtractionResult {
-  if (!text || text.trim().length === 0) {
-    return {
-      nameNormalized: null,
-      version: null,
-      edition: null,
-      platform: null,
-      partNumber: null,
-      isUpgrade: false,
-      confidence: 0.0,
-    };
-  }
-
-  const textLower = text.toLowerCase().trim();
-  let signals = 0;
-  const totalPossible = 3; // name, version, edition
-
-  let version: string | null = null;
-  const verMatch = SW_VERSION_RE.exec(text);
-  if (verMatch) {
-    version = (verMatch[1] ?? verMatch[2] ?? verMatch[3] ?? "").trim().toLowerCase();
-    signals += 1;
-  }
-
-  let edition: string | null = null;
-  const edMatch = SW_EDITION_RE.exec(text);
-  if (edMatch) {
-    edition = edMatch[1]!.trim().toLowerCase();
-    if (edition === "professional") edition = "pro";
-    signals += 0.5;
-  }
-
-  let platform: string | null = null;
-  const platMatch = SW_PLATFORM_RE.exec(text);
-  if (platMatch) {
-    platform = (platMatch[1] ?? platMatch[2] ?? platMatch[3] ?? "").trim().toLowerCase();
-    if (platform.startsWith("win")) platform = "win";
-    signals += 0.3;
-  }
-
-  let partNumber: string | null = null;
-  const pnMatch = SW_PART_NUMBER_RE.exec(text);
-  if (pnMatch) {
-    partNumber = pnMatch[1]!;
-    signals += 0.5;
-  }
-
-  let isUpgrade = false;
-  if (SW_UPGRADE_RE.test(text)) {
-    isUpgrade = true;
-    signals += 0.2;
-  }
-
-  // Normalized name: strip version, edition, platform, part numbers, upgrade
-  // keywords, parentheticals, punctuation, stop words; collapse whitespace.
-  let name = textLower;
-  name = name.replace(SW_VERSION_RE_G, " ");
-  name = name.replace(SW_EDITION_RE_G, " ");
-  name = name.replace(SW_PLATFORM_RE_G, " ");
-  name = name.replace(SW_PART_NUMBER_RE_G, " ");
-  name = name.replace(SW_UPGRADE_RE_G, " ");
-  name = name.replace(SW_PAREN_RE_G, " ");
-  name = name.replace(SW_PUNCT_RE_G, " ");
-  const words = name
-    .split(/\s+/)
-    .filter((w) => w.length > 0 && !SW_STOP_WORDS.has(w) && w.length > 1);
-  const nameNormalized = words.length > 0 ? words.join(" ").trim() : null;
-
-  if (nameNormalized && nameNormalized.length >= 3) {
-    signals += 1;
-  }
-
-  const confidence = Math.min(1.0, signals / totalPossible);
-  return { nameNormalized, version, edition, platform, partNumber, isUpgrade, confidence };
+  return extractSoftwareFeaturesPure(text);
 }
 
 // ---------------------------------------------------------------------------
@@ -418,37 +247,12 @@ export interface BiblioFeatures {
   readonly titleKey: string | null;
 }
 
-// Python `_YEAR_PATTERN` uses re.search with group(0) = the full 4-digit year.
-const YEAR_RE = /\b(?:19|20)\d{2}\b/;
-// Python `_DOI_PATTERN`: 10.<4+digits>/<non-space>+
-const DOI_RE = /10\.\d{4,}\/\S+/;
-const BIBLIO_SKIP = new Set([
-  "the", "a", "an", "on", "in", "of", "for", "and", "to", "with",
-]);
-
 /**
  * Extract features (year, DOI, first significant title word) from
- * bibliographic text. Faithful port of Python ``extract_biblio_features``.
+ * bibliographic text. Exact port of Python ``extract_biblio_features``.
  */
 export function extractBiblioFeatures(text: string): BiblioFeatures {
-  let year: string | null = null;
-  const yearMatch = YEAR_RE.exec(text);
-  if (yearMatch) year = yearMatch[0];
-
-  let doi: string | null = null;
-  const doiMatch = DOI_RE.exec(text);
-  if (doiMatch) doi = doiMatch[0];
-
-  let titleKey: string | null = null;
-  const words = text.toLowerCase().split(/\s+/).filter((w) => w.length > 0);
-  for (const w of words) {
-    if (!BIBLIO_SKIP.has(w) && w.length > 2) {
-      titleKey = w;
-      break;
-    }
-  }
-
-  return { year, doi, titleKey };
+  return extractBiblioFeaturesPure(text);
 }
 
 // ---------------------------------------------------------------------------

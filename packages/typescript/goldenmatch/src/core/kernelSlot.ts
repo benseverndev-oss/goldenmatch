@@ -26,6 +26,7 @@
 export const KERNEL_SLOT_VERSIONS = {
   autoconfig: 1,
   cluster: 1,
+  domainExtract: 1,
   fingerprint: 1,
   fsScore: 1,
   graph: 1,

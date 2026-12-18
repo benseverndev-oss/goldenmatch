@@ -44,7 +44,7 @@ goldenmatch-key-integrity-core = { path = "../key-integrity-core" }
 # shared pyo3-free with the `datafusion-udf` FFI crate so both surfaces score
 # identically by construction. The #[pyfunction] scorers below are thin shims
 # over this crate; score_one is re-imported verbatim.
-goldenmatch-score-core = { path = "../score-core" }
+goldenmatch-score-core = { path = "../score-core", features = ["domain"] }
 # Canonical Fellegi-Sunter block-scoring math (level banding + weight
 # normalization), pyo3-free, shared with the WASM/TS surface so FS scoring is
 # parity-by-construction across surfaces (see the 2026-07-17 fs-core design).

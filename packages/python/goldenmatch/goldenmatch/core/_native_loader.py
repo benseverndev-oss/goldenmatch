@@ -224,6 +224,11 @@ _COMPONENT_SYMBOLS: dict[str, tuple[str, ...]] = {
     # Exact: string in, string out, pinned to the pure-Python fallback by
     # transforms-core/tests/fixtures/refdata_transforms_golden.json.
     "refdata_transforms": ("refdata_transform_batch", "refdata_transform"),
+    # domain_extract: the `__`-prefixed product / bibliographic columns
+    # core/domain.py derives per row, owned by score-core's `domain` module. Exact:
+    # strings out, and the confidence sums in Python's order (golden vectors in
+    # score-core/tests/golden/domain_extract.json).
+    "domain_extract": ("domain_extract_columns",),
 }
 
 # Components with a native symbol that is KNOWN to diverge from the Python

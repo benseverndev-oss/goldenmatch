@@ -25,6 +25,8 @@ const require = createRequire(import.meta.url);
 const KERNELS = [
   ["autoconfig", "core/autoconfigWasm", "enableAutoconfigWasm", "disableAutoconfigWasm"],
   ["cluster", "core/clusterWasm", "enableClusterWasm", "disableClusterWasm"],
+  // score-wasm also carries score-core's domain extraction; enableScoreWasm fills both slots.
+  ["domainExtract", "core/scoreWasm", "enableScoreWasm", "disableScoreWasm"],
   ["fingerprint", "core/fingerprintWasm", "enableFingerprintWasm", "disableFingerprintWasm"],
   ["fsScore", "core/fsScore", "enableFsWasmScoring", "disableFsWasmScoring"],
   ["graph", "core/graphWasm", "enableGraphWasm", "disableGraphWasm"],
@@ -67,7 +69,7 @@ test("batteries entry: importing `goldenmatch` registers exactly the default ker
   // A cache-busting query forces the batteries module body (the registration
   // side effect) to run again even if an earlier test imported it.
   await import(`${dist}/index.js?fresh=${Date.now()}`);
-  const DEFAULT_ON = new Set(["fsScore", "cluster", "scorer", "identity", "survivorship", "graph", "fingerprint", "suggest", "autoconfig"]);
+  const DEFAULT_ON = new Set(["fsScore", "cluster", "domainExtract", "scorer", "identity", "survivorship", "graph", "fingerprint", "suggest", "autoconfig"]);
   for (const [name] of KERNELS) {
     if (DEFAULT_ON.has(name)) assert.notEqual(slot(name), null, `${name} should be on by default`);
     else assert.equal(slot(name), null, `${name} should stay opt-in`);

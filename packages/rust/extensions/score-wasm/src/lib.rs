@@ -162,6 +162,43 @@ pub fn score_pairs_impl(left: &[&str], right: &[&str], scorer_id: u8) -> Vec<f64
         .collect()
 }
 
+/// Domain feature extraction for the TS host: `texts` is the text column
+/// joined by `sep` (a separator the caller guarantees is absent from every
+/// value; `n` rows, so `n == 0` is passed explicitly since `""` is one empty
+/// row). Returns one `sep`-joined string per derived column, in
+/// `DomainKind::text_columns()` order with null as `""` (extracted values are
+/// never empty), then, for the product kinds, the `__extract_confidence__`
+/// values as shortest round-trip decimals. `None` for an unknown kind.
+pub fn domain_extract_impl(kind: &str, texts: &str, sep: &str, n: usize) -> Option<Vec<String>> {
+    use goldenmatch_score_core::domain::{extract_domain_columns, DomainKind};
+    let kind = DomainKind::parse(kind)?;
+    let parts: Vec<&str> = if n == 0 {
+        Vec::new()
+    } else {
+        texts.split(sep).collect()
+    };
+    let cols = extract_domain_columns(kind, &parts);
+    let mut out: Vec<String> = cols
+        .text
+        .into_iter()
+        .map(|c| {
+            c.iter()
+                .map(|v| v.as_deref().unwrap_or(""))
+                .collect::<Vec<_>>()
+                .join(sep)
+        })
+        .collect();
+    if let Some(conf) = cols.confidence {
+        out.push(
+            conf.iter()
+                .map(|c| format!("{c:?}"))
+                .collect::<Vec<_>>()
+                .join(sep),
+        );
+    }
+    Some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -350,6 +387,31 @@ mod wasm {
         score_pairs_impl,
     };
     use wasm_bindgen::prelude::*;
+
+    /// Domain feature extraction (see `domain_extract_impl`). Throws on an
+    /// unknown kind.
+    #[wasm_bindgen]
+    pub fn domain_extract(
+        kind: &str,
+        texts: &str,
+        sep: &str,
+        n: usize,
+    ) -> Result<Vec<String>, JsError> {
+        super::domain_extract_impl(kind, texts, sep, n)
+            .ok_or_else(|| JsError::new(&format!("unknown domain kind {kind:?}")))
+    }
+
+    /// Python `_detect_product_subdomain` over the host's sample (the first
+    /// `min(200, n)` values), joined by `sep`; `n` values.
+    #[wasm_bindgen]
+    pub fn domain_detect_product_subdomain(sample: &str, sep: &str, n: usize) -> String {
+        let parts: Vec<&str> = if n == 0 {
+            Vec::new()
+        } else {
+            sample.split(sep).collect()
+        };
+        goldenmatch_score_core::domain::detect_product_subdomain(&parts).to_string()
+    }
 
     /// JS entry: `values` is one string with fields joined by `sep` (a 1-char
     /// separator the caller guarantees is absent from the data, e.g. U+001E).
