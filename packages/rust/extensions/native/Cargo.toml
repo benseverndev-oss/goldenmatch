@@ -6,7 +6,7 @@
 
 [package]
 name = "goldenmatch-native"
-version = "0.6.1"
+version = "0.7.0"
 edition = "2021"
 license = "MIT"
 authors = ["Ben Severn <benzsevern@gmail.com>"]

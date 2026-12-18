@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.7.0](https://github.com/benseverndev-oss/goldenmatch/compare/goldenmatch-native-v0.6.1...goldenmatch-native-v0.7.0) (2026-12-18)
+
+
+### Features
+
+* **autoconfig:** composite identity matchkeys in autoconfig-core (M5) ([#3544](https://github.com/benseverndev-oss/goldenmatch/issues/3544)) ([3b0fade](https://github.com/benseverndev-oss/goldenmatch/commit/3b0fade8b58622dd02dba3ef61322de61d78241b))
+* **autoconfig:** M4, the matchkey field decision in autoconfig-core ([#3541](https://github.com/benseverndev-oss/goldenmatch/issues/3541)) ([562ea87](https://github.com/benseverndev-oss/goldenmatch/commit/562ea87b3cf4f517ba543895bc82c6205bc9a957))
+* **goldenmatch-js:** classify columns through autoconfig-core by default (M2, AC-1) ([#3547](https://github.com/benseverndev-oss/goldenmatch/issues/3547)) ([36d6fc1](https://github.com/benseverndev-oss/goldenmatch/commit/36d6fc1ce830e908184f6ae075d24faec2cc66d4))
+
 ## [0.6.1](https://github.com/benseverndev-oss/goldenmatch/compare/goldenmatch-native-v0.6.0...goldenmatch-native-v0.6.1) (2026-12-18)
 
 
