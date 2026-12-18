@@ -1610,7 +1610,7 @@ def _noise_aware_scorers_enabled() -> bool:
     )
 
 
-def _tf_name_weighting_enabled() -> bool:
+def _tf_name_weighting_enabled() -> bool:  # pyright: ignore[reportUnusedFunction]  # read by autoconfig_fields_core.knobs()
     """Whether auto-config populates ``MatchkeyField.tf_freqs`` for the
     data-driven name-frequency downweight on ``name_freq_weighted_jw`` fields
     (#1207 PR2a). Default ON. Without a populated table the scorer falls back to
@@ -1726,7 +1726,7 @@ def _is_probabilistic_shape(
     return (not has_strong_id) and len(fuzzy_columns) >= 2
 
 
-def _noise_aware_scorer(col_type: str, scorer: str) -> str:
+def _noise_aware_scorer(col_type: str, scorer: str) -> str:  # pyright: ignore[reportUnusedFunction]  # build_matchkeys decides via autoconfig_fields_core (M4); kept as the env-gate reference test_noise_aware_scorer pins
     """Upgrade a noise-fragile token_sort to the noise-aware target scorer for
     free-text col_types prone to character-level corruption. No-op unless the gate
     is on AND the assignment is exactly token_sort on a noise-prone col_type — so
@@ -1741,7 +1741,7 @@ def _noise_aware_scorer(col_type: str, scorer: str) -> str:
     return scorer
 
 
-def _is_short_code(p: ColumnProfile) -> bool:
+def _is_short_code(p: ColumnProfile) -> bool:  # pyright: ignore[reportUnusedFunction]  # the pure field-decision reference in autoconfig_fields_core calls it
     """#491: detect short alphanumeric *code* columns (SKU, part-no, plan-code).
 
     These collapse under the generic string scorers (``token_sort`` token-bag
@@ -1818,7 +1818,7 @@ _PERSON_NAME_COLUMN_RE = re.compile(
 )
 
 
-def _is_person_name_column(column: str) -> bool:
+def _is_person_name_column(column: str) -> bool:  # pyright: ignore[reportUnusedFunction]  # the pure field-decision reference in autoconfig_fields_core calls it
     """True when a ``col_type='name'`` column is plausibly a PERSON name (so it
     earns a positive weighted-matchkey feature), False when it's a shared
     organization/role attribute (company, job_title, department). The org check
