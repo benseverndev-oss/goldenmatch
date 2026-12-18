@@ -1897,13 +1897,21 @@ def _anchor_n_unique(p: ColumnProfile, df: Any) -> int | None:
     frame lacks the column (the caller then falls back to the cardinality ratio).
 
     Shared by the pure path and the autoconfig-core shim so both measure the
-    same thing. The membership test is on the frame as passed, kept exactly as
-    it was before M5 (an Arrow frame answers False and takes the ratio
-    fallback); see ``scripts/check_frame_engine_safety.py``.
+    same thing. Through the frame seam, so a Polars frame and an Arrow table
+    measure the same count: ``pa.Table.columns`` is a list of ChunkedArrays, so
+    a bare ``p.name in df.columns`` answered False on every Arrow frame and the
+    anchor silently fell back to the ratio (see
+    ``scripts/check_frame_engine_safety.py``). Nulls count as one value, as
+    Polars' ``n_unique`` counts them.
     """
-    if df is not None and p.name in df.columns:
-        return int(df[p.name].n_unique())
-    return None
+    if df is None:
+        return None
+    from goldenmatch.core.frame import to_frame
+
+    frame = to_frame(df)
+    if p.name not in frame.columns:
+        return None
+    return int(frame.column(p.name).n_unique())
 
 
 def _build_composite_matchkeys(

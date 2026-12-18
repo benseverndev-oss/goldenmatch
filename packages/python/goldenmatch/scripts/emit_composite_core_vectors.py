@@ -53,23 +53,18 @@ CARDS = [0.05, 0.1, 0.19, 0.2, 0.21, 0.5, 0.5, 0.72, 0.9, 1.0]
 N_UNIQUE = [None, None, 40, 149, 150, 151, 1000]
 
 
-class _Col:
-    def __init__(self, n: int) -> None:
-        self._n = n
+def sample_frame(n_unique: dict[str, int]) -> Any:
+    """A real Arrow sample frame whose columns have these distinct counts: the
+    one frame read the decision makes (``n_unique`` of a date column). Arrow,
+    not a stub, so the vectors also pin that an Arrow frame is measured (it
+    once silently took the cardinality-ratio fallback)."""
+    import pyarrow as pa
 
-    def n_unique(self) -> int:
-        return self._n
-
-
-class StubFrame:
-    """The one frame read the decision makes: ``df[c].n_unique()``."""
-
-    def __init__(self, n_unique: dict[str, int]) -> None:
-        self._n = n_unique
-        self.columns = list(n_unique)
-
-    def __getitem__(self, name: str) -> _Col:
-        return _Col(self._n[name])
+    rows = max(n_unique.values(), default=0)
+    return pa.table({
+        name: pa.array([f"v{i % n}" for i in range(rows)], pa.string())
+        for name, n in n_unique.items()
+    })
 
 
 def random_case(rng: random.Random) -> dict[str, Any]:
@@ -98,7 +93,7 @@ def random_case(rng: random.Random) -> dict[str, Any]:
         if nu is not None:
             n_unique[name] = nu
     has_frame = rng.random() < 0.75
-    return {"profiles": profiles, "frame": StubFrame(n_unique) if has_frame else None}
+    return {"profiles": profiles, "frame": sample_frame(n_unique) if has_frame else None}
 
 
 def matchkeys_json(mks: list[Any]) -> list[dict[str, Any]]:
@@ -160,4 +155,4 @@ if __name__ == "__main__":
     sys.exit(main())
 
 
-__all__ = ["StubFrame", "core_input", "golden_vectors", "random_case", "run_pure"]
+__all__ = ["sample_frame", "core_input", "golden_vectors", "random_case", "run_pure"]

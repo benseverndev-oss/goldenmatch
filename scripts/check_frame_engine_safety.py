@@ -135,7 +135,8 @@ def scan() -> list[tuple[tuple[str, str, str, str], int]]:
 #
 # Two seed entries are already gone: `_build_tf_tables` and
 # `value_frequencies` were the sites this gate was written for, and #2908
-# routed both through `to_frame`. The floor is 61.
+# routed both through `to_frame`. M5 then added `_anchor_n_unique` (kept as it
+# was) and the anchor fix routed it through `to_frame`. The floor is 60.
 # ---------------------------------------------------------------------------
 KNOWN: set[tuple[str, str, str, str]] = {
     ('config/splink_upgrade.py', '_measure_mean_length', 'df',
@@ -146,11 +147,6 @@ KNOWN: set[tuple[str, str, str, str]] = {
      'if candidate in df.columns:'),
     ('config/splink_upgrade_measure.py', '_resolve_ids', 'df',
      'if id_column not in df.columns:'),
-    # Moved out of build_matchkeys by M5 (the composite phonetic-anchor
-    # measurement, shared by the pure path and the autoconfig-core shim);
-    # behavior kept as it was, so it stays on the floor.
-    ('core/autoconfig.py', '_anchor_n_unique', 'df',
-     'if df is not None and p.name in df.columns:'),
     ('core/block_analyzer.py', '_target_pairs_from_similarity', 'sample_frame',
      'valid_cols = [c for c in matchkey_columns if c in sample_frame.columns]'),
     ('core/blocker.py', '_ann_sub_block', 'block_df',
