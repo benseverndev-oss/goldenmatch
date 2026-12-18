@@ -97,7 +97,7 @@ async function timeArms(label, fn) {
 }
 
 console.log(`node ${process.version}, ${RUNS} interleaved warm runs per arm, medians`);
-for (const n of [10_000, 100_000]) {
+for (const n of [1_000, 10_000, 100_000]) {
   const { ids, pairs } = graph(n);
   const label = `buildClusters ${n} ids (${pairs.length} edges)`;
   await timeArms(label, () => gm.buildClusters(pairs, ids));

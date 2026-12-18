@@ -6,8 +6,8 @@
  * Connected components of the graph whose vertices are `all_ids` (∪ edge
  * endpoints) and whose edges are `(edges_a[i], edges_b[i])`, as one flat
  * `Int32Array` of length-prefixed runs (`[len0, m.., len1, m.., ...]`), one
- * run per component (singletons included). Component and member order is
- * unspecified (HashMap order); the caller canonicalizes. The partition itself
+ * run per component (singletons included). Order is canonical: members
+ * ascending within a run, runs ordered by their minimum member. The partition
  * is unique, so it matches the pure-TS union-find exactly.
  * @param {Int32Array | number[]} edges_a
  * @param {Int32Array | number[]} edges_b

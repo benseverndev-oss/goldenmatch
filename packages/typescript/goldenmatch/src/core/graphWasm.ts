@@ -41,8 +41,9 @@ function ensureInit(): void {
 
 /**
  * Connected components of `allIds` under `pairs`, via the shared graph-core
- * kernel. Returns one member-id array per component (order unspecified; the
- * partition is unique).
+ * kernel. Returns one member-id array per component, in the kernel's canonical
+ * order (members ascending, components by minimum member; the partition is
+ * unique).
  */
 export function connectedComponents(
   pairs: readonly (readonly [number, number])[],
