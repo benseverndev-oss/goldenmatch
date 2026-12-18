@@ -4,9 +4,11 @@
 //! serializes its input to JSON, this deserializes -> calls the core -> serializes
 //! back. Parity is structural (one crate), not asserted after the fact.
 use goldenmatch_autoconfig_core::{
-    assemble_strong_id_union, classify_by_name, classify_columns, decide_plan,
-    exact_matchkey_floor, extrapolate_pair_count, finalize_strong_id_union, sparse_match_floor,
-    BlockingColumnInput, ColumnStats, ExtrapolationInput, PlannerInput, UnionFinalizeInput,
+    assemble_strong_id_union, classify_by_name, classify_columns, decide_plan, decide_refit,
+    decide_stop, exact_matchkey_floor, extrapolate_pair_count, finalize_strong_id_union,
+    pick_committed, profile_health, refit::ComplexityProfile, sparse_match_floor,
+    BlockingColumnInput, ColumnStats, CommitInput, ExtrapolationInput, PlannerInput, RefitInput,
+    StopInput, UnionFinalizeInput,
 };
 use wasm_bindgen::prelude::*;
 
@@ -98,4 +100,39 @@ pub fn autoconfig_finalize_strong_id_union(input_json: &str) -> Result<String, J
         .map_err(|e| JsError::new(&format!("bad UnionFinalizeInput json: {e}")))?;
     let out = finalize_strong_id_union(&input);
     serde_json::to_string(&out).map_err(|e| JsError::new(&e.to_string()))
+}
+
+/// M3: the controller's refit decision (`HeuristicRefitPolicy.propose` over
+/// Python's `DEFAULT_RULES`). JSON `RefitInput` -> JSON `RefitOutput`
+/// (`satisfied` / `propose` / `need`). Same core call as the native shim.
+#[wasm_bindgen]
+pub fn autoconfig_decide_refit(input_json: &str) -> Result<String, JsError> {
+    let input: RefitInput = serde_json::from_str(input_json)
+        .map_err(|e| JsError::new(&format!("bad RefitInput json: {e}")))?;
+    serde_json::to_string(&decide_refit(&input)).map_err(|e| JsError::new(&e.to_string()))
+}
+
+/// M3: the controller's per-iteration stop check. JSON `StopInput` -> JSON `StopOutput`.
+#[wasm_bindgen]
+pub fn autoconfig_decide_stop(input_json: &str) -> Result<String, JsError> {
+    let input: StopInput = serde_json::from_str(input_json)
+        .map_err(|e| JsError::new(&format!("bad StopInput json: {e}")))?;
+    serde_json::to_string(&decide_stop(&input)).map_err(|e| JsError::new(&e.to_string()))
+}
+
+/// M3: `RunHistory.pick_committed`. JSON `CommitInput` -> JSON `{"index": i|null}`.
+#[wasm_bindgen]
+pub fn autoconfig_pick_committed(input_json: &str) -> Result<String, JsError> {
+    let input: CommitInput = serde_json::from_str(input_json)
+        .map_err(|e| JsError::new(&format!("bad CommitInput json: {e}")))?;
+    serde_json::to_string(&pick_committed(&input)).map_err(|e| JsError::new(&e.to_string()))
+}
+
+/// M3: the `ComplexityProfile` health rollup. JSON profile -> JSON
+/// `{"health": ..., "red_reasons": [...]}`.
+#[wasm_bindgen]
+pub fn autoconfig_profile_health(profile_json: &str) -> Result<String, JsError> {
+    let p: ComplexityProfile = serde_json::from_str(profile_json)
+        .map_err(|e| JsError::new(&format!("bad ComplexityProfile json: {e}")))?;
+    serde_json::to_string(&profile_health(&p)).map_err(|e| JsError::new(&e.to_string()))
 }

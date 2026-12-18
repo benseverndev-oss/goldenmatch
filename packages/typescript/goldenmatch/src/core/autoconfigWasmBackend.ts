@@ -41,6 +41,18 @@ export interface AutoconfigWasmBackend {
     passSurvives: readonly boolean[],
     maxSafeBlock: number,
   ): UnionConfigOut | null;
+  /**
+   * M3: the auto-config controller's decisions (`autoconfig-core/src/refit`),
+   * JSON in / JSON out in the core's snake_case wire shape, exactly what the
+   * Python native shims send. `autoconfigRefitCore.ts` builds the inputs from
+   * the TS controller's measured signals and applies the returned edits.
+   * Optional for the same older-copy reason as the union methods: without all
+   * four, the controller runs its pure-TS policy.
+   */
+  decideRefitJson?(inputJson: string): string;
+  decideStopJson?(inputJson: string): string;
+  pickCommittedJson?(inputJson: string): string;
+  profileHealthJson?(profileJson: string): string;
 }
 
 const _slot = kernelSlot<AutoconfigWasmBackend>("autoconfig");

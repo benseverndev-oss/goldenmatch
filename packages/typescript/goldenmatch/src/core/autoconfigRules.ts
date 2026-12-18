@@ -40,9 +40,10 @@ import type {
   BlockingKeyConfig,
 } from "./types.js";
 import { getMatchkeys } from "./types.js";
-import type { Rule } from "./autoconfigPolicy.js";
+import type { Rule, RuleContext } from "./autoconfigPolicy.js";
 import type { PolicyDecision } from "./autoconfigHistory.js";
-import { HealthVerdict, complexityHealth } from "./complexityProfile.js";
+import { HealthVerdict, complexityHealth, type ComplexityProfile } from "./complexityProfile.js";
+import { markCoreOwnedRules, profileToCore } from "./autoconfigRefitCore.js";
 
 const THRESHOLD_FLOOR = 0.5;
 const COLLISION_RATE_THRESHOLD = 0.75;
@@ -285,10 +286,72 @@ export const ruleLowReductionRatio: Rule = (ctx) => {
 // Rule 5 — low_transitivity
 // ---------------------------------------------------------------------------
 
+/** Python `_TRANSITIVITY_PROGRESS_MARGIN`. */
+const TRANSITIVITY_PROGRESS_MARGIN = 0.01;
+
+/** A dotted numeric path into the profile, read on the core's wire shape so
+ *  the metric names are Python's (`cluster.transitivity_rate`). */
+function readMetric(profile: ComplexityProfile, dotted: string): number | null {
+  let node: unknown = profileToCore(profile);
+  for (const part of dotted.split(".")) {
+    if (node === null || typeof node !== "object") return null;
+    node = (node as Record<string, unknown>)[part];
+    if (node === null || node === undefined) return null;
+  }
+  if (typeof node === "number") return node;
+  if (typeof node === "boolean") return node ? 1 : 0;
+  return null;
+}
+
+/**
+ * Python `rule_effect_was_negative` (owner: `autoconfig-core`
+ * `refit::rules::rule_effect_was_negative`): did `ruleName`'s own last action
+ * fail to move the metric it predicted? False when it never fired, predicted
+ * nothing, or the metric is unreadable.
+ */
+export function ruleEffectWasNegative(
+  history: RuleContext["history"],
+  ruleName: string,
+  margin: number,
+): boolean {
+  const entries = history.entries;
+  const last = entries[entries.length - 1];
+  if (last === undefined) return false;
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const d = entries[i]!.decision;
+    if (d === null || d.ruleName !== ruleName) continue;
+    if (!d.predicts) return false;
+    const before = readMetric(entries[i]!.profile, d.predicts);
+    const after = readMetric(last.profile, d.predicts);
+    if (before === null || after === null) return false;
+    return d.predictsDirection === "down" ? after >= before - margin : after <= before + margin;
+  }
+  return false;
+}
+
+/**
+ * Python `rule_low_transitivity`: split weak transitive bridges first, then
+ * lower the threshold, and stop once its own last action failed to help
+ * (`rule_effect_was_negative`). Without the guard, honest transitivity walks
+ * the threshold to the iteration budget (the M1 finding).
+ */
 export const ruleLowTransitivity: Rule = (ctx) => {
   const { profile, config } = ctx;
   const cp = profile.cluster;
   if (cp.transitivityRate >= 0.85 || cp.nClusters === 0) return null;
+  if (ruleEffectWasNegative(ctx.history, "low_transitivity", TRANSITIVITY_PROGRESS_MARGIN)) {
+    return null;
+  }
+  if (!config.cluster?.splitWeakBridges) {
+    const decision: PolicyDecision = {
+      ruleName: "low_transitivity",
+      rationale: `transitivity=${cp.transitivityRate.toFixed(2)} < 0.85; splitting clusters held together by a weak transitive bridge`,
+      configDiff: { "cluster.split_weak_bridges": true },
+      predicts: "cluster.bridge_edge_count",
+      predictsDirection: "down",
+    };
+    return [{ ...config, cluster: { ...(config.cluster ?? {}), splitWeakBridges: true } }, decision];
+  }
   const mk = firstWeightedMatchkey(config);
   if (!mk) return null;
   const newThreshold = Math.max(THRESHOLD_FLOOR, mk.threshold - 0.05);
@@ -299,6 +362,8 @@ export const ruleLowTransitivity: Rule = (ctx) => {
     ruleName: "low_transitivity",
     rationale: `transitivity=${cp.transitivityRate.toFixed(2)} < 0.85; lowering threshold ${mk.threshold.toFixed(2)} → ${newThreshold.toFixed(2)}`,
     configDiff: { "matchkeys[0].threshold": newThreshold },
+    predicts: "cluster.transitivity_rate",
+    predictsDirection: "up",
   };
   return [newCfg, decision];
 };
@@ -796,6 +861,12 @@ export const DEFAULT_RULES_V1_7_V1_8: readonly Rule[] = [
   ruleLowTransitivity,
   ruleNoMatches,
 ];
+// M3: this is the table `autoConfigureRowsIterate` (and so `dedupe()`) runs.
+// When the autoconfig wasm backend is registered, a policy over it asks the
+// shared core instead, which runs Python's full DEFAULT_RULES (19 rules, with
+// the `rule_effect_was_negative` / key-swap / #127 guards). These 7 TS rules
+// are the lean-core fallback. A caller-supplied list always stays pure TS.
+markCoreOwnedRules(DEFAULT_RULES_V1_7_V1_8);
 
 /**
  * v1.10 default rule list — mirrors Python ``DEFAULT_RULES`` order. Includes
