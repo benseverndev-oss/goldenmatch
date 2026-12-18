@@ -156,6 +156,11 @@ EXPECTED_PASSES_AND_KEYS_ACCESSORS = {
     # resolves an autoconfig-core edit's explicit `keys[i]` / `passes[i]` reference
     # (`_key(blocking, ref)`); the precedence decision is made in the core, not here
     "core/autoconfig_refit_core.py",
+    # serializes the built config into autoconfig-core's promotion input
+    # (`has_keys`, `passes[].fields`) in `decide_promotion`; the adaptive /
+    # learned decision is made in the core, and no keys-vs-passes precedence
+    # is resolved here (M7)
+    "core/autoconfig_blocking_core.py",
 }
 
 
