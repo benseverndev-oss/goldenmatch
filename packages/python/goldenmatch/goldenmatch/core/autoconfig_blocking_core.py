@@ -196,7 +196,12 @@ def decide_blocking(inp: dict[str, Any]) -> dict[str, Any]:
     return json.loads(kernel(payload))
 
 
-def _emit_logs(logs: list[dict[str, str]], frame: Any) -> None:
+def _emit_logs(logs: list[dict[str, str]], df: Any) -> None:
+    # ``to_frame`` so the ``__source__`` membership test reads column NAMES on
+    # both engines (a bare ``pa.Table.columns`` holds arrays and answers False).
+    from goldenmatch.core.frame import to_frame
+
+    frame = to_frame(df)
     for entry in logs:
         level = entry["level"]
         if level == "source_overlap_zero":

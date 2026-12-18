@@ -245,3 +245,31 @@ def test_host_measurements_match_the_pure_builder_reads(monkeypatch):
     msgs = [r.getMessage() for r in records]
     assert msgs[:2] == ["a", "b"]
     assert msgs[2].startswith("Blocking key 'zip' has 0% overlap between sources ")
+
+
+@pytest.mark.parametrize("engine", ["arrow", "polars"])
+def test_overlap_log_names_sources_on_both_engines(engine):
+    """The source-overlap warning lists the ``__source__`` values whether the
+    host hands ``_emit_logs`` an Arrow table or a polars frame."""
+    import logging
+
+    import pyarrow as pa
+
+    data = {"zip": ["1", "2", "3"], "__source__": ["a", "b", "a"]}
+    df = pa.table(data)
+    if engine == "polars":
+        import polars as pl
+
+        df = pl.DataFrame(data)
+    records = []
+    handler = logging.Handler()
+    handler.emit = records.append  # type: ignore[method-assign]
+    lg = logging.getLogger("goldenmatch.core.autoconfig")
+    lg.addHandler(handler)
+    try:
+        abc._emit_logs([{"level": "source_overlap_zero", "msg": "zip"}], df)
+    finally:
+        lg.removeHandler(handler)
+    msg = records[0].getMessage()
+    assert msg.startswith("Blocking key 'zip' has 0% overlap between sources ")
+    assert sorted(msg.rsplit("sources ", 1)[1].split(" -- ")[0].split(", ")) == ["a", "b"]
