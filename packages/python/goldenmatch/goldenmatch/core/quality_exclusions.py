@@ -312,7 +312,11 @@ def detect_soft_delete_flag(
         return None
     if profile.cardinality_ratio >= 0.10:
         return None
-    distinct_sample = list({str(v) for v in sampled_values if v is not None})[:5]
+    # First five distinct values in sample order (was set order, which varied
+    # with PYTHONHASHSEED); the autoconfig-core port reads the same.
+    distinct_sample = list(dict.fromkeys(
+        str(v) for v in sampled_values if v is not None
+    ))[:5]
     return ExcludedColumn(
         column=column_name,
         detector="soft_delete_flag",
@@ -530,53 +534,15 @@ def detect_autoconfig_exclusions(
         list[ExcludedColumn] -- one entry per excluded column. Order
         matches df.columns order so logs read top-to-bottom by schema.
     """
-    force_exclude_set = set(force_exclude or [])
-    force_include_set = set(force_include or [])
-    skip_set = set(skip_columns or [])
+    # M6: the decision (the detectors above, the overrides and the skip set)
+    # is owned by autoconfig-core; this host measures each column the core asks
+    # for. ``GOLDENMATCH_NATIVE=0`` runs the same contract in pure Python.
+    from goldenmatch.core.autoconfig_exclusions_core import resolve_exclusions
 
-    # Arrow-port: the polars branch is UNCHANGED (byte-parity, unedited test);
-    # a pa.Table is scanned through the Frame seam (Column stats via the arrow-
-    # safe profile/sample twins) so the exclusion DECISIONS match.
-    from goldenmatch.core.frame import is_polars_dataframe, to_frame
-
-    _is_polars = is_polars_dataframe(df)
-    if _is_polars:
-        columns = df.columns
-        total_rows = df.height
-    else:
-        _frame = to_frame(df)
-        columns = _frame.columns
-        total_rows = _frame.height
-
-    excluded: list[ExcludedColumn] = []
-    for col in columns:
-        if col in skip_set:
-            continue
-        if col in force_include_set:
-            # Explicit user opt-in beats every detector + force_exclude.
-            continue
-        if col in force_exclude_set:
-            excluded.append(ExcludedColumn(
-                column=col,
-                detector="user_force_exclude",
-                reason="caller-supplied force-exclude (config.quality.autoconfig_force_exclude)",
-                evidence={},
-            ))
-            continue
-
-        if _is_polars:
-            series = df[col]
-            profile = _build_column_profile(series, total_rows)
-            sampled = _sample_non_null_values(series, sample_size=sample_size)
-        else:
-            column = _frame.column(col)
-            profile = _build_column_profile_seam(column, total_rows)
-            sampled = _sample_non_null_seam(column, sample_size=sample_size)
-
-        for detector in _DETECTORS:
-            result = detector(col, sampled, profile)
-            if result is not None:
-                excluded.append(result)
-                break  # first detector wins; no double-exclusion
-
-    return excluded
+    return resolve_exclusions(
+        df,
+        force_exclude=force_exclude,
+        force_include=force_include,
+        sample_size=sample_size,
+        skip_columns=skip_columns,
+    )

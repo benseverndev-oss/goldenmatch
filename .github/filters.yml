@@ -519,6 +519,8 @@ quality_gate:
   # M4: refine_matchkey_field (scorer + transforms) is an input to the shared
   # field decision, so it moves the pinned matchkeys too.
   - 'packages/python/goldenmatch/goldenmatch/refdata/autoconfig_hooks.py'
+  # M6: the exclusion detectors decide which columns auto-config may use at all.
+  - 'packages/python/goldenmatch/goldenmatch/core/quality_exclusions.py'
   - 'packages/python/goldenmatch/goldenmatch/core/blocker.py'
   - 'packages/python/goldenmatch/goldenmatch/core/blocking_candidates.py'
   - 'packages/python/goldenmatch/goldenmatch/core/matchkey.py'
@@ -817,6 +819,9 @@ native:
   - 'packages/python/goldenmatch/tests/test_autoconfig_fields_core_parity.py'
   - 'packages/python/goldenmatch/goldenmatch/core/autoconfig_negative_evidence_core.py'
   - 'packages/python/goldenmatch/tests/test_autoconfig_negative_evidence_core_parity.py'
+  - 'packages/python/goldenmatch/goldenmatch/core/autoconfig_exclusions_core.py'
+  - 'packages/python/goldenmatch/goldenmatch/core/quality_exclusions.py'
+  - 'packages/python/goldenmatch/tests/test_autoconfig_exclusions_core_parity.py'
   # suggest-core: the native ext exposes the config-suggestion kernel
   # (suggest_config) via PyO3. The default-pipeline healer surface +
   # the artifacts-in adapter are wired into dedupe_df, so a change to

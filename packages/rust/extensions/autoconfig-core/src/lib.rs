@@ -9,6 +9,7 @@
 //! records).
 pub mod classify;
 pub mod composite;
+pub mod exclusions;
 pub mod extrapolate;
 pub mod fields;
 pub mod negative_evidence;
@@ -49,3 +50,5 @@ pub use negative_evidence::{
     decide_negative_evidence, NeBlocking, NeColumn, NeField, NeInput, NeMatchkey, NeMatchkeyOut,
     NeOutput,
 };
+// M6 auto-config column exclusions (the six GoldenCheck preflight detectors)
+pub use exclusions::{decide_exclusions, ExclusionColumn, ExclusionsInput, ExclusionsOutput};

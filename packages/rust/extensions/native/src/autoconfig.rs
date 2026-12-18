@@ -154,3 +154,14 @@ pub fn autoconfig_decide_negative_evidence(input_json: &str) -> PyResult<String>
     serde_json::to_string(&decide_negative_evidence(&input))
         .map_err(|e| PyValueError::new_err(e.to_string()))
 }
+
+/// M6: the auto-config column-exclusion decision (the six GoldenCheck
+/// preflight detectors). JSON `ExclusionsInput` -> JSON `ExclusionsOutput`
+/// (`need` / `decided`).
+#[pyfunction]
+pub fn autoconfig_decide_exclusions(input_json: &str) -> PyResult<String> {
+    let input: goldenmatch_autoconfig_core::ExclusionsInput = serde_json::from_str(input_json)
+        .map_err(|e| PyValueError::new_err(format!("bad ExclusionsInput json: {e}")))?;
+    serde_json::to_string(&goldenmatch_autoconfig_core::decide_exclusions(&input))
+        .map_err(|e| PyValueError::new_err(e.to_string()))
+}
