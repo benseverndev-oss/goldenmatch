@@ -24,7 +24,7 @@ import {
   levenshteinSimilarity,
   damerauLevenshteinDistance,
 } from "./stringDistance.js";
-import { applyTransforms, soundex } from "./transforms.js";
+import { applyTransforms, applyTransformsColumn, soundex } from "./transforms.js";
 import { applyNegativeEvidence } from "./autoconfigNegativeEvidence.js";
 import { getScorerBackend, WASM_COVERED_SCORERS } from "./wasm/backend.js";
 import { areEquivalent, canonicalForm } from "./refdata/givenNames.js";
@@ -1311,10 +1311,11 @@ function getTransformedValues(
   rows: readonly Row[],
   field: MatchkeyField,
 ): (string | null)[] {
-  return rows.map((row) => {
-    const raw = asString(row[field.field]);
-    return applyTransforms(raw, field.transforms);
-  });
+  // Column-wise so a leading refdata transform is one kernel call per block.
+  return applyTransformsColumn(
+    rows.map((row) => asString(row[field.field])),
+    field.transforms,
+  );
 }
 
 // ---------------------------------------------------------------------------

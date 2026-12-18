@@ -141,6 +141,19 @@ pub fn score_matrix_impl(values: &[&str], scorer_id: u8) -> Vec<f64> {
 /// callers whose pairs are not a block's full NxN (one probe against N
 /// candidates, EM's random sample, negative evidence over scored pairs).
 /// Panics if the two sides differ in length (the TS caller guarantees it).
+/// The reference-data matchkey transforms (`legal_form_strip`,
+/// `address_normalize`) over a column, from their owner `transforms-core`
+/// (decision AC-4). The data is embedded in that crate, so nothing is injected.
+/// An unknown name returns `None` (the TS caller falls back to the pure port).
+pub fn refdata_transform_batch_impl(values: &[String], transform: &str) -> Option<Vec<String>> {
+    let f: fn(&str) -> String = match transform {
+        "legal_form_strip" => goldenmatch_transforms_core::legal_form_strip,
+        "address_normalize" => goldenmatch_transforms_core::address_normalize,
+        _ => return None,
+    };
+    Some(values.iter().map(|v| f(v)).collect())
+}
+
 pub fn score_pairs_impl(left: &[&str], right: &[&str], scorer_id: u8) -> Vec<f64> {
     assert_eq!(left.len(), right.len(), "score_pairs: unequal sides");
     left.iter()
@@ -333,7 +346,8 @@ mod tests {
 mod wasm {
     use super::{
         install_business_aliases, install_given_name_canonicals, install_legal_forms,
-        install_name_aliases, install_surname_idf, score_matrix_impl, score_pairs_impl,
+        install_name_aliases, install_surname_idf, refdata_transform_batch_impl, score_matrix_impl,
+        score_pairs_impl,
     };
     use wasm_bindgen::prelude::*;
 
@@ -394,6 +408,17 @@ mod wasm {
         canonicals: Vec<String>,
     ) {
         install_business_aliases(variants, surface_forms, canonicals);
+    }
+
+    /// `legal_form_strip` / `address_normalize` over a column (non-null values;
+    /// the TS caller keeps nulls out). Throws on an unknown transform name.
+    #[wasm_bindgen]
+    pub fn refdata_transform_batch(
+        values: Vec<String>,
+        transform: &str,
+    ) -> Result<Vec<String>, JsError> {
+        refdata_transform_batch_impl(&values, transform)
+            .ok_or_else(|| JsError::new(&format!("not a refdata transform: {transform}")))
     }
 
     /// Install the given-name canonical map for `alias_match` (id 8) from parallel

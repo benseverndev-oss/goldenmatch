@@ -594,6 +594,7 @@ dependencies = [
  "goldenmatch-sketch-core",
  "goldenmatch-suggest-core",
  "goldenmatch-survivorship-core",
+ "goldenmatch-transforms-core",
  "hmac",
  "numpy",
  "pyo3",
@@ -637,6 +638,18 @@ dependencies = [
 [[package]]
 name = "goldenmatch-survivorship-core"
 version = "0.1.0"
+
+[[package]]
+name = "goldenmatch-transforms-core"
+version = "0.1.0"
+dependencies = [
+ "goldenmatch-score-core",
+ "goldenphonetic-core",
+]
+
+[[package]]
+name = "goldenphonetic-core"
+version = "0.1.2"
 
 [[package]]
 name = "half"

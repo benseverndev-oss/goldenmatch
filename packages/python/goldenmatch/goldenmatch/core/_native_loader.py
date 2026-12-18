@@ -219,6 +219,11 @@ _COMPONENT_SYMBOLS: dict[str, tuple[str, ...]] = {
     # chunk of resolve clusters, owned by identity-core. Exact: integer input and
     # output, no floats. goldenmatch.identity.transitions holds the fallback.
     "identity": ("identity_decide_clusters",),
+    # refdata_transforms: the reference-data matchkey transforms
+    # (legal_form_strip / address_normalize), owned by transforms-core (AC-4).
+    # Exact: string in, string out, pinned to the pure-Python fallback by
+    # transforms-core/tests/fixtures/refdata_transforms_golden.json.
+    "refdata_transforms": ("refdata_transform_batch", "refdata_transform"),
 }
 
 # Components with a native symbol that is KNOWN to diverge from the Python

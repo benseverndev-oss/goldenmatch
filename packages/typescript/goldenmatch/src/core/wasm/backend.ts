@@ -171,6 +171,12 @@ export interface ScorerBackend {
     right: readonly string[],
     scorerName: string,
   ): Float64Array;
+  /**
+   * `legal_form_strip` / `address_normalize` over a column of non-null values,
+   * from their owner `transforms-core` (AC-4). Optional: an artifact built
+   * before it existed leaves the pure port in `refdata/refdataTransforms.ts`.
+   */
+  refdataTransformBatch?(values: readonly string[], transform: string): string[];
 }
 
 import { kernelSlot } from "../kernelSlot.js";

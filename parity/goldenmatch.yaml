@@ -307,14 +307,20 @@ scorers:
   # Every string/numeric scorer is kernel-single-sourced; python_only is empty.
   python_only: []
   ts_only: []
-# transforms surface (config.schemas.VALID_SIMPLE_TRANSFORMS <-> types.ts
-# VALID_TRANSFORMS). Currently in exact parity -- no declared deltas.
+# transforms surface (config.schemas.VALID_SIMPLE_TRANSFORMS + the bundled
+# refdata transforms owned by transforms-core <-> types.ts VALID_TRANSFORMS).
+# `legal_form_strip` / `address_normalize` (AC-4) run on both: Python through the
+# native wheel (pure fallback), TS through score-wasm (pure lean-core fallback),
+# one golden corpus (transforms-core/tests/fixtures/refdata_transforms_golden.json).
+# Currently in exact parity -- no declared deltas.
 transforms:
   shared:
+  - address_normalize
   - alpha_only
   - digits_only
   - first_token
   - last_token
+  - legal_form_strip
   - lowercase
   - metaphone
   - normalize_whitespace

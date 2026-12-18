@@ -50,5 +50,8 @@ export async function instantiateBackend(bytes: Uint8Array): Promise<ScorerBacke
   return scorerBackendFrom(
     (v, sep, id) => glue.score_matrix(v, sep, id),
     typeof pairs === "function" ? (l, r, sep, id) => pairs(l, r, sep, id) : undefined,
+    typeof glue.refdata_transform_batch === "function"
+      ? (v, t) => glue.refdata_transform_batch!(v, t)
+      : undefined,
   );
 }

@@ -13,10 +13,11 @@
  * The host measures, the core decides. Three facts cross as `need` replies,
  * each answered by `resolveFields` only when a column reaches it:
  *
- * - refdata packs: `surnames` / `given_names` are the TS refdata modules.
- *   `business`, `addresses` and `industries` answer no, because TS has no
- *   `legal_form_strip` / `address_normalize` / `naics_normalize` transform to
- *   run (decision AC-4); they turn on when those transforms are ported.
+ * - refdata packs: `surnames` / `given_names` are the TS refdata modules;
+ *   `business` and `addresses` answer yes because `legal_form_strip` /
+ *   `address_normalize` run on TS (transforms-core through score-wasm, else the
+ *   pure port, both with embedded data; AC-4). `industries` answers no until
+ *   `naics_normalize` has an owner TS can reach.
  * - the group-attribute demotion and the discriminative veto: both measure
  *   co-agreement over the frame (Python `autoconfig_discriminative.py`), which
  *   has no TS port yet, so TS answers "keep", the same fail-safe Python takes
@@ -28,6 +29,7 @@
 import { getAutoconfigWasmBackend } from "./autoconfigWasmBackend.js";
 import { isAvailable as givenNamesAvailable } from "./refdata/givenNames.js";
 import { isAvailable as surnamesAvailable } from "./refdata/surnames.js";
+import { refdataTransformsAvailable } from "./refdata/refdataTransforms.js";
 
 // ---------------------------------------------------------------------------
 // Wire types
@@ -553,6 +555,7 @@ export function decideFields(input: FieldsInputJson): FieldsOutputJson {
 function packAvailable(pack: string): boolean {
   if (pack === "surnames") return surnamesAvailable();
   if (pack === "given_names") return givenNamesAvailable();
+  if (pack === "business" || pack === "addresses") return refdataTransformsAvailable();
   return false;
 }
 

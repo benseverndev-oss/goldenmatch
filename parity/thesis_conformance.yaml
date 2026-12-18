@@ -897,9 +897,12 @@ weaknesses:
     # the frame) and attaches TF tables. Python routes there by default; TS
     # through autoconfig-wasm when enabled, else a pure port fixed toward
     # Python (the noise-aware and qgram routes now run on the TS default).
-    # Left in KNOWN: TS has no legal_form_strip / address_normalize, so it
-    # reports those packs absent (AC-4; person and company); product __color__
-    # is M10 (biblio title and product description converged with classify, M2).
+    # AC-4: legal_form_strip / address_normalize are transforms-core (Python
+    # through the native wheel, TS through score-wasm, pure fallbacks pinned to
+    # one golden corpus), so TS reports those packs present and company and
+    # person_small fields converge (person_medium: M5 composite name order).
+    # Left in KNOWN: product __color__ is M10 (biblio title and product
+    # description converged with classify, M2).
     # M5: the composite identity matchkeys (exact_identity / phonetic_identity /
     # exact_identity_name) are autoconfig-core (src/composite.rs). Python routes
     # through the native symbol by default; TS calls autoconfig-wasm (the batteries

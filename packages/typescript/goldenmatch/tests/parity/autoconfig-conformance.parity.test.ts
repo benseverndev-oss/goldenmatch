@@ -318,7 +318,6 @@ async function families(ds: Dataset): Promise<Families> {
 // Known divergences: family -> datasets that diverge, and why
 // ---------------------------------------------------------------------------
 
-const PERSON = ["person_small", "person_medium"];
 const KNOWN: Record<string, { reason: string; datasets: string[] }> = {
   // `classify` closed in M2: TS classifies with the core's classify_columns
   // (batteries default) or its pinned pure-TS port, over up to 1,000 sampled
@@ -332,11 +331,13 @@ const KNOWN: Record<string, { reason: string; datasets: string[] }> = {
   "v0.matchkeys.fields": {
     reason:
       "scorer choice converges (M4: one `decide_fields` owner; the noise-aware `jaro_winkler` " +
-      "upgrade and the `qgram` short-code route now run on TS too). What remains is not the " +
-      "decision: person and company lack `address_normalize` / `legal_form_strip` because TS has " +
-      "no such transforms and reports those refdata packs absent (AC-4); product lacks the " +
-      "domain-extracted `__color__` field (M10). Biblio converged with classify (M2)",
-    datasets: [...PERSON, "company_small", "product_small"],
+      "upgrade and the `qgram` short-code route now run on TS too). Biblio converged with " +
+      "classify (M2); company and person_small converged once `address_normalize` / " +
+      "`legal_form_strip` ran on TS (AC-4, transforms-core). What remains is not the decision: " +
+      "product lacks the domain-extracted `__color__` field (M10), and person_medium differs " +
+      "only in the M5 composite keys' name order (TS builds `exact_identity` / " +
+      "`phonetic_identity` as last_name, first_name, dob; Python as first_name, last_name, dob)",
+    datasets: ["person_medium", "product_small"],
   },
   "v0.matchkeys.weights": {
     reason:
@@ -364,10 +365,10 @@ const KNOWN: Record<string, { reason: string; datasets: string[] }> = {
   },
   "committed.matchkeys.fields": {
     reason:
-      "same as v0.matchkeys.fields (AC-4 transforms on person and company, domain on product); " +
+      "same as v0.matchkeys.fields (composite name order on person_medium, domain on product); " +
       "on product both engines now drop the excluded `description` (M6), leaving only the " +
       "domain-extracted `__color__` field (M10)",
-    datasets: [...PERSON, "company_small", "product_small"],
+    datasets: ["person_medium", "product_small"],
   },
   "committed.matchkeys.weights": {
     reason: "same as v0.matchkeys.weights",

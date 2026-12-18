@@ -62,6 +62,8 @@ function stripHonorifics(value: string): string | null {
 // Public API
 // ---------------------------------------------------------------------------
 
+import { REFDATA_TRANSFORMS, refdataTransform, refdataTransformColumn } from "./refdata/refdataTransforms.js";
+
 /** Apply a single named transform to a value. Returns null if input is null. */
 export function applyTransform(
   value: string | null,
@@ -109,9 +111,35 @@ export function applyTransform(
       // May return null (honorific-only value) -> applyTransforms
       // short-circuits and FS reads it as MISSING, not an empty agreement.
       return stripHonorifics(value);
+    case "legal_form_strip":
+    case "address_normalize":
+      // Owned by transforms-core (AC-4): the score-wasm kernel when registered,
+      // else the pure port. Prefer `applyTransformsColumn` for a whole column.
+      return refdataTransform(value, transform);
     default:
       return value;
   }
+}
+
+/**
+ * A chain over a whole column, identical to `applyTransforms` per value. A
+ * chain that starts with `legal_form_strip` / `address_normalize` (what
+ * auto-config emits) runs those in ONE kernel call each; they never turn a
+ * string into null, so the rest of the chain sees the same values.
+ */
+export function applyTransformsColumn(
+  values: readonly (string | null)[],
+  transforms: readonly string[],
+): (string | null)[] {
+  let i = 0;
+  let cur: (string | null)[] = [...values];
+  while (i < transforms.length && REFDATA_TRANSFORMS.has(transforms[i]!)) {
+    cur = refdataTransformColumn(cur, transforms[i]!);
+    i++;
+  }
+  if (i === transforms.length) return cur;
+  const rest = transforms.slice(i);
+  return cur.map((v) => applyTransforms(v, rest));
 }
 
 /** Apply a chain of transforms in order. */

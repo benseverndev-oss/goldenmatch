@@ -28,6 +28,7 @@ import {
   set_legal_forms,
   set_business_aliases,
   set_given_name_canonicals,
+  refdata_transform_batch,
 } from "./_wasm/scoreWasmBindings.js";
 import { SCORE_WASM_BASE64 } from "./_wasm/scoreWasmBytes.js";
 import { setScorerBackend } from "./wasm/backend.js";
@@ -69,6 +70,10 @@ export const scoreWasmBackend = scorerBackendFrom(
   (left, right, sep, id) => {
     ensureInit();
     return score_pairs(left, right, sep, id);
+  },
+  (values, transform) => {
+    ensureInit();
+    return refdata_transform_batch(values, transform);
   },
 );
 

@@ -82,6 +82,7 @@ export function set_business_aliases(
   canonicals: string[],
 ): void;
 export function set_given_name_canonicals(normalized: string[], canonicals: string[]): void;
+export function refdata_transform_batch(values: string[], transform: string): string[];
 export type SyncInitInput = BufferSource | WebAssembly.Module;
 export function initSync(
   module: { module: SyncInitInput } | SyncInitInput,

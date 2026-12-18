@@ -250,6 +250,8 @@ wasm_score:
   - 'packages/typescript/goldenmatch/src/core/scorer.ts'
   - 'packages/typescript/goldenmatch/tests/parity/wasm-scorer.test.ts'
   - 'packages/typescript/goldenmatch-wasm-runtime/**'
+  # score-wasm also carries transforms-core's refdata transforms (AC-4).
+  - 'packages/rust/extensions/transforms-core/**'
 analysis_wasm:
   - 'packages/rust/extensions/analysis-wasm/**'
   - 'packages/rust/extensions/analysis-core/**'
@@ -792,6 +794,11 @@ native:
   # media hashes via PyO3 (ADR 0022); a core change alters native
   # behavior, so re-run the native build + parity suite.
   - 'packages/rust/extensions/perceptual-core/**'
+  # transforms-core: the native ext exposes legal_form_strip / address_normalize
+  # (refdata_transform[_batch], AC-4) to the routed Python callers.
+  - 'packages/rust/extensions/transforms-core/**'
+  - 'packages/python/goldenmatch/goldenmatch/refdata/**'
+  - 'packages/python/goldenmatch/tests/test_refdata_transforms_kernel.py'
   - 'packages/python/goldenmatch/goldenmatch/core/perceptual.py'
   - 'packages/python/goldenmatch/tests/test_native_perceptual_parity.py'
   - 'packages/python/goldenmatch/goldenmatch/core/_native_loader.py'

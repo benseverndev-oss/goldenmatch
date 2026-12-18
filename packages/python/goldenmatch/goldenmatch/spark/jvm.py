@@ -116,11 +116,13 @@ def jvm_supports_strategy(strategy: str) -> bool:
 #: exists so a chain is refused on the DRIVER, at plan time, with the offending
 #: name in hand. Discovering it mid-job, after the plan is distributed, is
 #: strictly worse. ``bloom_filter`` (HMAC-keyed PPRL) and plugin transforms are
-#: absent on purpose, not pending.
+#: absent on purpose, not pending -- except the two reference-data transforms
+#: auto-config emits, whose owner is now transforms-core (AC-4).
 JVM_TRANSFORMS = frozenset({
     "lowercase", "uppercase", "strip", "strip_all", "soundex", "metaphone",
     "digits_only", "alpha_only", "normalize_whitespace", "token_sort",
     "first_token", "last_token", "strip_honorifics",
+    "legal_form_strip", "address_normalize",
 })
 
 
