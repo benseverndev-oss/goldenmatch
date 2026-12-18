@@ -3,9 +3,9 @@
 //! (`connected-components.parity.test.ts`) checks the same `graph_golden.json`,
 //! so Rust / Python-native / DuckDB / Postgres / TS all agree on the partition.
 //!
-//! `connected_components` returns groups in HashMap order; the partition is
-//! unique, so we canonicalize (members ascending, groups by min member) before
-//! comparing — exactly what every caller does.
+//! This test checks the PARTITION only, so it canonicalizes both sides (members
+//! ascending, groups by min member) before comparing. The kernel's own output
+//! order is pinned by `cc_order_is_canonical_on_adversarial_inputs` in lib.rs.
 
 use goldenmatch_graph_core::connected_components;
 
