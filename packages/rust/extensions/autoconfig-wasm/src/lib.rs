@@ -181,3 +181,24 @@ pub fn autoconfig_decide_exclusions(input_json: &str) -> Result<String, JsError>
     serde_json::to_string(&goldenmatch_autoconfig_core::decide_exclusions(&input))
         .map_err(|e| JsError::new(&e.to_string()))
 }
+
+/// M7: the blocking builder, two-phase. JSON `BlockingInput` -> JSON
+/// `BlockingOutput` (`need` / `decided`). Same core call as the native shim.
+#[wasm_bindgen]
+pub fn autoconfig_decide_blocking(input_json: &str) -> Result<String, JsError> {
+    let input: goldenmatch_autoconfig_core::BlockingInput = serde_json::from_str(input_json)
+        .map_err(|e| JsError::new(&format!("bad BlockingInput json: {e}")))?;
+    serde_json::to_string(&goldenmatch_autoconfig_core::decide_blocking(&input))
+        .map_err(|e| JsError::new(&e.to_string()))
+}
+
+/// M7: the adaptive and learned-blocking promotions after the builder.
+#[wasm_bindgen]
+pub fn autoconfig_decide_blocking_promotion(input_json: &str) -> Result<String, JsError> {
+    let input: goldenmatch_autoconfig_core::PromotionInput = serde_json::from_str(input_json)
+        .map_err(|e| JsError::new(&format!("bad PromotionInput json: {e}")))?;
+    serde_json::to_string(&goldenmatch_autoconfig_core::decide_blocking_promotion(
+        &input,
+    ))
+    .map_err(|e| JsError::new(&e.to_string()))
+}

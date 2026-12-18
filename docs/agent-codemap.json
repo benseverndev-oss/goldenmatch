@@ -4,7 +4,7 @@
   "packages": {
     "goldenmatch": {
       "root": "packages/python/goldenmatch/goldenmatch",
-      "module_count": 497,
+      "module_count": 498,
       "modules": [
         {
           "module": "goldenmatch",
@@ -1947,6 +1947,7 @@
             "_always_agreeing_blocking_fields",
             "_anchor_coblock_overlap",
             "_anchor_n_unique",
+            "_apply_blocking_promotion_core",
             "_apply_exact_stats",
             "_arrow_to_polars_dtype_spelling",
             "_auto_build_lsh_config",
@@ -1955,6 +1956,7 @@
             "_best_sketch_column",
             "_blocking_pairs_per_row_budget",
             "_bound_probabilistic_blocking_pairs",
+            "_build_blocking_pure",
             "_build_composite_matchkeys",
             "_build_composite_matchkeys_pure",
             "_build_compound_blocking",
@@ -2075,6 +2077,7 @@
             "goldenmatch.config.schemas",
             "goldenmatch.core._native_loader",
             "goldenmatch.core._profile_helpers",
+            "goldenmatch.core.autoconfig_blocking_core",
             "goldenmatch.core.autoconfig_composite_core",
             "goldenmatch.core.autoconfig_controller",
             "goldenmatch.core.autoconfig_fields_core",
@@ -2110,6 +2113,32 @@
             "goldenmatch.distributed._utils",
             "goldenmatch.refdata.autoconfig_hooks",
             "goldenmatch.utils.transforms"
+          ]
+        },
+        {
+          "module": "goldenmatch.core.autoconfig_blocking_core",
+          "file": "packages/python/goldenmatch/goldenmatch/core/autoconfig_blocking_core.py",
+          "purpose": "Route the auto-config blocking builder through ``autoconfig-core``.",
+          "defines": [
+            "_Measurer",
+            "_emit_logs",
+            "_kernel",
+            "_payload",
+            "blocking_core_enabled",
+            "blocking_knobs",
+            "column_inputs",
+            "decide_blocking",
+            "decide_promotion",
+            "promotion_core_enabled",
+            "resolve_blocking"
+          ],
+          "imports": [
+            "goldenmatch.config.schemas",
+            "goldenmatch.core._native_loader",
+            "goldenmatch.core.autoconfig",
+            "goldenmatch.core.blocking_candidates",
+            "goldenmatch.core.blocking_union_core",
+            "goldenmatch.core.frame"
           ]
         },
         {

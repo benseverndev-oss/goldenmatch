@@ -932,6 +932,13 @@ weaknesses:
     # Python routes there by default; TS (which ran no detectors) runs them in
     # autoConfigureRowsIterate through autoconfig-wasm when enabled, else a pure
     # port. committed.exclusions and sparse_person committed.blocking closed.
+    # M7 (Python half): build_blocking is autoconfig-core decide_blocking, a
+    # multi-round "core asks, host measures" protocol (null rates, group-bys,
+    # coverage, joint cardinality, the LLM key suggestion), plus
+    # decide_blocking_promotion (adaptive / learned). Python routes there by
+    # default and keeps _build_blocking_pure; 433 vectors replay in Rust and
+    # Python. The autoconfig-wasm exports exist; TS routing, the pure-TS port
+    # and the KNOWN blocking shrink are the M7 TS follow-up PR.
     detail: >-
       autoconfig-core owns plan, classify, extrapolation, floors and the strong-ID blocking
       union. The decisions that most change match results (build_matchkeys scorer choice,
@@ -959,6 +966,9 @@ weaknesses:
       - packages/rust/extensions/autoconfig-core/src/exclusions.rs
       - packages/typescript/goldenmatch/src/core/autoconfigExclusionsCore.ts
       - packages/typescript/goldenmatch/tests/parity/autoconfig-exclusions-core.parity.test.ts
+      - packages/rust/extensions/autoconfig-core/src/blocking.rs
+      - packages/python/goldenmatch/goldenmatch/core/autoconfig_blocking_core.py
+      - packages/python/goldenmatch/tests/test_autoconfig_blocking_core_parity.py
       - packages/python/goldenmatch/scripts/emit_autoconfig_conformance.py
       - packages/typescript/goldenmatch/tests/parity/autoconfig-conformance.parity.test.ts
       - packages/typescript/goldenmatch/src/core/autoconfigClassify.ts

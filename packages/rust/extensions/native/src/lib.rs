@@ -246,6 +246,12 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
         autoconfig::autoconfig_decide_exclusions,
         m
     )?)?;
+    // M7 auto-config blocking builder (two-phase) and its promotions
+    m.add_function(wrap_pyfunction!(autoconfig::autoconfig_decide_blocking, m)?)?;
+    m.add_function(wrap_pyfunction!(
+        autoconfig::autoconfig_decide_blocking_promotion,
+        m
+    )?)?;
     m.add_function(wrap_pyfunction!(suggest::suggest_config, m)?)?;
     m.add_function(wrap_pyfunction!(documents::documents_schema_validate, m)?)?;
     m.add_function(wrap_pyfunction!(
