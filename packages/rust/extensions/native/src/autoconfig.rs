@@ -127,3 +127,17 @@ pub fn autoconfig_decide_fields(input_json: &str) -> PyResult<String> {
         .map_err(|e| PyValueError::new_err(format!("bad FieldsInput json: {e}")))?;
     serde_json::to_string(&decide_fields(&input)).map_err(|e| PyValueError::new_err(e.to_string()))
 }
+
+// M5: composite identity matchkeys (`autoconfig-core/src/composite.rs`).
+use goldenmatch_autoconfig_core::{decide_composite_matchkeys, CompositeInput};
+
+/// M5: the composite exact matchkeys `build_matchkeys` ORs in (`exact_identity`,
+/// `phonetic_identity`, `exact_identity_name`). JSON `CompositeInput` -> JSON
+/// array of `{name, type, fields: [{field, transforms}]}`.
+#[pyfunction]
+pub fn autoconfig_decide_composite_matchkeys(input_json: &str) -> PyResult<String> {
+    let input: CompositeInput = serde_json::from_str(input_json)
+        .map_err(|e| PyValueError::new_err(format!("bad CompositeInput json: {e}")))?;
+    serde_json::to_string(&decide_composite_matchkeys(&input))
+        .map_err(|e| PyValueError::new_err(e.to_string()))
+}

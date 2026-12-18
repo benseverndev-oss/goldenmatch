@@ -231,6 +231,11 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(autoconfig::autoconfig_pick_committed, m)?)?;
     m.add_function(wrap_pyfunction!(autoconfig::autoconfig_profile_health, m)?)?;
     m.add_function(wrap_pyfunction!(autoconfig::autoconfig_decide_fields, m)?)?;
+    // M5 composite identity matchkeys
+    m.add_function(wrap_pyfunction!(
+        autoconfig::autoconfig_decide_composite_matchkeys,
+        m
+    )?)?;
     m.add_function(wrap_pyfunction!(suggest::suggest_config, m)?)?;
     m.add_function(wrap_pyfunction!(documents::documents_schema_validate, m)?)?;
     m.add_function(wrap_pyfunction!(

@@ -147,3 +147,15 @@ pub fn autoconfig_decide_fields(input_json: &str) -> Result<String, JsError> {
     serde_json::to_string(&goldenmatch_autoconfig_core::decide_fields(&input))
         .map_err(|e| JsError::new(&e.to_string()))
 }
+
+/// M5: the composite identity matchkeys (`decide_composite_matchkeys`).
+/// JSON `CompositeInput` -> JSON array of `{name, type, fields}`.
+#[wasm_bindgen]
+pub fn autoconfig_decide_composite_matchkeys(input_json: &str) -> Result<String, JsError> {
+    let input: goldenmatch_autoconfig_core::CompositeInput = serde_json::from_str(input_json)
+        .map_err(|e| JsError::new(&format!("bad CompositeInput json: {e}")))?;
+    serde_json::to_string(&goldenmatch_autoconfig_core::decide_composite_matchkeys(
+        &input,
+    ))
+    .map_err(|e| JsError::new(&e.to_string()))
+}

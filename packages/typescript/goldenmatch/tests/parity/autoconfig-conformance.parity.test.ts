@@ -19,10 +19,11 @@
  * Two modes, each with its own exact ratchet. `pure` is the lean default (no
  * wasm; the TS rule table is the fallback). `wasm` registers the opt-in
  * autoconfig wasm backend (`enableAutoconfigWasm()`, decision D4), which routes
- * the classifier, the strong-id union and (M3) the controller's refit / stop /
- * commit / health decisions through the shared Rust core, so the controller
- * runs Python's full `DEFAULT_RULES`. `KNOWN_WASM` lists only the families
- * whose datasets differ from `KNOWN` in that mode.
+ * the classifier, the strong-id union, (M3) the controller's refit / stop /
+ * commit / health decisions, (M4) the field decision and (M5) the composite
+ * identity matchkeys through the shared Rust core, so the controller runs
+ * Python's full `DEFAULT_RULES`. `KNOWN_WASM` lists only the families whose
+ * datasets differ from `KNOWN` in that mode.
  *
  * Determinism clamp, mirrored from the emitter: the controller's wall-clock
  * budget is lifted, so a slow runner cannot turn a `green` stop into a
@@ -320,10 +321,9 @@ const KNOWN: Record<string, { reason: string; datasets: string[] }> = {
   },
   "v0.matchkeys.set": {
     reason:
-      "Python adds composite exact matchkeys TS never builds: `exact_identity` (first+last+dob; " +
-      "venue+year on biblio), `phonetic_identity` (soundex names + dob), and the product domain " +
-      "extractor's `domain_exact_model` / `domain_exact_model_norm`",
-    datasets: [...PERSON, "biblio_small", "product_small"],
+      "the product domain extractor's `domain_exact_model` / `domain_exact_model_norm` (M10). " +
+      "The person / biblio composites (`exact_identity`, `phonetic_identity`) closed with M5",
+    datasets: ["product_small"],
   },
   "v0.matchkeys.fields": {
     reason:
@@ -371,7 +371,7 @@ const KNOWN: Record<string, { reason: string; datasets: string[] }> = {
   },
   "committed.matchkeys.set": {
     reason: "same as v0.matchkeys.set (the controller does not add or remove these)",
-    datasets: [...PERSON, "biblio_small", "product_small"],
+    datasets: ["product_small"],
   },
   "committed.matchkeys.fields": {
     reason:
@@ -467,6 +467,9 @@ const KNOWN_WASM: Record<string, { reason: string; datasets: string[] }> = {
     reason: "as KNOWN minus id-heavy (v0.blocking converges there)",
     datasets: ["person_medium", "company_small", "biblio_small", "product_small", "sparse_person"],
   },
+  // controller.health / stop_reason on biblio_small converged in this mode with
+  // M5: with the `exact_identity` (venue+year) composite the TS run rolls up RED
+  // and stops `policy_satisfied`, as Python does, so those rows now match KNOWN.
 };
 
 const MODES = [

@@ -29,6 +29,7 @@ import {
   autoconfig_pick_committed,
   autoconfig_profile_health,
   autoconfig_decide_fields,
+  autoconfig_decide_composite_matchkeys,
 } from "./_wasm/autoconfigWasmBindings.js";
 import { AUTOCONFIG_WASM_BASE64 } from "./_wasm/autoconfigWasmBytes.js";
 import type {
@@ -557,12 +558,19 @@ export function finalizeStrongIdUnion(
 // the runtime-loaded score-wasm backend).
 // ---------------------------------------------------------------------------
 
+/** M5 `decide_composite_matchkeys`: JSON `CompositeInput` -> JSON matchkey array. */
+export function decideCompositeMatchkeysRawJson(inputJson: string): string {
+  ensureInit();
+  return autoconfig_decide_composite_matchkeys(inputJson);
+}
+
 /**
  * Enable the shared wasm decision core for `applyPlannerRules`, the column
  * classifier, the strong-id blocking union (`blockingUnion.ts`) and the
  * auto-config controller's refit / stop / commit / health decisions
- * (`autoconfigRefitCore.ts`, which then runs Python's full `DEFAULT_RULES`) and
- * the matchkey field decision (`autoconfigFieldsCore.ts`, M4). After this
+ * (`autoconfigRefitCore.ts`, which then runs Python's full `DEFAULT_RULES`),
+ * the matchkey field decision (`autoconfigFieldsCore.ts`, M4) and the
+ * composite identity matchkeys (`autoconfigCompositeCore.ts`, M5). After this
  * call, auto-config planning is byte-parity with Python/Rust. Pure-TS stays the default until this is called;
  * `disableAutoconfigWasm()` reverts.
  */
@@ -578,6 +586,7 @@ export function enableAutoconfigWasm(): void {
     pickCommittedJson: pickCommittedRawJson,
     profileHealthJson: profileHealthRawJson,
     decideFieldsJson: decideFieldsRawJson,
+    decideCompositeMatchkeysJson: decideCompositeMatchkeysRawJson,
   });
 }
 

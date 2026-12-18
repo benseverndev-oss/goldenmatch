@@ -27,6 +27,7 @@ import { tryStrongIdUnion } from "./blockingUnionMeasure.js";
 import { detectDomain } from "./domain.js";
 import { preflight, ConfigValidationError } from "./autoconfigVerify.js";
 import { resolveFields, type FieldColumnJson } from "./autoconfigFieldsCore.js";
+import { buildCompositeMatchkeys } from "./autoconfigCompositeCore.js";
 
 // ---------------------------------------------------------------------------
 // Options
@@ -190,7 +191,7 @@ export function classifyColumn(profile: ColumnProfile): ClassifiedKind {
 // Heuristic builders
 // ---------------------------------------------------------------------------
 
-/** TS classifier kind -> the Python `col_type` the field decision keys on. */
+/** TS classifier kind -> the Python `col_type` the field and composite decisions key on. */
 function fieldColTypeFor(kind: ClassifiedKind): string {
   switch (kind) {
     case "id":
@@ -450,7 +451,20 @@ export function autoConfigureRows(
     }
   }
 
-  const matchkeys: MatchkeyConfig[] = [...exactKeys];
+  // Composite identity matchkeys (name + date anchor), OR'd after the
+  // single-field exact keys as Python's build_matchkeys does (M5:
+  // autoconfig-core owns the decision; see autoconfigCompositeCore.ts). It
+  // reads the column profiles only, not the field decision above.
+  const composites = buildCompositeMatchkeys(
+    profiles.map((p) => ({
+      name: p.name,
+      col_type: fieldColTypeFor(classifyColumn(p)),
+      null_rate: p.nullRate,
+      cardinality_ratio: p.cardinalityRatio,
+    })),
+    rows,
+  );
+  const matchkeys: MatchkeyConfig[] = [...exactKeys, ...composites];
   if (weighted) matchkeys.push(weighted);
 
   const blocking = buildBlocking(profiles, rows);

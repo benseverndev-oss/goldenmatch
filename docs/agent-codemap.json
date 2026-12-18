@@ -4,7 +4,7 @@
   "packages": {
     "goldenmatch": {
       "root": "packages/python/goldenmatch/goldenmatch",
-      "module_count": 494,
+      "module_count": 495,
       "modules": [
         {
           "module": "goldenmatch",
@@ -1946,6 +1946,7 @@
             "_add_atomic_name_soundex_blocking",
             "_always_agreeing_blocking_fields",
             "_anchor_coblock_overlap",
+            "_anchor_n_unique",
             "_apply_exact_stats",
             "_arrow_to_polars_dtype_spelling",
             "_auto_build_lsh_config",
@@ -1954,6 +1955,8 @@
             "_best_sketch_column",
             "_blocking_pairs_per_row_budget",
             "_bound_probabilistic_blocking_pairs",
+            "_build_composite_matchkeys",
+            "_build_composite_matchkeys_pure",
             "_build_compound_blocking",
             "_build_strong_identifier_union",
             "_call_llm_for_blocking",
@@ -2072,6 +2075,7 @@
             "goldenmatch.config.schemas",
             "goldenmatch.core._native_loader",
             "goldenmatch.core._profile_helpers",
+            "goldenmatch.core.autoconfig_composite_core",
             "goldenmatch.core.autoconfig_controller",
             "goldenmatch.core.autoconfig_fields_core",
             "goldenmatch.core.autoconfig_memory",
@@ -2118,6 +2122,24 @@
           ],
           "imports": [
             "goldenmatch.core.memory.store"
+          ]
+        },
+        {
+          "module": "goldenmatch.core.autoconfig_composite_core",
+          "file": "packages/python/goldenmatch/goldenmatch/core/autoconfig_composite_core.py",
+          "purpose": "Route the composite identity matchkeys through ``autoconfig-core``.",
+          "defines": [
+            "_NotRouted",
+            "_anchor_n_unique",
+            "_kernel",
+            "composite_input",
+            "core_composite_matchkeys",
+            "to_matchkeys"
+          ],
+          "imports": [
+            "goldenmatch.config.schemas",
+            "goldenmatch.core._native_loader",
+            "goldenmatch.core.autoconfig"
           ]
         },
         {

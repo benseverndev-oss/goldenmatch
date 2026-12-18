@@ -1891,6 +1891,151 @@ def _log_skipped_exact(kind: str, column: str, reason: str) -> None:
     # multi_source_phone: recorded in the aggregate warning only, as before.
 
 
+def _anchor_n_unique(p: ColumnProfile, df: Any) -> int | None:
+    """Host measurement for the composite phonetic-anchor test (#510): distinct
+    values of ``p`` on the sample frame, or None when there is no frame or the
+    frame lacks the column (the caller then falls back to the cardinality ratio).
+
+    Shared by the pure path and the autoconfig-core shim so both measure the
+    same thing. The membership test is on the frame as passed, kept exactly as
+    it was before M5 (an Arrow frame answers False and takes the ratio
+    fallback); see ``scripts/check_frame_engine_safety.py``.
+    """
+    if df is not None and p.name in df.columns:
+        return int(df[p.name].n_unique())
+    return None
+
+
+def _build_composite_matchkeys(
+    profiles: list[ColumnProfile], df: Any = None,
+) -> list[MatchkeyConfig]:
+    """The composite identity matchkeys (``exact_identity``, ``phonetic_identity``,
+    ``exact_identity_name``), in append order.
+
+    Routed through ``autoconfig-core`` (``decide_composite_matchkeys``, migration
+    M5) when the native kernel carries it; ``_build_composite_matchkeys_pure`` stays
+    the pure-Python reference behind ``GOLDENMATCH_NATIVE=0``. The host measures
+    the one frame fact the decision reads (the sample ``n_unique`` of each date
+    column). The decision reads column profiles only, never the per-field scorer
+    choice.
+    """
+    from goldenmatch.core.autoconfig_composite_core import (
+        NOT_ROUTED,
+        core_composite_matchkeys,
+    )
+
+    routed = core_composite_matchkeys(profiles, df)
+    if routed is not NOT_ROUTED:
+        return cast("list[MatchkeyConfig]", routed)
+    return _build_composite_matchkeys_pure(profiles, df)
+
+
+def _build_composite_matchkeys_pure(
+    profiles: list[ColumnProfile], df: Any = None,
+) -> list[MatchkeyConfig]:
+    """Pure-Python reference for :func:`_build_composite_matchkeys`."""
+    out: list[MatchkeyConfig] = []
+
+    # Composite "strong identity" matchkey (NCVR recall fix).
+    # Individual name/year columns rarely clear the cardinality>=0.5 exact gate
+    # (and year is blocking-only), so person data degrades to a single weighted
+    # matchkey that averages every field — one corrupted field (e.g. an
+    # abbreviated address) then sinks an otherwise-clean true pair. Their
+    # COMBINATION is highly unique, so an exact matchkey on name+dob recovers
+    # those pairs WITHOUT loosening any fuzzy scorer (keeps DQbench precision).
+    # Matchkeys are OR'd, so this only adds candidate pairs.
+    _name_fields = sorted(
+        [p for p in profiles if p.col_type == "name" and p.null_rate < 0.3],
+        key=lambda p: p.cardinality_ratio, reverse=True,
+    )[:2]
+    _date_fields = [
+        p for p in profiles
+        if p.col_type in ("year", "date") and p.null_rate < 0.3
+    ]
+    # Gate on a DOB/year anchor: a name+date combination is a real identity
+    # signal, but names ALONE collide heavily (measured on DQbench tier3:
+    # first+last keys pile up to max-group-13 / 85% of rows in multi-record
+    # groups, vs name+DOB on NCVR at max-group-4). Requiring a date anchor
+    # keeps the composite from manufacturing false merges on name-collision
+    # -heavy / adversarial data that has no DOB to disambiguate.
+    if len(_name_fields) >= 1 and len(_date_fields) >= 1:
+        composite_fields = [
+            MatchkeyField(field=p.name, transforms=["lowercase", "strip"])
+            for p in (_name_fields + _date_fields)
+        ]
+        out.append(MatchkeyConfig(
+            name="exact_identity",
+            type="exact",
+            fields=composite_fields,
+        ))
+        # Phonetic sibling (#491 heuristic path): same name+DOB composite but
+        # with a `soundex` transform on the name fields, so phonetically-equal
+        # spellings (Smith/Smyth, Catherine/Katherine) that the EXACT composite
+        # misses still match — provided the DOB anchor agrees. name-only soundex
+        # keys collide far too much to be an identity claim, but soundex(name)+DOB
+        # stays specific (adversarial data without a DOB gets neither composite).
+        # OR'd in, so it only adds candidate pairs.
+        #
+        # SCALE GATE (#510): require a SPECIFIC anchor (enough distinct values),
+        # not just a date-typed one. soundex collapses the name's cardinality to a
+        # bounded code space, so anchoring on a low-cardinality YEAR (~65-130
+        # distinct values) leaves soundex(name)+year non-specific. The spurious
+        # cross-cluster matches it manufactures grow like n_rows^2 / selectivity,
+        # so on a year anchor it stays invisible on a small sample but DEGRADES
+        # PRECISION and explodes soundex block sizes (-> OOM) as the dataset grows
+        # (#510 audit: phonetic+year precision fell 0.91->0.82 over 1K->1M and
+        # OOM'd at 25M). A full DOB stays specific. The name classifier labels a
+        # year column "date" too (the column name matches the date pattern), so
+        # col_type alone can't tell year from DOB -- gate on the anchor's distinct
+        # count (via the sample df; cardinality_ratio fallback when df is None).
+        # The EXACT-name composite above is unaffected (real names stay specific);
+        # year-anchored data still gets exact_identity + the fuzzy matchkey, just
+        # not the unscalable soundex identity claim.
+        def _anchor_specific(p: ColumnProfile) -> bool:
+            n_unique = _anchor_n_unique(p, df)
+            if n_unique is not None:
+                return n_unique >= 150
+            return p.cardinality_ratio >= 0.2  # sample year ~0.05, DOB ~0.5+
+        _phonetic_anchor = [p for p in _date_fields if _anchor_specific(p)]
+        if _phonetic_anchor:
+            phonetic_fields = [
+                MatchkeyField(field=p.name, transforms=["lowercase", "strip", "soundex"])
+                for p in _name_fields
+            ] + [
+                MatchkeyField(field=p.name, transforms=["lowercase", "strip"])
+                for p in _phonetic_anchor
+            ]
+            out.append(MatchkeyConfig(
+                name="phonetic_identity",
+                type="exact",
+                fields=phonetic_fields,
+            ))
+
+    # Dual-composite: also emit a name+DOB composite keyed on person-name-PATTERN
+    # columns (given_name/surname/first/last) when they exist and differ from the
+    # cardinality pick above. The data classifier sometimes mislabels address
+    # columns as col_type="name" (Febrl3: address_1/address_2 outrank the real
+    # names by cardinality), so the cardinality composite can key on addresses.
+    # Different datasets corrupt different fields (Febrl3 mangles names, NCVR
+    # mangles addresses), so anchoring on BOTH field-sets means a true pair clean
+    # on EITHER matches. Same DOB gate; OR'd, so it only adds candidate pairs.
+    _pattern_name_fields = sorted(
+        [p for p in profiles if p.null_rate < 0.3 and _classify_by_name(p.name) == "name"],
+        key=lambda p: p.cardinality_ratio, reverse=True,
+    )[:2]
+    if (_date_fields and _pattern_name_fields
+            and {p.name for p in _pattern_name_fields} != {p.name for p in _name_fields}):
+        out.append(MatchkeyConfig(
+            name="exact_identity_name",
+            type="exact",
+            fields=[
+                MatchkeyField(field=p.name, transforms=["lowercase", "strip"])
+                for p in (_pattern_name_fields + _date_fields)
+            ],
+        ))
+    return out
+
+
 def build_matchkeys(
     profiles: list[ColumnProfile], df: pl.DataFrame | None = None,
     *, multi_source: bool = False,
@@ -1976,102 +2121,10 @@ def build_matchkeys(
                 )],
             ))
 
-    # Composite "strong identity" matchkey (NCVR recall fix).
-    # Individual name/year columns rarely clear the cardinality>=0.5 exact gate
-    # (and year is blocking-only), so person data degrades to a single weighted
-    # matchkey that averages every field — one corrupted field (e.g. an
-    # abbreviated address) then sinks an otherwise-clean true pair. Their
-    # COMBINATION is highly unique, so an exact matchkey on name+dob recovers
-    # those pairs WITHOUT loosening any fuzzy scorer (keeps DQbench precision).
-    # Matchkeys are OR'd, so this only adds candidate pairs.
-    _name_fields = sorted(
-        [p for p in profiles if p.col_type == "name" and p.null_rate < 0.3],
-        key=lambda p: p.cardinality_ratio, reverse=True,
-    )[:2]
-    _date_fields = [
-        p for p in profiles
-        if p.col_type in ("year", "date") and p.null_rate < 0.3
-    ]
-    # Gate on a DOB/year anchor: a name+date combination is a real identity
-    # signal, but names ALONE collide heavily (measured on DQbench tier3:
-    # first+last keys pile up to max-group-13 / 85% of rows in multi-record
-    # groups, vs name+DOB on NCVR at max-group-4). Requiring a date anchor
-    # keeps the composite from manufacturing false merges on name-collision
-    # -heavy / adversarial data that has no DOB to disambiguate.
-    if len(_name_fields) >= 1 and len(_date_fields) >= 1:
-        composite_fields = [
-            MatchkeyField(field=p.name, transforms=["lowercase", "strip"])
-            for p in (_name_fields + _date_fields)
-        ]
-        matchkeys.append(MatchkeyConfig(
-            name="exact_identity",
-            type="exact",
-            fields=composite_fields,
-        ))
-        # Phonetic sibling (#491 heuristic path): same name+DOB composite but
-        # with a `soundex` transform on the name fields, so phonetically-equal
-        # spellings (Smith/Smyth, Catherine/Katherine) that the EXACT composite
-        # misses still match — provided the DOB anchor agrees. name-only soundex
-        # keys collide far too much to be an identity claim, but soundex(name)+DOB
-        # stays specific (adversarial data without a DOB gets neither composite).
-        # OR'd in, so it only adds candidate pairs.
-        #
-        # SCALE GATE (#510): require a SPECIFIC anchor (enough distinct values),
-        # not just a date-typed one. soundex collapses the name's cardinality to a
-        # bounded code space, so anchoring on a low-cardinality YEAR (~65-130
-        # distinct values) leaves soundex(name)+year non-specific. The spurious
-        # cross-cluster matches it manufactures grow like n_rows^2 / selectivity,
-        # so on a year anchor it stays invisible on a small sample but DEGRADES
-        # PRECISION and explodes soundex block sizes (-> OOM) as the dataset grows
-        # (#510 audit: phonetic+year precision fell 0.91->0.82 over 1K->1M and
-        # OOM'd at 25M). A full DOB stays specific. The name classifier labels a
-        # year column "date" too (the column name matches the date pattern), so
-        # col_type alone can't tell year from DOB -- gate on the anchor's distinct
-        # count (via the sample df; cardinality_ratio fallback when df is None).
-        # The EXACT-name composite above is unaffected (real names stay specific);
-        # year-anchored data still gets exact_identity + the fuzzy matchkey, just
-        # not the unscalable soundex identity claim.
-        def _anchor_specific(p: ColumnProfile) -> bool:
-            if df is not None and p.name in df.columns:
-                return int(df[p.name].n_unique()) >= 150
-            return p.cardinality_ratio >= 0.2  # sample year ~0.05, DOB ~0.5+
-        _phonetic_anchor = [p for p in _date_fields if _anchor_specific(p)]
-        if _phonetic_anchor:
-            phonetic_fields = [
-                MatchkeyField(field=p.name, transforms=["lowercase", "strip", "soundex"])
-                for p in _name_fields
-            ] + [
-                MatchkeyField(field=p.name, transforms=["lowercase", "strip"])
-                for p in _phonetic_anchor
-            ]
-            matchkeys.append(MatchkeyConfig(
-                name="phonetic_identity",
-                type="exact",
-                fields=phonetic_fields,
-            ))
-
-    # Dual-composite: also emit a name+DOB composite keyed on person-name-PATTERN
-    # columns (given_name/surname/first/last) when they exist and differ from the
-    # cardinality pick above. The data classifier sometimes mislabels address
-    # columns as col_type="name" (Febrl3: address_1/address_2 outrank the real
-    # names by cardinality), so the cardinality composite can key on addresses.
-    # Different datasets corrupt different fields (Febrl3 mangles names, NCVR
-    # mangles addresses), so anchoring on BOTH field-sets means a true pair clean
-    # on EITHER matches. Same DOB gate; OR'd, so it only adds candidate pairs.
-    _pattern_name_fields = sorted(
-        [p for p in profiles if p.null_rate < 0.3 and _classify_by_name(p.name) == "name"],
-        key=lambda p: p.cardinality_ratio, reverse=True,
-    )[:2]
-    if (_date_fields and _pattern_name_fields
-            and {p.name for p in _pattern_name_fields} != {p.name for p in _name_fields}):
-        matchkeys.append(MatchkeyConfig(
-            name="exact_identity_name",
-            type="exact",
-            fields=[
-                MatchkeyField(field=p.name, transforms=["lowercase", "strip"])
-                for p in (_pattern_name_fields + _date_fields)
-            ],
-        ))
+    # Composite identity matchkeys (name + date anchor), OR'd after the
+    # single-field exact keys. Owned by autoconfig-core (M5); the pure path
+    # is the reference and the GOLDENMATCH_NATIVE=0 fallback.
+    matchkeys.extend(_build_composite_matchkeys(profiles, df))
 
     # Weighted matchkey from fuzzy fields: the core's final list (description
     # columns' record_embedding appended, truncated to the field budget, then
