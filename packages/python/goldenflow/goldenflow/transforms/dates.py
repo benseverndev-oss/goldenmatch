@@ -45,6 +45,7 @@ from datetime import date, datetime, timedelta
 from goldenflow._polars_lazy import pl
 from goldenflow.core._native_loader import native_enabled, native_module
 from goldenflow.transforms import register_transform
+from goldenflow.transforms._native import _text_series
 
 # DETERMINISTIC fill policy anchor (kept as documentation + a stable import for
 # tests): date fields absent from the input fill to month/day = 1, time =
@@ -392,19 +393,14 @@ def _is_text(series: pl.Series) -> bool:
 
 
 def _as_text(series: pl.Series) -> pl.Series:
-    """The column as the strings goldenflow-core parses. A numeric column (an
-    integer year column, the common case) is read as its integer strings, so a
-    float year ``1995.0`` reads ``"1995"`` (``cast(Int64, strict=False)`` first, as
-    the old numeric shortcut did); any other non-text dtype uses ``cast(Utf8)``.
-    Before this a numeric column skipped the kernel: ``date_iso8601`` formatted
-    it as ``"{n}-01-01"`` for any n (``0-01-01``, ``95-01-01``, ``12345-01-01``)
-    where the core passes ``"0"`` / ``"95"`` / ``"12345"`` through, and the other
-    date transforms raised on the numbers."""
-    if _is_text(series):
-        return series
-    if series.dtype.is_numeric():
-        return series.cast(pl.Int64, strict=False).cast(pl.Utf8)
-    return series.cast(pl.Utf8)
+    """The column as the strings goldenflow-core parses: its canonical text form
+    (``_text_series``, the form ``transform()`` reads too). A whole float year
+    ``1995.0`` reads ``"1995"`` (an int column's form); any other float keeps its
+    float string (``2001.5`` -> ``"2001.5"``, passed through, where this used to
+    truncate it to the year 2001, and ``1e20`` -> ``"1e20"``, where the Int64 cast
+    made it null); a Datetime reads ``"2024-01-02 03:04:05"``, which the core
+    parses, not Polars' ``"... 03:04:05.000000"``, which it does not."""
+    return _text_series(series)
 
 
 def _kernel_str_series(series: pl.Series, name: str) -> pl.Series | None:

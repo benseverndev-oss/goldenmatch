@@ -21,14 +21,59 @@ from goldenflow.core._native_loader import native_enabled, native_module
 _DEFAULT_REGION = "US"
 
 
-def _as_str_series(s: pl.Series) -> pl.Series:
-    """Ensure a Utf8 series for the Arrow bridge. An all-null column (or a
-    single ``[None]``) is Null-dtype in Polars, and ``.to_arrow()`` on it yields
-    a Null Arrow array the kernels reject (``expected an Arrow Utf8 or LargeUtf8
-    array``). Cast to Utf8 (null-preserving) so the native path handles nulls the
-    same way the pure-Python fallback does. Utf8 input is returned unchanged to
-    keep the round-trip zero-copy."""
+# See goldenflow.engine.columnar._WHOLE_FLOAT_MAX.
+_WHOLE_FLOAT_MAX = 2**53
+
+
+def _text_series(s: pl.Series) -> pl.Series:
+    """The canonical text form of a column, as a STRING op reads it: the Series
+    twin of ``goldenflow.engine.columnar._text_form`` (``transform()``'s form), so
+    ``transform_df`` and ``transform()`` hand goldenflow-core the same strings.
+
+    Utf8 is returned unchanged (zero-copy). A whole finite float below 2**53
+    reads as its integer string (``1995.0`` -> ``"1995"``); any other float as its
+    Polars float string (``"2001.5"``), never truncated. A Datetime reads as
+    Python's ``str(datetime)`` (``"2024-01-02 03:04:05"``, a fraction only when
+    non-zero), not Polars' ``cast(Utf8)`` (``"2024-01-02 03:04:05.000000"``, which
+    the core's date parser does not read). Anything else is ``cast(Utf8)``: ints,
+    ``"true"``/``"false"``, ISO dates, and a Null column (all-null), which the
+    kernels would reject as a Null Arrow array."""
+    dtype = s.dtype
+    if dtype == pl.Utf8:
+        return s
+    if dtype.is_float():
+        f = s.cast(pl.Float64)
+        whole = f.is_finite() & (f.round(0) == f) & (f.abs() < _WHOLE_FLOAT_MAX)
+        as_int = f.cast(pl.Int64, strict=False).cast(pl.Utf8)
+        return pl.select(
+            pl.when(whole.fill_null(False)).then(as_int).otherwise(f.cast(pl.Utf8))
+        ).to_series().alias(s.name)
+    if dtype == pl.Datetime:
+        if getattr(dtype, "time_zone", None) is None:
+            # str(datetime), vectorized: the microseconds only when non-zero.
+            base = s.dt.strftime("%Y-%m-%d %H:%M:%S")
+            frac = s.dt.microsecond().cast(pl.Utf8).str.zfill(6)
+            return pl.select(
+                pl.when(s.dt.microsecond() != 0).then(base + "." + frac).otherwise(base)
+            ).to_series().alias(s.name)
+        # An aware datetime prints its offset ("+00:00"): Python's own str().
+        return pl.Series(
+            s.name, [None if v is None else str(v) for v in s.to_list()], dtype=pl.Utf8
+        )
+    return s.cast(pl.Utf8)
+
+
+def _cast_str_series(s: pl.Series) -> pl.Series:
+    """Polars' ``cast(Utf8)`` (Utf8 unchanged), for the number parsers. An
+    all-null column is Null-dtype, whose ``.to_arrow()`` the kernels reject."""
     return s if s.dtype == pl.Utf8 else s.cast(pl.Utf8)
+
+
+def _as_str_series(s: pl.Series) -> pl.Series:
+    """Ensure a Utf8 series for the Arrow bridge, in the canonical text form
+    (``_text_series``). Utf8 input is returned unchanged to keep the round-trip
+    zero-copy."""
+    return _text_series(s)
 
 
 def _kernel_runner(attr: str) -> Callable[[pl.Series], pl.Series] | None:
@@ -144,9 +189,12 @@ def _str_kernel_runner(component: str, attr: str) -> Callable[[pl.Series], pl.Se
     except ImportError:
         return None
     func = getattr(nm, attr)
+    # The numeric component's parsers read Polars' cast(Utf8) form, as in
+    # _numeric_kernel_runner; every other kernel reads the text form.
+    as_str = _cast_str_series if component == "numeric" else _as_str_series
 
     def run(s: pl.Series) -> pl.Series:
-        return pl.from_arrow(func(_as_str_series(s).to_arrow()))
+        return pl.from_arrow(func(as_str(s).to_arrow()))
 
     return run
 
@@ -968,7 +1016,11 @@ def _numeric_kernel_runner(attr: str) -> Callable[[pl.Series], pl.Series] | None
     func = getattr(nm, attr)
 
     def run(s: pl.Series) -> pl.Series:
-        return pl.from_arrow(func(_as_str_series(s).to_arrow()))
+        # A number parser reads Polars' cast(Utf8) form ("-0.0", "1995.0"), as
+        # transform()'s numeric chain does (_stringify_for_column), not the text
+        # form a string op reads: the parse is what matters, and "-0.0" keeps
+        # the zero's sign.
+        return pl.from_arrow(func(_cast_str_series(s).to_arrow()))
 
     return run
 

@@ -453,7 +453,11 @@ Still open:
   `phone_digits` output split (~31 ms per 1M values), and the Python survivorship
   per-cluster path (+6.5%, #3451).
 - Found on the way, now fixed (`fix/goldenflow-date-and-transform-errors`): the Python
-  date paths and `transform()` error handling. Still open from that work: on a FLOAT
-  column `transform()` reads `1995.0` as the string `"1995.0"` (not a date) while
-  `transform_df` reads it as the year 1995, and a DATETIME column stringifies
-  differently on the two engines.
+  date paths and `transform()` error handling. Its follow-up is fixed too
+  (`fix/goldenflow-float-datetime-text`): a non-text column reaches a string op
+  through one canonical text form on every engine (`_text_form` /
+  `_text_series`, goldenflow-js `String(v)` / `dateText`). A whole float reads as
+  its integer (`1995.0` -> `"1995"`, a year), any other float as its float string
+  (no longer truncated or nulled by `transform_df`), and a datetime as
+  `str(datetime)`, which goldenflow-core parses. Number parsers keep Polars'
+  `cast(Utf8)` form.

@@ -41,6 +41,55 @@ class TransformResult:
     manifest: Manifest
 
 
+# Ops that never rewrite their source column (merge_name appends full_name,
+# initial_expand only flags rows): transform() leaves the source as it was, so
+# the Polars engine puts the original column back after the op reads its text.
+_KEEPS_SOURCE = frozenset({"merge_name", "initial_expand"})
+
+
+# goldenflow-core's numeric chain: the number parsers and the f64 array ops.
+# They read numbers (Polars' cast(Utf8) form for a parser), not the text form.
+# Static, so the Polars engine reads a column the same way with or without the
+# native module; test_text_form pins it to native-flow's columnar_numeric_ready.
+NUMERIC_CHAIN_OPS = frozenset({
+    "currency_strip", "percentage_normalize", "comma_decimal", "to_integer",
+    "scientific_to_decimal", "roman_to_int", "ordinal_to_int", "fraction_to_decimal",
+    "round", "clamp", "abs_value", "fill_zero",
+})
+
+
+def _reads_text(name: str, params: list[str]) -> bool:
+    """False for an op of the numeric chain, which reads numbers; True for every
+    other op, which reads strings."""
+    return name not in NUMERIC_CHAIN_OPS
+
+
+def _render_after(series: pl.Series, name: str, params: list[str]) -> pl.Series:
+    """An op's output column as its manifest record shows it: the text form
+    after a string op (identity for its Utf8 output), Polars' ``cast(Utf8)``
+    after a numeric-chain op."""
+    if series.dtype == pl.Utf8 or not _reads_text(name, params):
+        return series.cast(pl.Utf8)
+    from goldenflow.transforms._native import _text_series
+
+    return _text_series(series)
+
+
+def _before_text(series: pl.Series, name: str, params: list[str]) -> pl.Series:
+    """``series`` rendered as the strings op ``name`` reads, for its manifest
+    record: the canonical text form (``_text_series``) for a string op, as
+    transform() records it, and Polars' ``cast(Utf8)`` for a numeric-chain op
+    (whose records come from those strings in every engine). Identity for a
+    Utf8 column either way."""
+    if series.dtype == pl.Utf8:
+        return series
+    if not _reads_text(name, params):
+        return series.cast(pl.Utf8)
+    from goldenflow.transforms._native import _text_series
+
+    return _text_series(series)
+
+
 class TransformEngine:
     def __init__(self, config: GoldenFlowConfig | None = None):
         self.config = config or GoldenFlowConfig()
@@ -367,8 +416,22 @@ class TransformEngine:
         stage wrapper can clamp around the actual work without adding
         indentation to the existing logic. The transform DISPATCH (expr / series /
         dataframe) is the remaining Polars coupling, reached via ``frame.native``."""
-        before_sample = frame.column(column).head(3).cast(pl.Utf8).to_list()
+        # The before side is the column as this op reads it: a string op reads a
+        # non-text column's text form (``_text_series``: 1995.0 -> "1995", a
+        # datetime without Polars' ".000000"), as transform() records it; a
+        # number parser reads Polars' cast(Utf8) form.
+        before_text = _before_text(frame.column(column), info.name, params)
+        before_sample = before_text.head(3).to_list()
         total_rows = frame.height
+        source = None
+        if before_text.dtype != frame.dtype(column) and _reads_text(info.name, params):
+            # A string op reads the column's text form, as it does in transform():
+            # an op that leaves a value alone returns that string, not the float
+            # or datetime it started as. An op that never rewrites its source
+            # (_KEEPS_SOURCE) reads the text too, and the source is put back.
+            if info.name in _KEEPS_SOURCE:
+                source = frame.column(column)
+            frame = frame.with_column(column, before_text)
 
         try:
             if info.mode == "expr":
@@ -394,13 +457,16 @@ class TransformEngine:
                             )
                 new_frame = frame.with_column(column, new_series)
 
-            after_sample = new_frame.column(column).head(3).cast(pl.Utf8).to_list()
+            if source is not None:
+                new_frame = new_frame.with_column(column, source)
+            # The after side renders like the before side: a source a string op
+            # left as a float (merge_name) compares as its text form, unchanged.
+            after_text = _render_after(new_frame.column(column), info.name, params)
+            after_sample = after_text.head(3).to_list()
 
             # Count affected rows
             try:
-                changed = (
-                    frame.column(column).cast(pl.Utf8) != new_frame.column(column).cast(pl.Utf8)
-                ).sum()
+                changed = (before_text != after_text).sum()
             except Exception:
                 changed = total_rows
 

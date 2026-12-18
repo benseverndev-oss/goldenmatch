@@ -31,7 +31,29 @@ export function toColumnValue(v: unknown): ColumnValue {
   if (typeof v === "string") return v;
   if (typeof v === "number") return v;
   if (typeof v === "boolean") return v;
+  if (v instanceof Date) return dateText(v);
   return String(v);
+}
+
+const pad = (n: number, w: number): string => String(n).padStart(w, "0");
+
+/**
+ * A `Date` as the text a string op reads: `"YYYY-MM-DD HH:MM:SS"` in UTC, with
+ * `".ffffff"` only when the milliseconds are non-zero. It is the canonical text
+ * form Python goldenflow gives a datetime cell (`str(datetime)`) and the form
+ * goldenflow-core's date parser reads. `String(date)` was the local-time
+ * `"Tue Jan 02 2024 03:04:05 GMT+0000 (...)"`, which depends on the machine's
+ * time zone and which no date transform parses. An invalid Date stays
+ * `String(date)` (`"Invalid Date"`).
+ */
+export function dateText(d: Date): string {
+  const t = d.getTime();
+  if (Number.isNaN(t)) return String(d);
+  const base =
+    `${pad(d.getUTCFullYear(), 4)}-${pad(d.getUTCMonth() + 1, 2)}-${pad(d.getUTCDate(), 2)} ` +
+    `${pad(d.getUTCHours(), 2)}:${pad(d.getUTCMinutes(), 2)}:${pad(d.getUTCSeconds(), 2)}`;
+  const ms = d.getUTCMilliseconds();
+  return ms === 0 ? base : `${base}.${pad(ms, 3)}000`;
 }
 
 /** Mulberry32 seedable PRNG (NOT Mersenne Twister — results differ from Python). */
