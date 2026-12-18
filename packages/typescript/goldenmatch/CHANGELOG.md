@@ -4,6 +4,19 @@ All notable changes to goldenmatch-js are documented in this file.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follows [Semantic Versioning](https://semver.org/) (strict after v1.0.0).
 
+## [2.2.0](https://github.com/benseverndev-oss/goldenmatch/compare/goldenmatch-js-v2.1.1...goldenmatch-js-v2.2.0) (2026-12-18)
+
+
+### Features
+
+* **goldenmatch-js:** route auto-config refit decisions through autoconfig-core (M3, TS half) ([#3529](https://github.com/benseverndev-oss/goldenmatch/issues/3529)) ([7c76a35](https://github.com/benseverndev-oss/goldenmatch/commit/7c76a3562fa5c2d2747180fab070447e64e4f944))
+
+
+### Performance
+
+* **graph-core:** dense-index union-find for connected components ([#3532](https://github.com/benseverndev-oss/goldenmatch/issues/3532)) ([73c1349](https://github.com/benseverndev-oss/goldenmatch/commit/73c1349985fbe95998b2c728d2d3750e22354352))
+* **survivorship:** move value encoding off the host in Python and TS ([#3530](https://github.com/benseverndev-oss/goldenmatch/issues/3530)) ([4395d26](https://github.com/benseverndev-oss/goldenmatch/commit/4395d26a843a36a733e6c6bc5b11c073555d92ea))
+
 ## [2.1.1](https://github.com/benseverndev-oss/goldenmatch/compare/goldenmatch-js-v2.1.0...goldenmatch-js-v2.1.1) (2026-12-17)
 
 
