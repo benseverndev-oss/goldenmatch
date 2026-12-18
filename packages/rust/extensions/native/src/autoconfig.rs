@@ -165,3 +165,25 @@ pub fn autoconfig_decide_exclusions(input_json: &str) -> PyResult<String> {
     serde_json::to_string(&goldenmatch_autoconfig_core::decide_exclusions(&input))
         .map_err(|e| PyValueError::new_err(e.to_string()))
 }
+
+/// M7: the blocking builder, two-phase. JSON `BlockingInput` -> JSON
+/// `BlockingOutput` (`need` the candidate measurements / `decided`).
+#[pyfunction]
+pub fn autoconfig_decide_blocking(input_json: &str) -> PyResult<String> {
+    let input: goldenmatch_autoconfig_core::BlockingInput = serde_json::from_str(input_json)
+        .map_err(|e| PyValueError::new_err(format!("bad BlockingInput json: {e}")))?;
+    serde_json::to_string(&goldenmatch_autoconfig_core::decide_blocking(&input))
+        .map_err(|e| PyValueError::new_err(e.to_string()))
+}
+
+/// M7: the adaptive and learned-blocking promotions after the builder.
+/// JSON `PromotionInput` -> JSON `PromotionOutput`.
+#[pyfunction]
+pub fn autoconfig_decide_blocking_promotion(input_json: &str) -> PyResult<String> {
+    let input: goldenmatch_autoconfig_core::PromotionInput = serde_json::from_str(input_json)
+        .map_err(|e| PyValueError::new_err(format!("bad PromotionInput json: {e}")))?;
+    serde_json::to_string(&goldenmatch_autoconfig_core::decide_blocking_promotion(
+        &input,
+    ))
+    .map_err(|e| PyValueError::new_err(e.to_string()))
+}

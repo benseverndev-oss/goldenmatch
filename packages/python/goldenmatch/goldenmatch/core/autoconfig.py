@@ -3838,6 +3838,32 @@ def build_blocking(
 ) -> BlockingConfig:
     """Generate blocking config from column profiles.
 
+    M7: the decision runs in ``autoconfig-core`` (``decide_blocking``, two
+    phases: the core names the candidate keys, this host measures them on
+    ``df``, the core decides) when the native kernel is available; otherwise
+    the pure-Python builder below. Same arguments, same config either way. See
+    ``autoconfig_blocking_core``.
+    """
+    from goldenmatch.core.autoconfig_blocking_core import (
+        blocking_core_enabled,
+        resolve_blocking,
+    )
+
+    if profiles and blocking_core_enabled():
+        return resolve_blocking(profiles, df, llm_provider, n_rows_full=n_rows_full)
+    return _build_blocking_pure(profiles, df, llm_provider, n_rows_full=n_rows_full)
+
+
+def _build_blocking_pure(
+    profiles: list[ColumnProfile],
+    df: pl.DataFrame,
+    llm_provider: str | None = None,
+    *,
+    n_rows_full: int | None = None,
+) -> BlockingConfig:
+    """Generate blocking config from column profiles (the pure-Python builder;
+    the reference ``autoconfig-core::decide_blocking`` is held to).
+
     Args:
         profiles: per-column profiles from ``profile_columns``.
         df: the (typically sample) frame.
@@ -4650,6 +4676,50 @@ def _maybe_promote_blocking_to_adaptive(
     if blocking.strategy != "static":
         return blocking
     return blocking.model_copy(update={"strategy": "adaptive"})
+
+
+def _apply_blocking_promotion_core(
+    blocking: BlockingConfig,
+    profiles: list[ColumnProfile],
+    *,
+    n_rows: int,
+    total_rows: int,
+) -> BlockingConfig:
+    """Apply ``autoconfig-core::decide_blocking_promotion`` exactly as the pure
+    path applies its two steps (``model_copy`` for adaptive, attribute writes for
+    learned), with the same log lines."""
+    from goldenmatch.core.autoconfig_blocking_core import decide_promotion
+
+    out = decide_promotion(blocking, profiles, n_rows=n_rows, total_rows=total_rows)
+    if out["adaptive"]:
+        blocking = blocking.model_copy(update={"strategy": "adaptive"})
+    if out["kept"] == "strong_id_union":
+        logger.info(
+            "Keeping the strong-identifier blocking UNION at %d rows; learned "
+            "blocking under-blocks this null-sparse multi-source shape (see "
+            "#1316).",
+            total_rows,
+        )
+    elif out["kept"] == "no_keys":
+        logger.info(
+            "Keeping key-less %s blocking at %d rows; learned blocking needs "
+            "blocking keys to sample on.",
+            blocking.strategy,
+            total_rows,
+        )
+    elif out["learned"] is not None:
+        learned = out["learned"]
+        blocking.strategy = "learned"
+        blocking.learned_sample_size = int(learned["learned_sample_size"])
+        blocking.learned_min_recall = learned["learned_min_recall"]
+        blocking.skip_oversized = True
+        blocking.max_block_size = int(learned["max_block_size"])
+        logger.info(
+            "Upgraded to learned blocking (dataset has %d rows, sample_size=%d, "
+            "max_block_size=%d)",
+            total_rows, blocking.learned_sample_size, blocking.max_block_size,
+        )
+    return blocking
 
 
 def _maybe_prune_blocking_passes(
@@ -5608,10 +5678,22 @@ def _legacy_auto_configure_v0(  # pyright: ignore[reportUnusedFunction]  # kept 
     # At 1M+ rows, swap static blocking for adaptive so blocker.py's
     # _sub_block / _auto_split_block paths bound oversized buckets at
     # runtime. No-op for multi_pass / canopy / ann / learned / sorted_neighborhood.
-    blocking = _maybe_promote_blocking_to_adaptive(blocking, _tf(df).height)
+    # M7: with the native kernel, both promotions (adaptive here, learned below)
+    # are one `decide_blocking_promotion` call after the prune; the prune only
+    # touches multi_pass passes and adaptive only a static strategy, so the
+    # order does not change the result.
+    from goldenmatch.core.autoconfig_blocking_core import promotion_core_enabled
+
+    _promote_via_core = blocking is not None and promotion_core_enabled()
+    if not _promote_via_core:
+        blocking = _maybe_promote_blocking_to_adaptive(blocking, _tf(df).height)
     # Opt-in (GOLDENMATCH_BLOCKING_PRUNE_PASSES=1): drop redundant/all-noise
     # multi-pass passes by likely-match yield.
     blocking = _maybe_prune_blocking_passes(blocking, df)
+    if _promote_via_core and blocking is not None:
+        blocking = _apply_blocking_promotion_core(
+            blocking, profiles, n_rows=_tf(df).height, total_rows=total_rows,
+        )
     # ── Data-driven strategy selection ──
 
     # 1. Learned blocking for large datasets.
@@ -5626,7 +5708,7 @@ def _legacy_auto_configure_v0(  # pyright: ignore[reportUnusedFunction]  # kept 
     #
     #   b) enough rows to amortize training cost — below 50K, static or
     #      multi_pass blocking is usually faster and comparable in quality.
-    if blocking is not None and total_rows >= 50_000:
+    if blocking is not None and total_rows >= 50_000 and not _promote_via_core:
         # #1316: a #1207 strong-identifier UNION is purpose-built for null-sparse
         # multi-source strong-id data. Forcing learned blocking here DISCARDS it
         # and under-blocks catastrophically -- measured on the #1207 shape at 50K,

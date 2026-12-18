@@ -7,6 +7,7 @@
 //! written for machine readers) and
 //! <https://github.com/benseverndev-oss/goldenmatch> (source, issues, design
 //! records).
+pub mod blocking;
 pub mod classify;
 pub mod composite;
 pub mod exclusions;
@@ -52,3 +53,8 @@ pub use negative_evidence::{
 };
 // M6 auto-config column exclusions (the six GoldenCheck preflight detectors)
 pub use exclusions::{decide_exclusions, ExclusionColumn, ExclusionsInput, ExclusionsOutput};
+// M7 the blocking builder, two-phase (`v0.blocking`, `committed.blocking`)
+pub use blocking::{
+    decide_blocking, decide_blocking_promotion, BlockingColumn, BlockingInput, BlockingKnobs,
+    BlockingOutput, MeasureRequest, PromotionInput, PromotionOutput,
+};

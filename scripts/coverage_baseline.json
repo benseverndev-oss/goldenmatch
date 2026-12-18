@@ -418,6 +418,10 @@
       "rate": 0.9137,
       "statements": 2318
     },
+    "goldenmatch/core/autoconfig_blocking_core.py": {
+      "rate": 0.7068,
+      "statements": 133
+    },
     "goldenmatch/core/autoconfig_cluster_threshold_tuner.py": {
       "rate": 0.9831,
       "statements": 59
