@@ -40,6 +40,7 @@ import { DEFAULT_RULES_V1_7_V1_8 } from "../../src/core/autoconfigRules.js";
 import { complexityHealth } from "../../src/core/complexityProfile.js";
 import { profileRows } from "../../src/core/profiler.js";
 import { enableAutoconfigWasm } from "../../src/core/autoconfigWasm.js";
+import { applyAutoconfigExclusions } from "../../src/core/autoconfigExclusionsCore.js";
 import { disableAutoconfigWasm } from "../../src/core/autoconfigWasmBackend.js";
 import type { GoldenMatchConfig, MatchkeyConfig, Row } from "../../src/core/types.js";
 
@@ -242,12 +243,14 @@ function configFamilies(prefix: string, py: Config | null, ts: Config | null, ou
 }
 
 async function tsCommitted(rows: Row[]) {
-  // autoConfigureRowsIterate, with the wall-clock budget lifted (see header).
+  // autoConfigureRowsIterate, with the wall-clock budget lifted (see header):
+  // the M6 exclusions first, then the controller on the remaining columns.
+  const { rows: candidates, exclusions } = applyAutoconfigExclusions(rows);
   const controller = new AutoConfigController({
     policy: new HeuristicRefitPolicy(DEFAULT_RULES_V1_7_V1_8),
     budget: makeControllerBudget({ maxSeconds: Number.POSITIVE_INFINITY }),
   });
-  return controller.run(rows);
+  return { run: await controller.run(candidates), exclusions };
 }
 
 async function families(ds: Dataset): Promise<Families> {
@@ -285,8 +288,10 @@ async function families(ds: Dataset): Promise<Families> {
   let tsC: Config | null = null;
   let tsRefused: string | null = null;
   let ctrl: Controller | null = null;
+  let tsExclusions: string[] = [];
   try {
-    const run = await tsCommitted(rows);
+    const { run, exclusions } = await tsCommitted(rows);
+    tsExclusions = exclusions.map((e) => e.column).sort();
     tsC = tsConfig(run.committedConfig);
     ctrl = {
       health: complexityHealth(run.profile),
@@ -298,8 +303,8 @@ async function families(ds: Dataset): Promise<Families> {
     tsRefused = (e as Error).name;
   }
   out.set("committed.refused", { python: exp.committed.refused, ts: tsRefused });
-  // TS runs no GoldenCheck column-exclusion detectors.
-  out.set("committed.exclusions", { python: exp.committed.exclusions, ts: [] });
+  // M6: both engines run the GoldenCheck exclusion detectors (autoconfig-core).
+  out.set("committed.exclusions", { python: exp.committed.exclusions, ts: tsExclusions });
   configFamilies("committed", exp.committed.config && pyConfig(exp.committed.config), tsC, out);
   const pc = exp.committed.controller;
   out.set("controller.health", { python: pc?.health ?? null, ts: ctrl?.health ?? null });
@@ -353,12 +358,6 @@ const KNOWN: Record<string, { reason: string; datasets: string[] }> = {
       "sees the core's column types and keeps `account_no` as Python does)",
     datasets: ["person_medium", "company_small", "biblio_small", "product_small"],
   },
-  "committed.exclusions": {
-    reason:
-      "TS runs no GoldenCheck auto-config exclusion detectors; Python drops `state` " +
-      "(person, company, sparse) and `description` (product) before configuring",
-    datasets: [...PERSON, "company_small", "product_small", "sparse_person"],
-  },
   "committed.matchkeys.set": {
     reason: "same as v0.matchkeys.set (the controller does not add or remove these)",
     datasets: ["product_small"],
@@ -366,7 +365,8 @@ const KNOWN: Record<string, { reason: string; datasets: string[] }> = {
   "committed.matchkeys.fields": {
     reason:
       "same as v0.matchkeys.fields (AC-4 transforms on person and company, domain on product); " +
-      "on product Python's committed config also drops the excluded `description` field (M6)",
+      "on product both engines now drop the excluded `description` (M6), leaving only the " +
+      "domain-extracted `__color__` field (M10)",
     datasets: [...PERSON, "company_small", "product_small"],
   },
   "committed.matchkeys.weights": {
@@ -390,9 +390,9 @@ const KNOWN: Record<string, { reason: string; datasets: string[] }> = {
   },
   "committed.blocking": {
     reason:
-      "v0.blocking carried through, plus Python's `state` exclusion removing the last_name+state " +
-      "pass on sparse_person",
-    datasets: ["person_medium", "company_small", "biblio_small", "product_small", "sparse_person"],
+      "v0.blocking carried through (sparse_person converged in M6: TS now excludes `state` too, " +
+      "so neither engine builds the last_name+state pass)",
+    datasets: ["person_medium", "company_small", "biblio_small", "product_small"],
   },
   "controller.health": {
     reason:

@@ -171,3 +171,13 @@ pub fn autoconfig_decide_negative_evidence(input_json: &str) -> Result<String, J
     ))
     .map_err(|e| JsError::new(&e.to_string()))
 }
+
+/// M6: the auto-config column-exclusion decision. JSON `ExclusionsInput` ->
+/// JSON `ExclusionsOutput` (`need` / `decided`). Same core call as the native shim.
+#[wasm_bindgen]
+pub fn autoconfig_decide_exclusions(input_json: &str) -> Result<String, JsError> {
+    let input: goldenmatch_autoconfig_core::ExclusionsInput = serde_json::from_str(input_json)
+        .map_err(|e| JsError::new(&format!("bad ExclusionsInput json: {e}")))?;
+    serde_json::to_string(&goldenmatch_autoconfig_core::decide_exclusions(&input))
+        .map_err(|e| JsError::new(&e.to_string()))
+}

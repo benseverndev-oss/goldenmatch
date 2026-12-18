@@ -72,6 +72,12 @@ export interface AutoconfigWasmBackend {
    * without this method it runs its pure-TS port.
    */
   decideNegativeEvidenceJson?(inputJson: string): string;
+  /**
+   * M6: the auto-config column-exclusion decision (`autoconfig-core/src/exclusions.rs`),
+   * JSON in / JSON out. Optional for the older-copy reason above: without it,
+   * `autoconfigExclusionsCore.ts` runs its pure-TS port.
+   */
+  decideExclusionsJson?(inputJson: string): string;
 }
 
 const _slot = kernelSlot<AutoconfigWasmBackend>("autoconfig");

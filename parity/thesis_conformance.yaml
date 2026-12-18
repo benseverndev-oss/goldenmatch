@@ -925,6 +925,13 @@ weaknesses:
     # batteries default), else a pure-TS port of the Rust on goldenmatch/core, which gained the row-key and
     # numeric-id gates. committed.negative_evidence stays in KNOWN for
     # person_medium: the divergence is the blocking key (closes with M7).
+    # M6: the six GoldenCheck exclusion detectors and their force-include /
+    # force-exclude / skip overrides are autoconfig-core decide_exclusions. The
+    # host measures each column the core asks for (profile + 1,000-value head
+    # sample) and folds #858 source-correlated columns into force_exclude.
+    # Python routes there by default; TS (which ran no detectors) runs them in
+    # autoConfigureRowsIterate through autoconfig-wasm when enabled, else a pure
+    # port. committed.exclusions and sparse_person committed.blocking closed.
     detail: >-
       autoconfig-core owns plan, classify, extrapolation, floors and the strong-ID blocking
       union. The decisions that most change match results (build_matchkeys scorer choice,
@@ -949,6 +956,9 @@ weaknesses:
       - packages/rust/extensions/autoconfig-core/src/negative_evidence.rs
       - packages/typescript/goldenmatch/src/core/autoconfigNegativeEvidenceCore.ts
       - packages/typescript/goldenmatch/tests/parity/autoconfig-negative-evidence-core.parity.test.ts
+      - packages/rust/extensions/autoconfig-core/src/exclusions.rs
+      - packages/typescript/goldenmatch/src/core/autoconfigExclusionsCore.ts
+      - packages/typescript/goldenmatch/tests/parity/autoconfig-exclusions-core.parity.test.ts
       - packages/python/goldenmatch/scripts/emit_autoconfig_conformance.py
       - packages/typescript/goldenmatch/tests/parity/autoconfig-conformance.parity.test.ts
       - packages/typescript/goldenmatch/src/core/autoconfigClassify.ts

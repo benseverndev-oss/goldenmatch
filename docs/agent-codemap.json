@@ -4,7 +4,7 @@
   "packages": {
     "goldenmatch": {
       "root": "packages/python/goldenmatch/goldenmatch",
-      "module_count": 496,
+      "module_count": 497,
       "modules": [
         {
           "module": "goldenmatch",
@@ -2231,6 +2231,25 @@
           "imports": [
             "goldenmatch._polars_lazy",
             "goldenmatch.core.frame"
+          ]
+        },
+        {
+          "module": "goldenmatch.core.autoconfig_exclusions_core",
+          "file": "packages/python/goldenmatch/goldenmatch/core/autoconfig_exclusions_core.py",
+          "purpose": "Route the auto-config column-exclusion decision through ``autoconfig-core``.",
+          "defines": [
+            "_finite",
+            "_kernel",
+            "_scanned",
+            "decide_exclusions",
+            "decide_exclusions_pure",
+            "measure_column",
+            "resolve_exclusions"
+          ],
+          "imports": [
+            "goldenmatch.core._native_loader",
+            "goldenmatch.core.frame",
+            "goldenmatch.core.quality_exclusions"
           ]
         },
         {
@@ -4735,7 +4754,7 @@
           ],
           "imports": [
             "goldenmatch._polars_lazy",
-            "goldenmatch.core.frame"
+            "goldenmatch.core.autoconfig_exclusions_core"
           ]
         },
         {

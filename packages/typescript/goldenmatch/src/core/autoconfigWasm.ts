@@ -31,6 +31,7 @@ import {
   autoconfig_decide_fields,
   autoconfig_decide_composite_matchkeys,
   autoconfig_decide_negative_evidence,
+  autoconfig_decide_exclusions,
 } from "./_wasm/autoconfigWasmBindings.js";
 import { AUTOCONFIG_WASM_BASE64 } from "./_wasm/autoconfigWasmBytes.js";
 import type {
@@ -570,13 +571,22 @@ export function decideNegativeEvidenceRawJson(inputJson: string): string {
   return autoconfig_decide_negative_evidence(inputJson);
 }
 
+/** M6 `decide_exclusions`: JSON `ExclusionsInput` -> JSON `ExclusionsOutput`
+ *  (`need` / `decided`), the payload `autoconfigExclusionsCore.ts` builds and
+ *  Python's `autoconfig_exclusions_core.py` sends. */
+export function decideExclusionsRawJson(inputJson: string): string {
+  ensureInit();
+  return autoconfig_decide_exclusions(inputJson);
+}
+
 /**
  * Route `applyPlannerRules`, the column classifier (`profileRows`), the
  * strong-id blocking union (`blockingUnion.ts`), the auto-config controller's
  * refit / stop / commit / health decisions (`autoconfigRefitCore.ts`), the
  * matchkey field decision (`autoconfigFieldsCore.ts`, M4), the composite
- * identity matchkeys (`autoconfigCompositeCore.ts`, M5) and the negative-evidence
- * gate (`autoconfigNegativeEvidenceCore.ts`, M8) through the shared wasm
+ * identity matchkeys (`autoconfigCompositeCore.ts`, M5), the negative-evidence
+ * gate (`autoconfigNegativeEvidenceCore.ts`, M8) and the column exclusions
+ * (`autoconfigExclusionsCore.ts`, M6) through the shared wasm
  * core, so auto-config decides as Python does. Idempotent; the wasm compiles on
  * the first kernel call, not here, so registering it is free. The batteries
  * `goldenmatch` entry registers it by default; from `goldenmatch/core`, call
@@ -595,6 +605,7 @@ export function enableAutoconfigWasm(): void {
     decideFieldsJson: decideFieldsRawJson,
     decideCompositeMatchkeysJson: decideCompositeMatchkeysRawJson,
     decideNegativeEvidenceJson: decideNegativeEvidenceRawJson,
+    decideExclusionsJson: decideExclusionsRawJson,
   });
 }
 

@@ -429,13 +429,25 @@ export async function autoConfigureRowsIterate(
   config: GoldenMatchConfig;
   profile: import("./complexityProfile.js").ComplexityProfile;
   history: import("./autoconfigHistory.js").RunHistory;
+  /** M6: the columns the GoldenCheck preflight detectors took out of the
+   *  candidate pool before the controller ran (Python `_LAST_AUTOCONFIG_EXCLUSIONS`). */
+  exclusions: import("./autoconfigExclusionsCore.js").ExcludedColumnJson[];
 }> {
   const { AutoConfigController } = await import("./autoconfigController.js");
   const { HeuristicRefitPolicy } = await import("./autoconfigPolicy.js");
   const { DEFAULT_RULES_V1_7_V1_8 } = await import("./autoconfigRules.js");
+  const { applyAutoconfigExclusions } = await import("./autoconfigExclusionsCore.js");
+  // M6: Python's `auto_configure_df` drops the excluded columns before its
+  // controller starts, so no iteration or committed config can reference them.
+  const { rows: candidates, exclusions } = applyAutoconfigExclusions(rows);
   const controller = new AutoConfigController({
     policy: new HeuristicRefitPolicy(DEFAULT_RULES_V1_7_V1_8),
   });
-  const out = await controller.run(rows);
-  return { config: out.committedConfig, profile: out.profile, history: out.history };
+  const out = await controller.run(candidates);
+  return {
+    config: out.committedConfig,
+    profile: out.profile,
+    history: out.history,
+    exclusions,
+  };
 }
