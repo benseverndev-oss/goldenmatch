@@ -27,6 +27,7 @@ the configs it accepts (gated by ``tests/engine/test_columnar_engine.py``).
 """
 from __future__ import annotations
 
+import math
 import os
 from dataclasses import dataclass
 
@@ -137,9 +138,7 @@ def _apply_splits(frame, config):
         if split.source not in frame.columns:
             continue
         if isinstance(frame, ColumnarFrame):
-            col = nm.Column.from_pylist(
-                _stringify_for_column(frame.column(split.source), nm)
-            )
+            col = nm.Column.from_pylist(_text_form(frame.column(split.source), nm))
             _src, new_cols, _records = col.apply_split(_split_ops_spec(split.method))
             for name, out_col in new_cols:
                 frame = frame.with_column(name, out_col.to_pylist())
@@ -568,6 +567,41 @@ def _stringify_for_column(col_list, nm) -> list:
     return out
 
 
+# A whole float reads as its integer string only while every integer is exact in
+# an f64: past 2**53 the digits are rounding, and JS's String() (the TS host)
+# prints a shortest-round-trip form there instead of the exact integer.
+_WHOLE_FLOAT_MAX = 2**53
+
+
+def _text_form(col_list, nm) -> list:
+    """The strings a STRING op reads for ``col_list``: the canonical text form of a
+    non-text cell, shared by every engine (``transform()``, ``transform_df``, the
+    Polars-frame columnar path) and by goldenflow-js (``String(v)``). A ``str`` is
+    itself; an ``int`` is ``str(int)``; a bool is ``"true"``/``"false"``; a
+    WHOLE finite float below 2**53 reads as its integer string (``1995.0`` ->
+    ``"1995"``, as an int column and JS read it, so a float year column is a year);
+    any other float is its Polars float string (``format_f64``: ``"2001.5"``,
+    ``"1e20"``); a ``datetime`` / ``date`` is ``str(v)`` (``"2024-01-02 03:04:05"``,
+    a fraction only when it is non-zero), the form goldenflow-core's date parser
+    reads. ``_text_series`` in ``transforms/_native.py`` is the same mapping over a
+    Polars Series.
+
+    Numeric chains do not use this: they keep ``_stringify_for_column`` (the
+    Polars ``cast(Utf8)`` form) so their manifests match the Polars engine's."""
+    out = [_cast_utf8(v) for v in col_list]
+    rest = []  # non-whole floats: the Polars float string
+    for i, v in enumerate(col_list):
+        if type(v) is float:
+            if math.isfinite(v) and v.is_integer() and abs(v) < _WHOLE_FLOAT_MAX:
+                out[i] = str(int(v))
+            else:
+                rest.append(i)
+    if rest and native_can(nm, "format_f64"):
+        for i, f in zip(rest, nm.format_f64([col_list[i] for i in rest])):
+            out[i] = f
+    return out
+
+
 def transform(df, config, source: str = "<dataframe>"):
     """Apply an owned-string ``config`` to ``df`` (a ``pl.DataFrame``), preferring
     the native Arrow ``Column`` path (zero-copy, pyarrow-free) and falling back to
@@ -597,6 +631,8 @@ def _transform_via_columns(df, config, source, nm, pl):
     """Native Arrow Column path: ingest each transformed column zero-copy over the
     C-Data interface, run the owned chain on the Rust-held Arrow buffer, egress back.
     No list marshaling, no pyarrow."""
+    from goldenflow.transforms._native import _text_series
+
     manifest = Manifest(source=source)
     numeric_ok = native_can(nm, "numeric")
     split_ok = native_can(nm, "split")
@@ -628,6 +664,10 @@ def _transform_via_columns(df, config, source, nm, pl):
         special = _spec_special_ready(spec)
         if special:
             cols = {c: df[c].to_list() for c in df.columns}
+            # The op reads the column's text form; a source it leaves alone
+            # stays as it was (as in transform_columns_native).
+            text = _text_series(df[spec.column])
+            cols[spec.column] = text.to_list()
             try:
                 new_source, extra, flagged = _apply_special(special, ops[0][1], cols, spec.column)
             except Exception as e:  # noqa: BLE001 - recorded, like the Polars engine
@@ -638,11 +678,11 @@ def _transform_via_columns(df, config, source, nm, pl):
                     column=spec.column, transform=special, row=row_idx,
                     error="Flagged for review",
                 )
-            before = df[spec.column].head(3).cast(pl.Utf8).to_list()
+            before = text.head(3).to_list()
             if new_source is not None:
                 new_series = pl.Series(spec.column, new_source)
                 after = new_series.head(3).cast(pl.Utf8).to_list()
-                affected = int((df[spec.column].cast(pl.Utf8) != new_series.cast(pl.Utf8)).sum())
+                affected = int((text != new_series.cast(pl.Utf8)).sum())
                 out_series.append(new_series.alias(spec.column))
             else:
                 after = before
@@ -656,9 +696,9 @@ def _transform_via_columns(df, config, source, nm, pl):
             continue
         # Split spec (string* splitter): the source column keeps its (string-ops)
         # value and the fixed-name output columns are appended -- exactly Polars'
-        # dataframe-mode with_columns. Cast to Utf8 first (the split reads strings).
+        # dataframe-mode with_columns. Text form first (the split reads strings).
         if split_ok and nm.columnar_split_ready(ops_spec):
-            col = nm.Column.from_arrow(df.select([pl.col(spec.column).cast(pl.Utf8)]))
+            col = nm.Column.from_arrow(_text_series(df[spec.column]).to_frame())
             try:
                 src_col, new_cols, records = col.apply_split(ops_spec)
             except Exception as e:  # noqa: BLE001 - one native pass: name the chain
@@ -701,7 +741,7 @@ def _transform_via_columns(df, config, source, nm, pl):
         accepted = _accepted_string(nm)
         dtype_map = {"str": pl.Utf8, "int": pl.Int64, "bool": pl.Boolean, "float": pl.Float64}
         if _spec_scalar_ready(spec, accepted):
-            cur = df[spec.column].cast(pl.Utf8).to_list()
+            cur = _text_series(df[spec.column]).to_list()
             total_rows = len(cur)
             last_dtype = "str"
             for name, params in ops:
@@ -729,19 +769,19 @@ def _transform_via_columns(df, config, source, nm, pl):
                 cur = new
             out_series.append(pl.Series(spec.column, cur, dtype=dtype_map[last_dtype]))
             continue
-        # Zero-copy, pyarrow-free ingest (a 1-column DataFrame -> a struct stream).
-        col = nm.Column.from_arrow(df.select([spec.column]))
+        # Zero-copy, pyarrow-free ingest (a 1-column DataFrame -> a struct stream),
+        # of the column's text form (itself, for a Utf8 column).
+        text = _text_series(df[spec.column])
+        col = nm.Column.from_arrow(text.to_frame())
         total_rows = len(col)
         try:
             new_col, changed = col.apply_chain(ops_spec)
         except Exception:  # noqa: BLE001 - redo op by op to record the failing op
-            vals = _chain_op_by_op(
-                nm, manifest, spec.column, ops, df[spec.column].cast(pl.Utf8).to_list()
-            )
+            vals = _chain_op_by_op(nm, manifest, spec.column, ops, text.to_list())
             out_series.append(pl.Series(spec.column, vals, dtype=pl.Utf8))
             continue
         # Per-op audit: exact kernel counts + a cheap 3-row replay for samples.
-        sample = df[spec.column].head(3).to_list()
+        sample = text.head(3).to_list()
         for (name, params), n_changed in zip(ops, changed):
             before = _sample3(sample)
             sample = list(nm.apply_chain_str_list(sample, [(name, list(params))])[0])
@@ -1014,8 +1054,17 @@ def transform_columns_native(columns, config, source: str = "<dataframe>"):
         # column identity so the manifest samples are before==after and affected==0.
         special = _spec_special_ready(spec)
         if special:
+            # The op reads the column's text form (a float or datetime column);
+            # a source it leaves alone stays as it was.
+            text_cols = out
+            tb = col_list
+            if any(v is not None and type(v) is not str for v in col_list):
+                tb = _text_form(col_list, nm)
+                text_cols = {**out, spec.column: tb}
             try:
-                new_source, extra, flagged = _apply_special(special, ops[0][1], out, spec.column)
+                new_source, extra, flagged = _apply_special(
+                    special, ops[0][1], text_cols, spec.column
+                )
             except Exception as e:  # noqa: BLE001 - recorded, like the Polars engine
                 _op_failed(manifest, spec.column, special, e)
                 continue
@@ -1030,10 +1079,13 @@ def transform_columns_native(columns, config, source: str = "<dataframe>"):
                     column=spec.column, transform=special, row=row_idx,
                     error="Flagged for review",
                 )
-            cb = [_cast_utf8(v) for v in before[:3]]
-            ca = [_cast_utf8(v) for v in after[:3]]
+            # Both sides render as the op read them: the text form of a float or
+            # datetime source (a source left alone compares equal to itself).
+            ta = tb if new_source is None else [_cast_utf8(v) for v in after]
+            cb = [_cast_utf8(v) for v in tb[:3]]
+            ca = [_cast_utf8(v) for v in ta[:3]]
             affected = sum(
-                1 for b, a in zip((_cast_utf8(v) for v in before), (_cast_utf8(v) for v in after))
+                1 for b, a in zip((_cast_utf8(v) for v in tb), (_cast_utf8(v) for v in ta))
                 if b is not None and a is not None and b != a
             )
             manifest.add_record(TransformRecord(
@@ -1048,7 +1100,7 @@ def transform_columns_native(columns, config, source: str = "<dataframe>"):
         # them back losslessly AND the manifest before-samples match the engine. Floats
         # use the native ``format_f64`` (exact Polars float format — ``str(float)`` is
         # not byte-identical); ints/strings use ``_cast_utf8`` (identity for strings).
-        col_strs = _stringify_for_column(col_list, nm)
+        col_strs = _text_form(col_list, nm)
         col = nm.Column.from_pylist(col_strs)
 
         # Split (string* splitter): source kept, fixed-name outputs appended.
@@ -1070,8 +1122,10 @@ def transform_columns_native(columns, config, source: str = "<dataframe>"):
 
         # Numeric (string* parser f64*): egress the raw Int64/Float64 as int/float.
         if native_can(nm, "numeric") and nm.columnar_numeric_ready(ops_spec):
+            # Numeric chains read the Polars cast(Utf8) strings (manifest parity).
+            num = nm.Column.from_pylist(_stringify_for_column(col_list, nm))
             try:
-                num_col, records = col.apply_numeric(ops_spec)
+                num_col, records = num.apply_numeric(ops_spec)
             except Exception as e:  # noqa: BLE001 - one native pass: name the chain
                 _op_failed(manifest, spec.column, ",".join(n for n, _ in ops), e)
                 continue
@@ -1095,7 +1149,7 @@ def transform_columns_native(columns, config, source: str = "<dataframe>"):
             # Owned string / scalar ops operate on strings; a non-string input column
             # (e.g. zero-config picking string ops for a numeric column named "phone")
             # coerces to Polars `cast(Utf8)` first, exactly as the engine does.
-            cur = _stringify_for_column(col_list, nm)
+            cur = col_strs
             for name, params in ops:
                 cb = [_cast_utf8(v) for v in cur]
                 try:

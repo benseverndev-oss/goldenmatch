@@ -11902,6 +11902,7 @@
             "_spec_string_ready",
             "_split_ops_spec",
             "_stringify_for_column",
+            "_text_form",
             "_transform_via_columns",
             "_uncovered_reason",
             "columnar_engine_selected",
@@ -11928,6 +11929,7 @@
             "goldenflow.engine.selector",
             "goldenflow.transforms",
             "goldenflow.transforms._chain",
+            "goldenflow.transforms._native",
             "goldenflow.transforms.auto_correct",
             "goldenflow.transforms.names"
           ]
@@ -12010,7 +12012,10 @@
           "defines": [
             "TransformEngine",
             "TransformResult",
-            "_progress"
+            "_before_text",
+            "_progress",
+            "_reads_text",
+            "_render_after"
           ],
           "imports": [
             "goldenflow._polars_lazy",
@@ -12025,6 +12030,7 @@
             "goldenflow.llm.corrector",
             "goldenflow.transforms",
             "goldenflow.transforms._chain",
+            "goldenflow.transforms._native",
             "goldenmatch.core.bench"
           ]
         },
@@ -12229,6 +12235,7 @@
             "_address_kernel_runner",
             "_as_f64_series",
             "_as_str_series",
+            "_cast_str_series",
             "_categorical_kernel_runner",
             "_cc_kernel_runner",
             "_company_kernel_runner",
@@ -12247,6 +12254,7 @@
             "_swift_kernel_runner",
             "_text_kernel_runner",
             "_text_param_kernel_runner",
+            "_text_series",
             "_url_kernel_runner",
             "_vat_kernel_runner",
             "aba_validate_native",
@@ -12527,7 +12535,8 @@
           "imports": [
             "goldenflow._polars_lazy",
             "goldenflow.core._native_loader",
-            "goldenflow.transforms"
+            "goldenflow.transforms",
+            "goldenflow.transforms._native"
           ]
         },
         {

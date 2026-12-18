@@ -11,7 +11,7 @@ import type {
   TransformResult,
 } from "../types.js";
 import { makeConfig, makeTransformRecord, MutableManifest } from "../types.js";
-import { toColumnValue } from "../data.js";
+import { dateText, toColumnValue } from "../data.js";
 import { getTransform, parseTransformName } from "../transforms/index.js";
 import { fusedEnabled, isFusable } from "./_chain.js";
 import { profileDataframe } from "./profiler-bridge.js";
@@ -178,6 +178,14 @@ export class TransformEngine {
     ops: Array<[TransformInfo, string[]]>,
     manifest: MutableManifest,
   ): Row[] {
+    // A Date cell reads as its canonical text (dateText), as a datetime cell
+    // does in Python goldenflow; every op below then sees that string.
+    if (ops.length > 0 && rows.some((r) => r[column] instanceof Date)) {
+      rows = rows.map((r) => {
+        const v = r[column];
+        return v instanceof Date ? { ...r, [column]: dateText(v) } : r;
+      });
+    }
     const fuseOn = fusedEnabled();
     let i = 0;
     while (i < ops.length) {
