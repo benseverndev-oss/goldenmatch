@@ -499,6 +499,37 @@ def transform_file(in_path, out_path, config, source: str | None = None) -> Mani
     return manifest
 
 
+def _op_failed(manifest, column: str, transform: str, exc: Exception) -> None:
+    """Record a transform that raised the way the Polars engine does
+    (``TransformEngine._apply_single_transform_body``): one error at row -1 with
+    ``str(exc)``, no record for that op, the column left as it was before the op,
+    and the run carries on with the next op and the next spec."""
+    manifest.add_error(column=column, transform=transform, row=-1, error=str(exc))
+
+
+def _chain_op_by_op(nm, manifest, column: str, ops, values: list) -> list:
+    """Run an owned string chain one op at a time, so an op that raises is
+    recorded against that op (``_op_failed``) and the rest still run. The
+    fallback when the one-pass ``apply_chain`` raised. Samples and counts are
+    the scalar chain's (``_cast_utf8`` forms)."""
+    cur = values
+    for name, params in ops:
+        try:
+            new = list(nm.apply_chain_str_list(cur, [(name, list(params))])[0])
+        except Exception as e:  # noqa: BLE001 - recorded, like the Polars engine
+            _op_failed(manifest, column, name, e)
+            continue
+        cb = [_cast_utf8(v) for v in cur]
+        cn = [_cast_utf8(v) for v in new]
+        manifest.add_record(TransformRecord(
+            column=column, transform=name,
+            affected_rows=sum(1 for b, a in zip(cb, cn) if b is not None and a is not None and b != a),
+            total_rows=len(cur), sample_before=cb[:3], sample_after=cn[:3],
+        ))
+        cur = new
+    return cur
+
+
 def _sample3(col: Column) -> list:
     """First 3 values, null-preserving — mirrors the Polars engine's
     ``series.head(3).cast(Utf8).to_list()`` (a string column casts to itself, nulls
@@ -597,7 +628,11 @@ def _transform_via_columns(df, config, source, nm, pl):
         special = _spec_special_ready(spec)
         if special:
             cols = {c: df[c].to_list() for c in df.columns}
-            new_source, extra, flagged = _apply_special(special, ops[0][1], cols, spec.column)
+            try:
+                new_source, extra, flagged = _apply_special(special, ops[0][1], cols, spec.column)
+            except Exception as e:  # noqa: BLE001 - recorded, like the Polars engine
+                _op_failed(manifest, spec.column, special, e)
+                continue
             for row_idx in flagged:
                 manifest.add_error(
                     column=spec.column, transform=special, row=row_idx,
@@ -624,7 +659,11 @@ def _transform_via_columns(df, config, source, nm, pl):
         # dataframe-mode with_columns. Cast to Utf8 first (the split reads strings).
         if split_ok and nm.columnar_split_ready(ops_spec):
             col = nm.Column.from_arrow(df.select([pl.col(spec.column).cast(pl.Utf8)]))
-            src_col, new_cols, records = col.apply_split(ops_spec)
+            try:
+                src_col, new_cols, records = col.apply_split(ops_spec)
+            except Exception as e:  # noqa: BLE001 - one native pass: name the chain
+                _op_failed(manifest, spec.column, ",".join(n for n, _ in ops), e)
+                continue
             _add_records(spec.column, records)
             out_series.append(_egress(src_col).alias(spec.column))
             out_series.extend(_egress(c).alias(name) for name, c in new_cols)
@@ -635,7 +674,11 @@ def _transform_via_columns(df, config, source, nm, pl):
         # a real numeric column. The manifest records come straight from the kernel.
         if numeric_ok and nm.columnar_numeric_ready(ops_spec):
             col = nm.Column.from_arrow(df.select([pl.col(spec.column).cast(pl.Utf8)]))
-            num_col, records = col.apply_numeric(ops_spec)
+            try:
+                num_col, records = col.apply_numeric(ops_spec)
+            except Exception as e:  # noqa: BLE001 - one native pass: name the chain
+                _op_failed(manifest, spec.column, ",".join(n for n, _ in ops), e)
+                continue
             for name, affected, total, before, after in records:
                 manifest.add_record(TransformRecord(
                     column=spec.column,
@@ -663,13 +706,18 @@ def _transform_via_columns(df, config, source, nm, pl):
             last_dtype = "str"
             for name, params in ops:
                 cb = [_cast_utf8(v) for v in cur]
-                if name in accepted:
-                    new = list(nm.apply_chain_str_list(cur, [(name, list(params))])[0])
-                    last_dtype = "str"
-                else:
-                    info = get_transform(name)
-                    new = _apply_scalar_op(info, params, cur)
-                    last_dtype = info.scalar_dtype
+                try:
+                    if name in accepted:
+                        new = list(nm.apply_chain_str_list(cur, [(name, list(params))])[0])
+                        new_dtype = "str"
+                    else:
+                        info = get_transform(name)
+                        new = _apply_scalar_op(info, params, cur)
+                        new_dtype = info.scalar_dtype
+                except Exception as e:  # noqa: BLE001 - recorded, like the Polars engine
+                    _op_failed(manifest, spec.column, name, e)
+                    continue
+                last_dtype = new_dtype
                 cn = [_cast_utf8(v) for v in new]
                 n_changed = sum(
                     1 for b, a in zip(cb, cn) if b is not None and a is not None and b != a
@@ -684,7 +732,14 @@ def _transform_via_columns(df, config, source, nm, pl):
         # Zero-copy, pyarrow-free ingest (a 1-column DataFrame -> a struct stream).
         col = nm.Column.from_arrow(df.select([spec.column]))
         total_rows = len(col)
-        new_col, changed = col.apply_chain(ops_spec)
+        try:
+            new_col, changed = col.apply_chain(ops_spec)
+        except Exception:  # noqa: BLE001 - redo op by op to record the failing op
+            vals = _chain_op_by_op(
+                nm, manifest, spec.column, ops, df[spec.column].cast(pl.Utf8).to_list()
+            )
+            out_series.append(pl.Series(spec.column, vals, dtype=pl.Utf8))
+            continue
         # Per-op audit: exact kernel counts + a cheap 3-row replay for samples.
         sample = df[spec.column].head(3).to_list()
         for (name, params), n_changed in zip(ops, changed):
@@ -959,7 +1014,11 @@ def transform_columns_native(columns, config, source: str = "<dataframe>"):
         # column identity so the manifest samples are before==after and affected==0.
         special = _spec_special_ready(spec)
         if special:
-            new_source, extra, flagged = _apply_special(special, ops[0][1], out, spec.column)
+            try:
+                new_source, extra, flagged = _apply_special(special, ops[0][1], out, spec.column)
+            except Exception as e:  # noqa: BLE001 - recorded, like the Polars engine
+                _op_failed(manifest, spec.column, special, e)
+                continue
             before = col_list
             if new_source is not None:
                 out[spec.column] = new_source
@@ -989,11 +1048,16 @@ def transform_columns_native(columns, config, source: str = "<dataframe>"):
         # them back losslessly AND the manifest before-samples match the engine. Floats
         # use the native ``format_f64`` (exact Polars float format — ``str(float)`` is
         # not byte-identical); ints/strings use ``_cast_utf8`` (identity for strings).
-        col = nm.Column.from_pylist(_stringify_for_column(col_list, nm))
+        col_strs = _stringify_for_column(col_list, nm)
+        col = nm.Column.from_pylist(col_strs)
 
         # Split (string* splitter): source kept, fixed-name outputs appended.
         if native_can(nm, "split") and nm.columnar_split_ready(ops_spec):
-            src_col, new_cols, records = col.apply_split(ops_spec)
+            try:
+                src_col, new_cols, records = col.apply_split(ops_spec)
+            except Exception as e:  # noqa: BLE001 - one native pass: name the chain
+                _op_failed(manifest, spec.column, ",".join(n for n, _ in ops), e)
+                continue
             for name, affected, total, before, after in records:
                 manifest.add_record(TransformRecord(
                     column=spec.column, transform=name, affected_rows=int(affected),
@@ -1006,7 +1070,11 @@ def transform_columns_native(columns, config, source: str = "<dataframe>"):
 
         # Numeric (string* parser f64*): egress the raw Int64/Float64 as int/float.
         if native_can(nm, "numeric") and nm.columnar_numeric_ready(ops_spec):
-            num_col, records = col.apply_numeric(ops_spec)
+            try:
+                num_col, records = col.apply_numeric(ops_spec)
+            except Exception as e:  # noqa: BLE001 - one native pass: name the chain
+                _op_failed(manifest, spec.column, ",".join(n for n, _ in ops), e)
+                continue
             for name, affected, total, before, after in records:
                 manifest.add_record(TransformRecord(
                     column=spec.column, transform=name, affected_rows=int(affected),
@@ -1030,10 +1098,14 @@ def transform_columns_native(columns, config, source: str = "<dataframe>"):
             cur = _stringify_for_column(col_list, nm)
             for name, params in ops:
                 cb = [_cast_utf8(v) for v in cur]
-                if name in accepted:
-                    new = list(nm.apply_chain_str_list(cur, [(name, list(params))])[0])
-                else:
-                    new = _apply_scalar_op(get_transform(name), params, cur)
+                try:
+                    if name in accepted:
+                        new = list(nm.apply_chain_str_list(cur, [(name, list(params))])[0])
+                    else:
+                        new = _apply_scalar_op(get_transform(name), params, cur)
+                except Exception as e:  # noqa: BLE001 - recorded, like the Polars engine
+                    _op_failed(manifest, spec.column, name, e)
+                    continue
                 cn = [_cast_utf8(v) for v in new]
                 n_changed = sum(
                     1 for b, a in zip(cb, cn) if b is not None and a is not None and b != a
@@ -1047,8 +1119,15 @@ def transform_columns_native(columns, config, source: str = "<dataframe>"):
             continue
 
         # Owned string chain (auto-routed total/nullable): counts + 3-row replay.
-        new_col, changed = col.apply_chain(ops_spec)
-        sample = col_list[:3]
+        try:
+            new_col, changed = col.apply_chain(ops_spec)
+        except Exception:  # noqa: BLE001 - redo op by op to record the failing op
+            out[spec.column] = _chain_op_by_op(nm, manifest, spec.column, ops, col_strs)
+            continue
+        # Replay the samples from the strings the kernel saw: an int / float input
+        # column (a year column under date_iso8601, say) would otherwise hand the
+        # raw numbers to apply_chain_str_list, which raises TypeError.
+        sample = col_strs[:3]
         for (name, params), n_changed in zip(ops, changed):
             before = _sample3(sample)
             sample = list(nm.apply_chain_str_list(sample, [(name, list(params))])[0])

@@ -259,7 +259,16 @@ class TransformEngine:
                 while j < n and is_fusable(ops[j][0].name, ops[j][1], available):
                     j += 1
                 if j - i >= 2:
-                    applied = self._apply_fused_run(frame, column, ops[i:j], manifest)
+                    # A run that raises (a bad parameter such as truncate:abc) goes
+                    # op by op instead, which records the error on the failing op
+                    # and keeps the others, as a lone op does. Before, the raise
+                    # escaped transform_df.
+                    n_records = len(manifest.records)
+                    try:
+                        applied = self._apply_fused_run(frame, column, ops[i:j], manifest)
+                    except Exception:  # noqa: BLE001
+                        del manifest.records[n_records:]  # drop the run's partial records
+                        applied = None
                     if applied is not None:
                         frame = applied
                         i = j

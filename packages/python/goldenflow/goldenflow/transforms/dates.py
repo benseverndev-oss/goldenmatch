@@ -391,6 +391,22 @@ def _is_text(series: pl.Series) -> bool:
     return series.dtype in (pl.Utf8, pl.Null)
 
 
+def _as_text(series: pl.Series) -> pl.Series:
+    """The column as the strings goldenflow-core parses. A numeric column (an
+    integer year column, the common case) is read as its integer strings, so a
+    float year ``1995.0`` reads ``"1995"`` (``cast(Int64, strict=False)`` first, as
+    the old numeric shortcut did); any other non-text dtype uses ``cast(Utf8)``.
+    Before this a numeric column skipped the kernel: ``date_iso8601`` formatted
+    it as ``"{n}-01-01"`` for any n (``0-01-01``, ``95-01-01``, ``12345-01-01``)
+    where the core passes ``"0"`` / ``"95"`` / ``"12345"`` through, and the other
+    date transforms raised on the numbers."""
+    if _is_text(series):
+        return series
+    if series.dtype.is_numeric():
+        return series.cast(pl.Int64, strict=False).cast(pl.Utf8)
+    return series.cast(pl.Utf8)
+
+
 def _kernel_str_series(series: pl.Series, name: str) -> pl.Series | None:
     """One string-output date transform over the whole column through the fused
     chain kernel (one Arrow round-trip). ``None`` = run the Python reference."""
@@ -498,8 +514,12 @@ def _via_packed_list(series: pl.Series, batch, params: list[str], dtype) -> pl.S
 # Utf8 columns of pure 4-digit years take a cheap vectorized shortcut (no
 # per-row parse) on the fallback path; it produces the SAME "YYYY-01-01" the
 # owned scalar does. Year 0000 is excluded: the scalar passes it through
-# (Python's date has no year 0).
-_YEAR_ONLY_RE = r"^\s*(?:[1-9]\d{3}|0[1-9]\d{2}|00[1-9]\d|000[1-9])\s*$"
+# (Python's date has no year 0). Digits are spelled `[0-9]`, not `\d`: Polars'
+# regex `\d` is Unicode, so `\d{3}` matched "1\u0669\u0669\u0665" and the shortcut
+# emitted "1\u0669\u0669\u0665-01-01", where goldenflow-core (ASCII digits only)
+# passes the value through. `\s` is safe: the core trims Unicode White_Space too,
+# and a value it also trims (U+001C..U+001F) misses `\s` and takes the scalar.
+_YEAR_ONLY_RE = r"^\s*(?:[1-9][0-9]{3}|0[1-9][0-9]{2}|00[1-9][0-9]|000[1-9])\s*$"
 
 
 @register_transform(
@@ -507,11 +527,10 @@ _YEAR_ONLY_RE = r"^\s*(?:[1-9]\d{3}|0[1-9]\d{2}|00[1-9]\d|000[1-9])\s*$"
     scalar=_date_iso8601_py,
 )
 def date_iso8601(series: pl.Series) -> pl.Series:
-    # Fast path A: numeric column (the inferred "date" type matched a column
-    # that's actually integer years -- e.g. birth_year=1995). Format as
-    # "YYYY-01-01" via Polars vectorized string concat (no per-row parse).
-    if series.dtype.is_numeric():
-        return series.cast(pl.Int64, strict=False).cast(pl.Utf8) + "-01-01"
+    # A numeric column (the inferred "date" type matched integer years, e.g.
+    # birth_year=1995) is parsed through its string form like any other column:
+    # 1995 -> "1995-01-01" (kernel, or the year shortcut below), 95 -> "95".
+    series = _as_text(series)
 
     # The owner: the goldenflow-core kernel over the whole column.
     routed = _kernel_str_series(series, "date_iso8601")
@@ -535,6 +554,7 @@ def date_iso8601(series: pl.Series) -> pl.Series:
     scalar=_date_us_py,
 )
 def date_us(series: pl.Series) -> pl.Series:
+    series = _as_text(series)
     routed = _kernel_str_series(series, "date_us")
     if routed is not None:
         return routed
@@ -546,6 +566,7 @@ def date_us(series: pl.Series) -> pl.Series:
     scalar=_date_eu_py,
 )
 def date_eu(series: pl.Series) -> pl.Series:
+    series = _as_text(series)
     routed = _kernel_str_series(series, "date_eu")
     if routed is not None:
         return routed
@@ -566,6 +587,7 @@ def date_parse(series: pl.Series) -> pl.Series:
     scalar_factory=_age_from_dob_factory, scalar_dtype="int", batch=_age_from_dob_batch,
 )
 def age_from_dob(series: pl.Series, reference_date: str | None = None) -> pl.Series:
+    series = _as_text(series)
     ref = (_parse_date(reference_date) or date.today()) if reference_date else date.today()
     packed = _packed_series(series)
     if packed is not None:
@@ -584,6 +606,7 @@ def age_from_dob(series: pl.Series, reference_date: str | None = None) -> pl.Ser
 )
 def datetime_iso8601(series: pl.Series) -> pl.Series:
     """Parse to ISO 8601 datetime (with time component)."""
+    series = _as_text(series)
     routed = _kernel_str_series(series, "datetime_iso8601")
     if routed is not None:
         return routed
@@ -602,6 +625,7 @@ def datetime_iso8601(series: pl.Series) -> pl.Series:
 )
 def extract_year(series: pl.Series) -> pl.Series:
     """Extract the year as an integer."""
+    series = _as_text(series)
     packed = _packed_series(series)
     if packed is not None:
         return (packed // 10000).alias(series.name)
@@ -620,6 +644,7 @@ def extract_year(series: pl.Series) -> pl.Series:
 )
 def extract_month(series: pl.Series) -> pl.Series:
     """Extract the month as an integer (1-12)."""
+    series = _as_text(series)
     packed = _packed_series(series)
     if packed is not None:
         return ((packed // 100) % 100).alias(series.name)
@@ -638,6 +663,7 @@ def extract_month(series: pl.Series) -> pl.Series:
 )
 def date_shift(series: pl.Series, days: int = 0) -> pl.Series:
     """Shift dates by a number of days (positive = forward, negative = backward)."""
+    series = _as_text(series)
     routed = _via_packed_list(series, _date_shift_batch, [str(days)], pl.Utf8)
     if routed is not None:
         return routed
@@ -659,6 +685,7 @@ _DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"
 )
 def extract_day(series: pl.Series) -> pl.Series:
     """Extract the day of month as an integer (1-31)."""
+    series = _as_text(series)
     packed = _packed_series(series)
     if packed is not None:
         return (packed % 100).alias(series.name)
@@ -677,6 +704,7 @@ def extract_day(series: pl.Series) -> pl.Series:
 )
 def extract_quarter(series: pl.Series) -> pl.Series:
     """Extract the quarter (1-4) from a date."""
+    series = _as_text(series)
     packed = _packed_series(series)
     if packed is not None:
         return (((packed // 100) % 100 - 1) // 3 + 1).alias(series.name)
@@ -694,6 +722,7 @@ def extract_quarter(series: pl.Series) -> pl.Series:
 )
 def extract_day_of_week(series: pl.Series) -> pl.Series:
     """Extract the day of week name (Monday, Tuesday, etc.)."""
+    series = _as_text(series)
     routed = _via_packed_list(series, _extract_day_of_week_batch, [], pl.Utf8)
     if routed is not None:
         return routed
@@ -712,6 +741,7 @@ def extract_day_of_week(series: pl.Series) -> pl.Series:
 )
 def date_validate(series: pl.Series) -> pl.Series:
     """Validate if value is a parseable date. Returns True/False/None."""
+    series = _as_text(series)
     packed = _packed_series(series)
     if packed is not None:
         return (

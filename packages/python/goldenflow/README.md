@@ -573,6 +573,12 @@ cols = read_database_columns(sqlite3.connect("app.db"), "SELECT * FROM customers
 result = goldenflow.transform(cols, config=cfg)
 ```
 
+A transform that fails (a bad parameter such as `truncate:abc`, or `date_shift` past
+9999-12-31) does not raise. Both `transform()` and `transform_df()` record it in
+`result.manifest.errors` (row -1 with the error text), leave that column as it was
+before the failing op, and run the rest. `goldenflow transform --strict` fails the run
+on any such error.
+
 `transform_df(pl.DataFrame)` remains the Polars-backend adapter (it needs a
 `pl.DataFrame`, which needs Polars). Install the optional backends with
 `pip install goldenflow[polars]` (bulk-vectorized backend + `pl.read_*` I/O) or

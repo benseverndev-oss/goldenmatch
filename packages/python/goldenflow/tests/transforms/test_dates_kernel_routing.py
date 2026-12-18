@@ -186,3 +186,17 @@ def test_native_off_uses_reference(monkeypatch) -> None:
     got = get_transform("extract_year").func(pl.Series("v", ["2024-01-01", "0000"])).to_list()
     assert got == [2024, None]
     assert sum(counts.values()) == 0
+
+
+def test_numeric_year_column_reaches_kernel(monkeypatch) -> None:
+    """An Int64 year column used to skip the kernel (date_iso8601 formatted any
+    integer as "{n}-01-01"; the others raised on the ints). It now goes to the
+    kernel as its strings: one column call, the core's answer."""
+    counts = _count(monkeypatch, "parse_date_arrow", "apply_chain_arrow")
+    years = pl.Series("y", [1995, 95, 0, 12345, None], dtype=pl.Int64)
+    assert get_transform("date_iso8601").func(years).to_list() == [
+        "1995-01-01", "95", "0", "12345", None,
+    ]
+    assert counts == {"parse_date_arrow": 0, "apply_chain_arrow": 1}
+    assert get_transform("extract_year").func(years).to_list() == [1995, None, None, None, None]
+    assert counts == {"parse_date_arrow": 1, "apply_chain_arrow": 1}

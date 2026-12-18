@@ -434,6 +434,8 @@ Still open:
   survivorship in TS (`packField`, +4% over pure TS) and Python/PyO3, the
   `phone_digits` output split (~31 ms per 1M values), and the Python survivorship
   per-cluster path (+6.5%, #3451).
-- Not fixed, found on the way: Python's Arrow date path disagrees with the Polars path
-  on edge strings; `goldenflow.transform()` raises on a failed transform where
-  `transform_df` records it.
+- Found on the way, now fixed (`fix/goldenflow-date-and-transform-errors`): the Python
+  date paths and `transform()` error handling. Still open from that work: on a FLOAT
+  column `transform()` reads `1995.0` as the string `"1995.0"` (not a date) while
+  `transform_df` reads it as the year 1995, and a DATETIME column stringifies
+  differently on the two engines.
