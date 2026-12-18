@@ -32,6 +32,8 @@ import {
   autoconfig_decide_composite_matchkeys,
   autoconfig_decide_negative_evidence,
   autoconfig_decide_exclusions,
+  autoconfig_decide_blocking,
+  autoconfig_decide_blocking_promotion,
 } from "./_wasm/autoconfigWasmBindings.js";
 import { AUTOCONFIG_WASM_BASE64 } from "./_wasm/autoconfigWasmBytes.js";
 import type {
@@ -579,14 +581,29 @@ export function decideExclusionsRawJson(inputJson: string): string {
   return autoconfig_decide_exclusions(inputJson);
 }
 
+/** M7 `decide_blocking`: JSON `BlockingInput` -> JSON `BlockingOutput`
+ *  (`need` / `decided`), the payload `autoconfigBlockingCore.ts` builds and
+ *  Python's `autoconfig_blocking_core.py` sends. */
+export function decideBlockingRawJson(inputJson: string): string {
+  ensureInit();
+  return autoconfig_decide_blocking(inputJson);
+}
+
+/** M7 `decide_blocking_promotion`: JSON `PromotionInput` -> JSON `PromotionOutput`. */
+export function decideBlockingPromotionRawJson(inputJson: string): string {
+  ensureInit();
+  return autoconfig_decide_blocking_promotion(inputJson);
+}
+
 /**
  * Route `applyPlannerRules`, the column classifier (`profileRows`), the
  * strong-id blocking union (`blockingUnion.ts`), the auto-config controller's
  * refit / stop / commit / health decisions (`autoconfigRefitCore.ts`), the
  * matchkey field decision (`autoconfigFieldsCore.ts`, M4), the composite
  * identity matchkeys (`autoconfigCompositeCore.ts`, M5), the negative-evidence
- * gate (`autoconfigNegativeEvidenceCore.ts`, M8) and the column exclusions
- * (`autoconfigExclusionsCore.ts`, M6) through the shared wasm
+ * gate (`autoconfigNegativeEvidenceCore.ts`, M8), the column exclusions
+ * (`autoconfigExclusionsCore.ts`, M6) and the blocking builder
+ * (`autoconfigBlockingCore.ts`, M7) through the shared wasm
  * core, so auto-config decides as Python does. Idempotent; the wasm compiles on
  * the first kernel call, not here, so registering it is free. The batteries
  * `goldenmatch` entry registers it by default; from `goldenmatch/core`, call
@@ -606,6 +623,8 @@ export function enableAutoconfigWasm(): void {
     decideCompositeMatchkeysJson: decideCompositeMatchkeysRawJson,
     decideNegativeEvidenceJson: decideNegativeEvidenceRawJson,
     decideExclusionsJson: decideExclusionsRawJson,
+    decideBlockingJson: decideBlockingRawJson,
+    decideBlockingPromotionJson: decideBlockingPromotionRawJson,
   });
 }
 

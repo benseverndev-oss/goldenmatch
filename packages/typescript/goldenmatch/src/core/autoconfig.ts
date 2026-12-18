@@ -22,8 +22,11 @@ import {
   makeGoldenRulesConfig,
 } from "./types.js";
 import { profileRows, type ColumnProfile, type DatasetProfile } from "./profiler.js";
-import type { UnionColumn } from "./blockingUnion.js";
-import { tryStrongIdUnion } from "./blockingUnionMeasure.js";
+import {
+  blockingConfigFromCore,
+  decideBlockingPromotion,
+  resolveBlocking,
+} from "./autoconfigBlockingCore.js";
 import { detectDomain } from "./domain.js";
 import { preflight, ConfigValidationError } from "./autoconfigVerify.js";
 import { resolveFields, type FieldColumnJson } from "./autoconfigFieldsCore.js";
@@ -176,130 +179,45 @@ function buildFieldMatchkeys(profiles: readonly ColumnProfile[]): {
   return { exact, weighted };
 }
 
-/** Default block-size ceiling for scale-safety, matching TS blocking configs. */
-const BLOCKING_MAX_SAFE_BLOCK = 1000;
-
+/**
+ * The blocking config auto-config picks. Migration M7: the decision is owned by
+ * `autoconfig-core` (`blocking.rs`, Python's `build_blocking`), reached through
+ * the wasm backend when registered, else its pure-TS port; this host answers the
+ * core's measurement asks over the rows (`autoconfigBlockingCore.ts`). The
+ * adaptive / learned promotions follow, as `_legacy_auto_configure_v0` applies
+ * them.
+ */
 function buildBlocking(
   profiles: readonly ColumnProfile[],
   rows: readonly Row[] = [],
 ): BlockingConfig {
-  // Python parity (Gap #1): exact-pool gates (null + cardinality) apply ONLY
-  // to exact candidates, NOT to name columns. Python DEFAULT_BLOCKING_MAX_RATIO=0.5.
-  const MAX_NULL = 0.2;
-  const MAX_EXACT_CARD = 0.5; // Python DEFAULT_BLOCKING_MAX_RATIO
-  const exactEligible: ColumnProfile[] = [];
-  const nameCols: ColumnProfile[] = [];
-
-  for (const p of profiles) {
-    const kind = classifyColumn(p);
-    if (kind === "email" || kind === "phone" || kind === "zip" || kind === "id" || kind === "year") {
-      // exact pool: null + cardinality gated (Python applies BOTH only here)
-      if (p.nullRate <= MAX_NULL && p.cardinalityRatio <= MAX_EXACT_CARD) {
-        exactEligible.push(p);
-      }
-    } else if (kind === "name") {
-      // name pool: NO null gate, NO cardinality gate (Python parity — required for sparse_people)
-      nameCols.push(p);
-    }
+  if (profiles.length === 0 || rows.length === 0) {
+    return makeBlockingConfig({ strategy: "static", keys: [], maxBlockSize: 1000, skipOversized: true });
   }
-
-  if (exactEligible.length > 0) {
-    // Pick highest-cardinality.
-    const sorted = exactEligible
-      .slice()
-      .sort((a, b) => b.cardinalityRatio - a.cardinalityRatio);
-    const best = sorted[0]!;
-    const kind = classifyColumn(best);
-    const transforms: string[] =
-      kind === "email" ? ["lowercase", "strip"] : ["strip"];
-    return makeBlockingConfig({
-      strategy: "static",
-      keys: [{ fields: [best.name], transforms }],
-      maxBlockSize: 1000,
-      skipOversized: true,
-    });
-  }
-
-  // #1207 (via #1317): per-identifier blocking UNION. Reached only when no single
-  // exact key cleared the null ceiling (exactEligible empty) — the null-sparse
-  // multi-source strong-id shape where a name-only fallback silently loses recall
-  // vs Python. Prefer a UNION of one pass per strong id + name+geo, whose
-  // OR-coverage restores the population the single key drops. Emitted before the
-  // name fallback so it wins; falls through unchanged when it can't reach the
-  // coverage target or < 2 passes survive. Decision lives in the shared core
-  // (`blockingUnion.ts`); the host measures coverage + per-pass scale-safety
-  // (`blockingUnionMeasure.ts`). Needs the rows (aggregates alone can't carry
-  // OR-coverage), so this only fires when `buildBlocking` was given rows.
-  if (rows.length > 0) {
-    const unionCols: UnionColumn[] = profiles.map((p) => ({
-      name: p.name,
-      colType: p.inferredType,
-      nullRate: p.nullRate,
-      cardinalityRatio: p.cardinalityRatio,
-    }));
-    const union = tryStrongIdUnion(unionCols, rows, BLOCKING_MAX_SAFE_BLOCK);
-    if (union !== null) {
-      return makeBlockingConfig({
-        strategy: "multi_pass",
-        keys: union.keys.map((k) => ({ fields: [...k.fields], transforms: [...k.transforms] })),
-        passes: union.passes.map((p) => ({ fields: [...p.fields], transforms: [...p.transforms] })),
-        maxBlockSize: union.maxBlockSize,
-        skipOversized: true,
-      });
-    }
-  }
-
-  if (nameCols.length > 0) {
-    // Python parity (Gap #2): secondary-name passes added when >= 2 name columns.
-    // Python prefers a column matching strict _NAME_PATTERNS, else name_cols[0].
-    const bestName = nameCols[0]!.name;
-
-    let secondaryName: string | null = null;
-    if (nameCols.length >= 2) {
-      const sec = nameCols.find((p) => p.name !== bestName);
-      if (sec) secondaryName = sec.name;
-    }
-
-    const passes: BlockingKeyConfig[] = [
-      { fields: [bestName], transforms: ["lowercase", "substring:0:5"] },
-      { fields: [bestName], transforms: ["lowercase", "soundex"] },
-      { fields: [bestName], transforms: ["lowercase", "token_sort", "substring:0:8"] },
-    ];
-    if (secondaryName !== null) {
-      passes.push({ fields: [secondaryName], transforms: ["lowercase", "soundex"] });
-      passes.push({ fields: [secondaryName], transforms: ["lowercase", "substring:0:5"] });
-    }
-
-    return makeBlockingConfig({
-      strategy: "multi_pass",
-      keys: [{ fields: [bestName], transforms: ["lowercase", "soundex"] }],
-      passes,
-      maxBlockSize: 1000,
-      skipOversized: true,
-    });
-  }
-
-  // Last-resort fallback: first usable column.
-  for (const p of profiles) {
-    if (p.nullRate > MAX_NULL) continue;
-    if (p.cardinalityRatio >= 0.95) continue;
-    if (p.cardinalityRatio < 0.01) continue;
-    return makeBlockingConfig({
-      strategy: "static",
-      keys: [{ fields: [p.name], transforms: ["lowercase", "substring:0:5"] }],
-      maxBlockSize: 1000,
-      skipOversized: true,
-    });
-  }
-
-  return makeBlockingConfig({
-    strategy: "static",
-    keys: profiles.length > 0
-      ? [{ fields: [profiles[0]!.name], transforms: [] }]
-      : [],
-    maxBlockSize: 1000,
-    skipOversized: true,
+  const { config } = resolveBlocking(rows, profiles);
+  let blocking = blockingConfigFromCore(config);
+  const promo = decideBlockingPromotion({
+    strategy: blocking.strategy,
+    has_keys: blocking.keys.length > 0,
+    passes: (blocking.passes ?? []).map((p) => ({ fields: [...p.fields] })),
+    max_block_size: blocking.maxBlockSize,
+    n_rows: rows.length,
+    total_rows: rows.length,
+    native_scoring: false,
+    col_types: Object.fromEntries(profiles.map((p) => [p.name, p.inferredType])),
   });
+  if (promo.adaptive) blocking = { ...blocking, strategy: "adaptive" };
+  if (promo.learned !== null) {
+    blocking = {
+      ...blocking,
+      strategy: "learned",
+      learnedSampleSize: promo.learned.learned_sample_size,
+      learnedMinRecall: promo.learned.learned_min_recall,
+      skipOversized: true,
+      maxBlockSize: promo.learned.max_block_size,
+    };
+  }
+  return blocking;
 }
 
 // ---------------------------------------------------------------------------

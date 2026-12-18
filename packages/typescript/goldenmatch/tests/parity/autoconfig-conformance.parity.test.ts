@@ -352,11 +352,11 @@ const KNOWN: Record<string, { reason: string; datasets: string[] }> = {
   },
   "v0.blocking": {
     reason:
-      "blocking builder: Python blocks on derived keys (`__title_key__`+year, `__brand__`), city+name " +
-      "passes for companies, and the phone/email/name multi-pass for person at 5k rows where TS " +
-      "takes `zip` as its single static key. (id-heavy converged in M2: the strong-id union now " +
-      "sees the core's column types and keeps `account_no` as Python does)",
-    datasets: ["person_medium", "company_small", "biblio_small", "product_small"],
+      "the builder is single-sourced in autoconfig-core since M7 (person and company converged). " +
+      "What remains is its input: Python blocks on domain-derived keys (`__title_key__`+year on " +
+      "biblio, `__brand__` on product) that TS does not extract (M10). Without them TS keys biblio " +
+      "on `year` and routes product's description corpus to near-duplicate blocking",
+    datasets: ["biblio_small", "product_small"],
   },
   "committed.matchkeys.set": {
     reason: "same as v0.matchkeys.set (the controller does not add or remove these)",
@@ -375,46 +375,38 @@ const KNOWN: Record<string, { reason: string; datasets: string[] }> = {
   },
   "committed.matchkeys.threshold": {
     reason:
-      "data-derived weighted threshold as in v0 (product moves to 0.7111 after the exclusion); on " +
-      "person_medium TS gives `exact_email` a 0.5 threshold because it promoted NE onto it, " +
-      "Python leaves it unset",
-    datasets: ["person_medium", "biblio_small", "product_small"],
-  },
-  "committed.negative_evidence": {
-    reason:
-      "NE promotion: at 5k rows TS also promotes `phone` (exact, digits_only) as NE onto " +
-      "`exact_email` and `fuzzy_match`; Python promotes only `email`. The gate itself is " +
-      "single-sourced in autoconfig-core since M8; the inputs differ because Python blocks on " +
-      "`phone` and TS on `zip` (v0.blocking), so this closes with M7",
-    datasets: ["person_medium"],
+      "data-derived weighted threshold as in v0 (product moves to 0.7111 after the exclusion). " +
+      "person_medium converged with M7: TS now blocks on `phone` as Python does, so it no longer " +
+      "promotes NE onto `exact_email`",
+    datasets: ["biblio_small", "product_small"],
   },
   "committed.blocking": {
     reason:
-      "v0.blocking carried through (sparse_person converged in M6: TS now excludes `state` too, " +
-      "so neither engine builds the last_name+state pass)",
-    datasets: ["person_medium", "company_small", "biblio_small", "product_small"],
+      "v0.blocking carried through (person and company converged in M7, sparse_person in M6). " +
+      "On product Python's `uniform_heavy_blocking` refit re-keys `__brand__` blocking to `title`; " +
+      "TS never had the derived key, so its refit lands elsewhere",
+    datasets: ["biblio_small", "product_small"],
   },
   "controller.health": {
     reason:
-      "person_medium: TS blocks on `zip` (v0.blocking), its clusters stay transitive and it rolls up " +
-      "GREEN where Python is RED on low transitivity. product_small: TS blocks on `brand` " +
-      "(v0.blocking), so most admitted pairs sit in the borderline band (YELLOW); Python's " +
-      "`uniform_heavy_blocking` refit moves it to GREEN",
-    datasets: ["person_medium", "product_small"],
+      "product_small: without the derived `__brand__` key (M10) TS blocks differently " +
+      "(v0.blocking) and rolls up RED on low transitivity; Python's `uniform_heavy_blocking` refit " +
+      "moves it to GREEN. person_medium converged with M7 (both block on `phone`)",
+    datasets: ["product_small"],
   },
   "controller.stop_reason": {
-    reason: "follows controller.health (person_medium stops `green`, product_small `policy_satisfied`)",
-    datasets: ["person_medium", "product_small"],
+    reason: "follows controller.health (product_small stops `policy_satisfied`)",
+    datasets: ["product_small"],
   },
   "controller.decisions": {
     reason:
-      "downstream of blocking: person_medium (zip blocking) never measures low transitivity; on " +
-      "product_small the brand blocks are too small for `uniform_heavy_blocking` (avg < 30); on " +
+      "downstream of blocking: product_small never reaches `uniform_heavy_blocking` without the " +
+      "derived `__brand__` key (person_medium converged with M7); on " +
       "biblio_small TS records `low_transitivity`'s split but its pipeline cannot split weak " +
       "bridges (no TS port of `transitive_consistency`), so `bridge_edge_count` never drops, " +
       "`rule_effect_was_negative` stops the rule and Python's second `low_transitivity` + " +
       "`recall_gap_suspected` never follow",
-    datasets: ["person_medium", "biblio_small", "product_small"],
+    datasets: ["biblio_small", "product_small"],
   },
 };
 

@@ -936,9 +936,12 @@ weaknesses:
     # multi-round "core asks, host measures" protocol (null rates, group-bys,
     # coverage, joint cardinality, the LLM key suggestion), plus
     # decide_blocking_promotion (adaptive / learned). Python routes there by
-    # default and keeps _build_blocking_pure; 433 vectors replay in Rust and
-    # Python. The autoconfig-wasm exports exist; TS routing, the pure-TS port
-    # and the KNOWN blocking shrink are the M7 TS follow-up PR.
+    # default and keeps _build_blocking_pure; 445 vectors replay in Rust and
+    # Python. M7 (TS half): buildBlocking answers the same asks over the rows
+    # and calls autoconfig-wasm (the batteries default), else a pure-TS port of
+    # blocking.rs (autoconfigBlockingCore.ts); both replay the vectors. Closed
+    # person / company blocking, M8's person_medium negative-evidence row and
+    # the person_medium controller rows; biblio and product wait on M10.
     detail: >-
       autoconfig-core owns plan, classify, extrapolation, floors and the strong-ID blocking
       union. The decisions that most change match results (build_matchkeys scorer choice,
@@ -969,6 +972,8 @@ weaknesses:
       - packages/rust/extensions/autoconfig-core/src/blocking.rs
       - packages/python/goldenmatch/goldenmatch/core/autoconfig_blocking_core.py
       - packages/python/goldenmatch/tests/test_autoconfig_blocking_core_parity.py
+      - packages/typescript/goldenmatch/src/core/autoconfigBlockingCore.ts
+      - packages/typescript/goldenmatch/tests/parity/autoconfig-blocking-core.parity.test.ts
       - packages/python/goldenmatch/scripts/emit_autoconfig_conformance.py
       - packages/typescript/goldenmatch/tests/parity/autoconfig-conformance.parity.test.ts
       - packages/typescript/goldenmatch/src/core/autoconfigClassify.ts

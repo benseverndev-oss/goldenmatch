@@ -78,6 +78,15 @@ export interface AutoconfigWasmBackend {
    * `autoconfigExclusionsCore.ts` runs its pure-TS port.
    */
   decideExclusionsJson?(inputJson: string): string;
+  /**
+   * M7: the auto-config blocking builder (`autoconfig-core/src/blocking.rs`),
+   * JSON `BlockingInput` in, JSON `BlockingOutput` (`need` / `decided`) out.
+   * Optional for the older-copy reason above: without it,
+   * `autoconfigBlockingCore.ts` runs its pure-TS port.
+   */
+  decideBlockingJson?(inputJson: string): string;
+  /** M7: the adaptive / learned blocking promotions, JSON in / JSON out. */
+  decideBlockingPromotionJson?(inputJson: string): string;
 }
 
 const _slot = kernelSlot<AutoconfigWasmBackend>("autoconfig");
