@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.1](https://github.com/benseverndev-oss/goldenmatch/compare/goldenmatch-native-v0.6.0...goldenmatch-native-v0.6.1) (2026-12-18)
+
+
+### Performance
+
+* **survivorship:** move value encoding off the host in Python and TS ([#3530](https://github.com/benseverndev-oss/goldenmatch/issues/3530)) ([4395d26](https://github.com/benseverndev-oss/goldenmatch/commit/4395d26a843a36a733e6c6bc5b11c073555d92ea))
+
 ## [0.6.0](https://github.com/benseverndev-oss/goldenmatch/compare/goldenmatch-native-v0.5.0...goldenmatch-native-v0.6.0) (2026-12-17)
 
 
