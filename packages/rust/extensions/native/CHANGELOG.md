@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.8.0](https://github.com/benseverndev-oss/goldenmatch/compare/goldenmatch-native-v0.7.0...goldenmatch-native-v0.8.0) (2026-12-18)
+
+
+### Features
+
+* **autoconfig:** M6, the column-exclusion decision in autoconfig-core ([#3552](https://github.com/benseverndev-oss/goldenmatch/issues/3552)) ([2567087](https://github.com/benseverndev-oss/goldenmatch/commit/25670878ea57cdfb4153a312a9c5c0bef2d9c9fa))
+* **autoconfig:** M7, the blocking builder in autoconfig-core (Python half) ([#3555](https://github.com/benseverndev-oss/goldenmatch/issues/3555)) ([0bd7f6f](https://github.com/benseverndev-oss/goldenmatch/commit/0bd7f6f51c7a01dedfb62af94883f4cda799375c))
+* **autoconfig:** negative-evidence gate in autoconfig-core (M8) ([#3554](https://github.com/benseverndev-oss/goldenmatch/issues/3554)) ([eecb632](https://github.com/benseverndev-oss/goldenmatch/commit/eecb63232a415cbf90fc6f819f14d5185d553938))
+
 ## [0.7.0](https://github.com/benseverndev-oss/goldenmatch/compare/goldenmatch-native-v0.6.1...goldenmatch-native-v0.7.0) (2026-12-18)
 
 
