@@ -263,6 +263,12 @@ single-sourcing.
 
 **Done (PR 5, D3, #3470).** D3 measured (bench.yml suite `golden-default-route`, 64 GB runner, golden stage on zero-config rules): `golden_fused` 1.65x the polars columnar wall at 1M and 2.25x at 5M (peak RSS -10% / +2%), not within noise. With polars installed the polars path stays default as a classified fast path pinned exactly to the corpus (unique-longest confidence fixed, 9 cases; `build_golden_records_df` added as a corpus path; costs +35% / +40% wall, +2% RSS); ledger entry `default_routed: opt-in`. Without polars, zero-config rules now run through `golden_fused` instead of the per-cluster batch: 5.8x faster at 5M, 32% less peak RSS. Batch fallback sorts members by `__row_id__` (tied-length winners had varied run to run). Revisit D3 after trimming the fused wrapper's Python overhead (sort, factorize, per-cluster confidence mean, gather; the kernel is ~1/4 of its stage wall).
 
+**Done (D3 option A).** The `golden_fused` wrapper is trimmed: the sort runs on the two key columns, user columns are read through that order, and the new kernel symbol `golden_fused_v2` derives string codes in Rust, reads text in original row order and returns Arrow arrays; independent columns resolve on scoped threads, and the confidence mean is a numpy fold matching the builtin `sum` exactly (Neumaier since 3.12). Output unchanged, values and confidences. Local (5 fresh runs, zero-config rules): golden stage 0.173 to 0.071 s at 300k (polars 0.171 s), 0.071 to 0.048 s at 100k (polars 0.088 s), 34% less stage RSS increase at 300k. 64 GB runner (run 50098571097): 0.539 vs 0.977 s for the polars path at 1M, 4.68 vs 4.67 s at 5M, lower peak RSS at both, values identical. Polars stays default until parity is shown; polars-free users get the Rust side once a goldenmatch-native release ships `golden_fused_v2`.
+
+**Done (D3 flip).** `golden_fused` is the default golden route for the zero-config rules with polars installed whenever the loaded goldenmatch-native exposes `golden_fused_v2` (0.5.0+). 64 GB runner: 0.54 vs 0.98 s for the polars path at 1M, level at 5M (4.68 vs 4.67 s), lower peak RSS at both. The polars columnar path is the classified, corpus-pinned fallback (kernel absent or declining, a pre-v2 native, or `GOLDENMATCH_GOLDEN_FUSED=0`). Output keeps the polars path's values, dtypes and column order; cluster confidence now matches `merge_field` exactly (the polars mean was 1 ulp off on ~2% of clusters). Corpus test counting kernel calls (v2 loaded and hidden) and a `decide.rs` mutation pin the route. Ledger `survivorship-strategy-semantics-fanned-out` resolved, `default_routed: true`.
+
+**Done (perf: decide).** survivorship-core's `decide` no longer allocates in the hot path: a caller-owned `DecideScratch` holds the non-null list and vote tallies, and `longest_pick` / `source_priority` work over indices. survivorship-wasm keeps the scratch in wasm memory, native `survivorship_decide` keeps one per thread, and `golden_fused` one per worker and per-cluster loop. A reuse test runs 4000 varying-size fields through one scratch against fresh-scratch answers (skipping a clear fails it); the 480-case corpus passes on Rust, wasm/TS and Python native. Kernel alone halves (3.36 to 1.68 ms per 80k decisions); TS golden stage +10% to +4% over pure TS (the rest is host-side `packField` encoding); TS `dedupe()`, Python `merge_field` and `golden_fused` flat, their time being Python/PyO3 encoding and wrapper overhead. Benchmarks committed: `survivorship-core/examples/bench_decide.rs`, `goldenmatch/scripts/bench_survivorship_golden.mjs`, `goldenmatch/scripts/bench_survivorship_decide.py`.
+
 ## 7. Step 5: wire the Rust code nothing calls
 
 **Goal.** Every capability that already has a Rust kernel and a parity test reaches it by
@@ -318,6 +324,20 @@ of `goldenmatch` with and without each kernel. Decision D4.
 
 **Done (goldenpipe TS default-on, #3475).** The batteries `goldenpipe` TS entry routes the planner seams, the zero-config planner (`planPipeline`/`applyScaleHints`/`bandOf`) and `buildRepairPlan` to goldenpipe-core by default: wasm embedded as base64 and compiled synchronously on first use, no enable call and no async window; `goldenpipe/core` stays lean and opt-in. `tests/parity/embedded-default.test.ts` plus a built-bundle `test:dist` count one kernel call per path in a zero-config `runDf`, output identical to pure TS; mutations in `planner.rs` and `repair.rs` caught. Cold import and runDf wall at 500/2000 rows flat, byte-identical output; ~2 ms one-time compile, +218 KB npm tarball. Default routing exposed two kernel-path bugs, both fixed (camelCase skipIf/onError dropped by serde; crash on a missing skip_if artifact). `goldenpipe-planner-kernel-unwired` resolved, default_routed: true, with a `ts_goldenpipe_batteries` default_routing block the conformance check verifies in code.
 
+**Done (5x, goldencheck TS).** The batteries `goldencheck` entry registers the embedded goldencheck-core wasm at import; `initSync` runs on the first kernel call, so there is no enable call and no async window, and `goldencheck/core` stays lean with `goldencheck/core/wasm` as its opt-in. A zero-config `scanData`, `createBaseline` and `discoverDenialConstraints` reach freshness, sequence, age, FDs, composite keys, fuzzy values, correlation, Benford and DC evidence with output identical to pure TS (`tests/parity/embedded-default.test.ts` counts the calls; `tests/built/default-routing.built.mjs` checks the built bundles; Rust mutations in `age.rs` and `fuzzy.rs` caught). The default scan got faster (2k rows 777 to 183 ms, 20k rows 618 to 422 ms), first-call compile ~1.7 ms, npm tarball 2.90 to 2.25 MB. Ledger: `default_routing.ts_goldencheck_batteries`.
+
+**Done (5x, goldenflow TS).** The batteries `goldenflow` entry registers goldenflow-core, compiled to wasm and base64-embedded, at import, with `initSync` on the first kernel call. Every kernel-backed transform, the fused cleanup chains and zero-config type inference reach the Rust owner with no enable call; `goldenflow/core` stays lean and opt-in. Marshaling was trimmed first: joined column crossings take UTF-8 bytes instead of `&str`, the NUL pre-scan became a piece-count check, and `phone_digits_into` writes the column into one buffer. Built package, identical output: zero-config `transformDf` 14-17% faster at 10k-1M rows, dates and phonetic 43-52% faster at 1M, `phone_digits` +7% at 1M (was +40% before the trims), cold import +1.8 ms, tarball slightly smaller. `tests/parity/embedded-default.test.ts` and `tests/built/default-routing.built.mjs` count kernel calls; three Rust mutations caught; `default_routing.ts_goldenflow_batteries` verified by the conformance check. Left: `null_standardize` and `strip_titles` still cross once per value (Rust perf pass); goldenpipe's flow stage imports `goldenflow/core` and stays pure TS.
+
+**Done (5x, infermap TS).** The batteries `infermap` entry registers infermap-core (embedded base64 wasm, `initSync` on first call) at import, so a zero-config `map()` runs the scorers, detect, identity layers and the Hungarian solver in the kernel; `infermap/core` stays pure TS, and `enableInfermapWasm()` and the MCP server share the embedded build. The wasm ships once (`dist/core/wasm/infermap_wasm_bytes.cjs`): npm tarball 2.21 MB to 1.48 MB. A per-field pattern-mask cache added before routing makes the default `map()` 3-4x faster than main; the kernel itself costs ~2% warm and ~15 ms once to compile. Output identical to pure TS except the raw fuzzy score, which now matches Python's last digit (pinned). `tests/parity/embedded-default.test.ts`, `tests/built/default-routing.built.mjs`; a Rust mutation fails 17 tests. goldenpipe's TS core now imports `infermap/core` so its lean entry stays wasm-free.
+
+**Done (perf: goldenflow crossings).** In the TS batteries default, `null_standardize` and `strip_titles` now make one column crossing each (UTF-8 bytes in; a NUL-joined string or a null mask back), backed by new allocation-free core functions `strip_titles_str` and `is_null_sentinel`, which the Python native-flow arrow kernels and the fused chain also use. Built package, fresh processes: zero-config `transformDf` 22-28% faster than the #3493 head at 10k/100k/1M rows; at 1M `null_standardize` -56%, `strip_titles` -26%; `phone_digits` now level with pure TS (+0.1%); output identical. Per-column kernel counts and Python-corpus replays pin it; a Rust mutation fails five tests. Remaining: the output split in `phone_digits` (~31 ms per 1M). Python side reaches users with the next goldenflow-native release.
+
+**Done (perf: graph crossing).** graph-core's connected components return to TS as one `Int32Array` of length-prefixed runs instead of JSON (no `JSON.parse`, no `serde_json` in graph-wasm); partitions and order unchanged; a Rust mutation failed 10 tests. Crossing 1.32 to 1.07 ms at 10k ids, 14.6 to 11.4 ms at 100k; `dedupe()` unchanged within noise. Remaining gap to the pure-TS union-find (~1.3 ms at 10k, ~15 ms at 100k) is the HashMap-based kernel: Rust-side work. **Not shipped:** batching infermap's name scorers into one call per scorer; built and output-identical, but `map()` did not move (warm 60x1000 125.0 vs 127.8 ms): the crossings cost ~0.5 ms of the scorers' 3.4 ms at 3,600 pairs, under 0.5% of `map()`.
+
+**Done (ledger, #3514).** goldencheck/infermap/goldenflow TS batteries, TS scorers (score-wasm) and Python goldenflow dates (native kernel) all default-route; `check_thesis_conformance.py --check` now OK on main with no LATENT line. Exception noted on the entry: blockingUnion.ts under the opt-in autoconfig wasm (D4), tracked by autoconfig-matchkey-decisions-no-owner.
+
+**Done (backlog fixes, #3501, #3503, #3505).** goldencheck Cramér's V no longer loses a category named like a column (Python built the table with a pivot keyed on values-as-column-names; now group counts, also ~40% faster). Drift reports a correlation break whenever a strong correlation's magnitude falls by more than 0.1, strong-to-weak and negative included, in Python and TS. goldencheck TS age reads DOB years exactly as chrono `%Y` does (no 19xx remap), pinned by Python-generated `dobParse` vectors replayed in TS and a new goldencheck-core Rust test; a Python profiler crash on pre-year-1 reference dates is fixed. goldenflow TS `date_shift` fails out of range with Python's error instead of emitting `10000-01-01`. Noted, not fixed: Python's Arrow date path disagrees with Polars on edge strings; `goldenflow.transform()` doesn't catch per-transform errors as `transform_df` does.
+
 **Done when.** F4 and F5 are resolved in the ledger, and each PR carries its parity test
 in CI against the rebuilt wasm.
 
@@ -352,13 +372,19 @@ Any F1 change is a finding, not noise.
 
 AC-1 to AC-6: the design doc's recommendations were accepted as written (2026-12-16). Phase 3 starts with M0 and M1.
 
+**Done (6, M0).** `autoconfig-quality-dispatch.yml` is a dispatch-only workflow on `large-new-64GB` that runs `scripts.autoconfig_quality report --corpus design` on a branch's merge-base and head plus a TS `goldenmatch-js evaluate` pass, prints F1/precision/recall per dataset and strategy, and fails only when a Python F1 drops more than 0.01. **M1 not shipped:** with real block sizes and transitivity, TS's 7-rule refit set (no `rule_effect_was_negative` guard, no `blocking_key_swap`) runs to `budget_iterations`, up to 5x slower (synth_product_d02 4.6 s to 23.6 s) and further from Python on the fixture. Fold M1 into M3 (route TS through Python's `DEFAULT_RULES` and guards via autoconfig-core). Prototype: branch `feat/ts-autoconfig-health-signals`, commit `bdbb5b565`.
+
+M0 baseline on main (run 50096639272, native 0.4.0), Python F1: person 1.0, household_hardneg 1.0, ncvr_synthetic 0.999, cotenant_hardneg 0.9959, febrl4 0.9941, febrl3 0.9912, dblp_acm 0.9007, historical_50k 0.8339, dblp_scholar 0.1838 (FS forced 0.4532), amazon_google 0.1382; TS febrl3 0.8296, ncvr_synthetic 0.8437, person 0.9896.
+
+**Done (6, M3 part 1).** The controller's refit decisions belong to `autoconfig-core`: the 19 `DEFAULT_RULES` and their guards (no-op, #127 oscillation, `rule_effect_was_negative`, `blocking_key_swap`, sparse-expand mark-fired), plus the stop check, `pick_committed` and the health rollup, as pure functions over host-measured signals (JSON at the boundary; the core returns a closed set of config edits the host applies, and asks for the two frame-scanning indicators only when a rule needs them). Python routes through four new native symbols by default; the Python code is the fallback. Python and the core agree on 1,500 random signal histories (kernel calls counted, all 19 rules fire); a Rust mutation is caught by both the Rust replay (80 committed vectors) and the Python parity test. `auto_configure_df` on the 8 fixture datasets gives identical configs and verdicts with the core on and off; wall within noise (core call ~140 us vs 51 us Python, under 1 ms per run). Next: TS routing through autoconfig-wasm with the M1 health signals and the `KNOWN` ratchet. Quality dispatch on the branch (run 50120555665): every Python F1 and FS F1 identical to the base to four decimals; TS unchanged, as expected for a PR that does not touch TS.
+
 ## 9. Decisions needed
 
 | # | Question | Recommendation (all accepted 2026-12-16) |
 |---|---|---|
 | D1 | Snowflake adopts the oldest-wins merge survivor (a behavior change for new merges) | Yes; two rules for one decision is the bug |
 | D2 | EM: where `em_core` and Python disagree, Python is the reference, and "numerically equivalent" at a stated tolerance is the bar | Yes |
-| D3 | Survivorship: retire the polars path as the default if `golden_fused` is within noise at 1M / 5M | Yes, measured first. Measured not within noise (1.65x at 1M, 2.25x at 5M, #3470): polars stays the default where installed, `golden_fused` is the default without it. Revisit after trimming the fused wrapper |
+| D3 | Survivorship: retire the polars path as the default if `golden_fused` is within noise at 1M / 5M | Yes, measured first. Measured not within noise (1.65x at 1M, 2.25x at 5M, #3470): polars stays the default where installed, `golden_fused` is the default without it. Revisit after trimming the fused wrapper. After the trim (#3495) the fused kernel was faster at 1M and level at 5M, so it became the default with polars installed too (#3502) |
 | D4 | TS batteries entry registers every shared kernel by default | Decide per kernel from the size / import-time measurement. Decided (#3474): graph, fingerprint and suggest by default; autoconfig, keyIntegrity, perceptual and sketch stay opt-in |
 | D5 | Fallback policy (frame §11, Tier 4): pure-Python and lean-core TS fallbacks stay exact indefinitely | Yes; it keeps the no-wheel install honest |
 
@@ -377,20 +403,37 @@ Steps 2, 3 and 5 can run in parallel after step 1; 4 waits for 3 only for runner
 6 starts with its fixture whenever there is room, since finding the divergences is
 useful on its own.
 
-## 11. Status, 2026-12-17
+## 11. Status, 2026-12-18
 
-Steps 1 to 5 are done, and step 6 has its fixture and design. Releases cut after the
-wave: goldenmatch-native 0.4.0 and goldenflow-native 0.29.0, with the Python, TS and
-MCP packages following. Still open:
+Steps 1 to 5 are done, and `check_thesis_conformance.py --check` reports no drift on
+main. Step 6 has its fixture, its design, the M0 quality workflow and M3's Rust core
+with Python routing. Since the 2026-12-17 status:
 
-- Step 6 phase 3, migration M0 to M10 (ledger `autoconfig-matchkey-decisions-no-owner`).
-- `rust-kernels-with-no-caller` stays `default_routed: false` until the goldencheck,
-  infermap and goldenflow TS entries route to their kernels by default, as goldenpipe's
-  does since #3475.
-- D3: the polars golden path is the default where polars is installed
-  (`survivorship-strategy-semantics-fanned-out`, opt-in), pending the fused-wrapper trim.
-- Costs accepted for conformance, queued for the Rust perf pass: Python survivorship
-  per-cluster path +6.5% (#3451); TS golden stage +36% (`decide` allocates per call);
-  TS `phone_digits` +43 ms per 1M values; graph's JSON result crossing (+1 ms at 10k
-  ids); the fused golden wrapper's Python overhead (the kernel is about a quarter of its
-  stage wall).
+- D3 is closed: the fused golden kernel is the default golden route with or without
+  polars (#3495, #3502), and `survivorship-strategy-semantics-fanned-out` is resolved.
+- `rust-kernels-with-no-caller` is resolved (#3514): goldencheck, infermap and goldenflow
+  TS route to their cores by default (#3492, #3494, #3493), as goldenpipe does (#3475).
+- Released: goldenmatch 3.27.0 (requires goldenmatch-native 0.6.0, which carries the
+  autoconfig refit core and `golden_fused_v2`), goldenmatch-native 0.5.0 and 0.6.0,
+  goldenflow-native 0.29.1, goldencheck 3.7.1, goldenflow 2.4.1, goldenmatch-js 2.1.1,
+  goldencheck-js 0.10.1, goldenflow-js 0.21.1 and golden-suite 0.5.17.
+
+Still open:
+
+- Step 6 phase 3: M3's TS half (route the TS controller through autoconfig-wasm, fold
+  in M1's measured health signals, move converged families out of the fixture's
+  `KNOWN` list, re-run the quality dispatch), then M4 to M10. `blockingUnion.ts` reaches
+  autoconfig-core only under the opt-in autoconfig wasm (D4), tracked by
+  `autoconfig-matchkey-decisions-no-owner`.
+- Release workflow gaps (#3491: stale `uv.lock` on a rerun, release branches stuck
+  behind main, CI racing PyPI's index) are fixed on their branch and wait to merge;
+  this round hit all three again (manifest conflicts on #3511 and #3518, `unlocked_resolution`
+  on #3520).
+- Rust perf pass, for costs accepted for conformance: the graph kernel's HashMap
+  components (~1.3 ms behind pure TS at 10k ids), host-side value encoding around
+  survivorship in TS (`packField`, +4% over pure TS) and Python/PyO3, the
+  `phone_digits` output split (~31 ms per 1M values), and the Python survivorship
+  per-cluster path (+6.5%, #3451).
+- Not fixed, found on the way: Python's Arrow date path disagrees with the Polars path
+  on edge strings; `goldenflow.transform()` raises on a failed transform where
+  `transform_df` records it.
