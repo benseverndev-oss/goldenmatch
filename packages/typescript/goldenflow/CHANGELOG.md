@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.21.2](https://github.com/benseverndev-oss/goldenmatch/compare/goldenflow-js-v0.21.1...goldenflow-js-v0.21.2) (2026-12-18)
+
+
+### Bug fixes
+
+* **goldenflow:** date paths agree with goldenflow-core; transform() records failed ops ([#3533](https://github.com/benseverndev-oss/goldenmatch/issues/3533)) ([c5aade2](https://github.com/benseverndev-oss/goldenmatch/commit/c5aade25ee1d4f4b05f735f1f3375556c6c5e639))
+
+
+### Performance
+
+* **goldenflow-js:** slice phone_digits output by kernel offsets instead of split ([#3531](https://github.com/benseverndev-oss/goldenmatch/issues/3531)) ([bb8fa2b](https://github.com/benseverndev-oss/goldenmatch/commit/bb8fa2bf35680ca819bb17e2b0c24b8c4b6eb0e8))
+
 ## [0.21.1](https://github.com/benseverndev-oss/goldenmatch/compare/goldenflow-js-v0.21.0...goldenflow-js-v0.21.1) (2026-12-17)
 
 
