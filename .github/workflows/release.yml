@@ -106,21 +106,85 @@ jobs:
           manifest-file: .release-please-manifest.json
 
   # A release PR bumps versions that generated docs print (api-surface.mdx's
-  # version table, llms.txt counts...). The old cut-*-release workflows ran
-  # regen_docs.py; release-please doesn't, so docs_regen reds every release PR.
-  # Regenerate on each release PR branch release-please created or rewrote, and
-  # push the result with the App token so the PR's CI reruns on it.
-  release-pr-docs:
+  # version table, llms.txt counts...) and that uv.lock records. release-please
+  # writes neither, so docs_regen and uv_lock red every release PR it opens.
+  # release-pr-docs refreshes both on each open release branch and pushes the
+  # result with the App token so the PR's CI reruns on it.
+  #
+  # Which branches: every OPEN release PR, not only the ones this run's
+  # release-please reported. A rerun after release-please failed mid-way reports
+  # prs_created false for PRs it had already rewritten, so they were never
+  # refreshed (#3471 failed uv_lock on 0.28.0 vs 0.29.0, run 49964134187). And
+  # release-please rebuilds a branch only when its own changelog/version content
+  # changes, so a fix that lands on main later (the docs sweep #3442's
+  # docs_sweep waited for, #3478) never reached the branch. A branch is listed
+  # when its head carries no `release-pr-docs` success status (set below once a
+  # head is refreshed, so a branch release-please rewrites is picked up again),
+  # or when it is behind main AND its ci-required failed: then it is moved onto
+  # main first (scripts/release_branch_rebase.py). Green, current branches cost
+  # three API calls here and no runner.
+  release-branches:
     needs: release-please
-    if: "!cancelled() && needs.release-please.result == 'success' && fromJSON(needs.release-please.outputs.rp).prs_created == 'true'"
+    if: "!cancelled() && needs.release-please.result == 'success'"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+      statuses: read
+    outputs:
+      branches: ${{ steps.list.outputs.branches }}
+      has_branches: ${{ steps.list.outputs.has_branches }}
+    steps:
+      - id: list
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          prs=$(gh pr list --state open --base main --label 'autorelease: pending' --limit 100 \
+                  --json headRefName,headRefOid,isCrossRepository \
+                  --jq '[.[] | select(.isCrossRepository | not) | select(.headRefName | startswith("release-please--"))]')
+          rows='[]'
+          while IFS=$'\t' read -r branch sha; do
+            [ -n "$branch" ] || continue
+            refreshed=$(gh api "repos/${GH_REPO}/commits/${sha}/statuses" \
+                          --jq '[.[] | select(.context == "release-pr-docs")][0].state // ""')
+            behind=$(gh api "repos/${GH_REPO}/compare/main...${sha}" --jq '.behind_by')
+            ci=$(gh api "repos/${GH_REPO}/commits/${sha}/check-runs?check_name=ci-required" \
+                   --jq '.check_runs | sort_by(.started_at) | last | .conclusion // ""')
+            rebase=false
+            if [ "$behind" -gt 0 ] && { [ "$ci" = "failure" ] || [ "$ci" = "timed_out" ]; }; then
+              rebase=true
+            fi
+            echo "$branch @ ${sha:0:9}: refreshed=${refreshed:-no} behind_main=$behind ci-required=${ci:-none} rebase=$rebase"
+            if [ "$refreshed" = "success" ] && [ "$rebase" = "false" ]; then continue; fi
+            rows=$(jq -c --arg b "$branch" --arg s "$sha" --argjson r "$rebase" \
+                     '. + [{branch: $b, sha: $s, rebase: $r}]' <<< "$rows")
+          done < <(jq -r '.[] | [.headRefName, .headRefOid] | @tsv' <<< "$prs")
+          echo "branches=$rows" >> "$GITHUB_OUTPUT"
+          if [ "$rows" = "[]" ]; then
+            echo "has_branches=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_branches=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  release-pr-docs:
+    needs: release-branches
+    if: "!cancelled() && needs.release-branches.result == 'success' && needs.release-branches.outputs.has_branches == 'true'"
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: read
+      statuses: write  # the release-pr-docs status on the refreshed head
     strategy:
       fail-fast: false
       matrix:
-        branch: ${{ fromJSON(fromJSON(needs.release-please.outputs.rp).prs).*.headBranchName }}
+        include: ${{ fromJSON(needs.release-branches.outputs.branches) }}
+    env:
+      BRANCH: ${{ matrix.branch }}
+      LISTED_SHA: ${{ matrix.sha }}
     steps:
       - id: app
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
@@ -128,35 +192,73 @@ jobs:
           app-id: ${{ secrets.RELEASE_APP_ID }}
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
           permission-contents: write
+      # The listed commit, not the branch tip: what was assessed is what gets
+      # refreshed, and the push below is leased on it.
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6
         with:
-          ref: ${{ matrix.branch }}
+          ref: ${{ matrix.sha }}
           token: ${{ steps.app.outputs.token }}
+          fetch-depth: ${{ matrix.rebase && '0' || '1' }}
           persist-credentials: true  # zizmor: ignore[artipacked] the push below needs it; no artifact is uploaded
       - uses: astral-sh/setup-uv@caf0cab7a618c569241d31dcd442f54681755d39  # v3
         with:
           enable-cache: false
-      - run: uv sync --all-packages --no-install-package goldenmatch-native --no-install-package goldenflow-native
-      - name: Regenerate derived docs
-        run: uv run python scripts/regen_docs.py
+      - name: Committer identity
         env:
-          POLARS_SKIP_CPU_CHECK: "1"
-          GOLDENMATCH_NATIVE: "0"
-      - name: Commit and push any drift
-        env:
-          BRANCH: ${{ matrix.branch }}
           GH_TOKEN: ${{ steps.app.outputs.token }}
           APP_SLUG: ${{ steps.app.outputs.app-slug }}
         run: |
           set -euo pipefail
-          if git diff --quiet; then echo "generated docs already current on $BRANCH"; exit 0; fi
-          git status --short
           bot="${APP_SLUG}[bot]"
           id=$(gh api "/users/${bot}" --jq .id)
           git config user.name "$bot"
           git config user.email "${id}+${bot}@users.noreply.github.com"
-          git commit -am "docs: regenerate derived docs for the release"
-          git push origin "HEAD:refs/heads/${BRANCH}"
+      # The script comes from this run's commit on main, not from the release
+      # branch, whose older base may predate it.
+      - name: Move the branch onto main (behind main, ci-required failed)
+        if: matrix.rebase
+        run: |
+          set -euo pipefail
+          git fetch --quiet --no-tags origin main "$GITHUB_SHA"
+          git show "${GITHUB_SHA}:scripts/release_branch_rebase.py" > "$RUNNER_TEMP/release_branch_rebase.py"
+          python3 "$RUNNER_TEMP/release_branch_rebase.py" --onto origin/main
+      # Explicit, not a side effect of `uv sync`: release-please's extra-files
+      # move only the member's own version line, and a moved branch carries
+      # main's uv.lock.
+      - name: Refresh uv.lock
+        run: uv lock
+      - run: uv sync --all-packages --frozen --no-install-package goldenmatch-native --no-install-package goldenflow-native
+      - name: Regenerate derived docs
+        run: uv run --frozen python scripts/regen_docs.py
+        env:
+          POLARS_SKIP_CPU_CHECK: "1"
+          GOLDENMATCH_NATIVE: "0"
+      - name: Commit and push
+        id: push
+        run: |
+          set -euo pipefail
+          if git diff --quiet; then
+            echo "lock and generated docs already current on $BRANCH"
+          else
+            git status --short
+            git commit -qam "docs: regenerate derived docs for the release"
+          fi
+          head=$(git rev-parse HEAD)
+          if [ "$head" != "$LISTED_SHA" ]; then
+            # Leased on the listed commit: if anything moved the branch since,
+            # the push is refused rather than overwriting it.
+            git push --force-with-lease="refs/heads/${BRANCH}:${LISTED_SHA}" origin "HEAD:refs/heads/${BRANCH}"
+          fi
+          echo "head=$head" >> "$GITHUB_OUTPUT"
+      - name: Mark the head refreshed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ steps.push.outputs.head }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh api "repos/${GH_REPO}/statuses/${HEAD_SHA}" -f state=success -f context=release-pr-docs \
+            -f description="uv.lock and derived docs refreshed by release.yml" -f target_url="$RUN_URL" >/dev/null
 
   plan:
     needs: release-please
@@ -1201,22 +1303,15 @@ jobs:
       # The upload lands before PyPI's simple index (CDN-cached) serves it, and
       # pip reads the index. Opened in that gap, the PR's unlocked_resolution
       # check (a plain pip install) fails with "No matching distribution"
-      # (goldenmatch-native 0.3.0, #3429). Wait until the index lists it.
+      # (goldenmatch-native 0.3.0, #3429). Wait until the index lists it. This
+      # runner's view is not every runner's (#3480 still raced on a CDN edge),
+      # so each ci.yml lane that pip-installs from source runs the same wait.
       - name: Wait for PyPI's index to serve the member
         if: steps.bump.outputs.changed == 'true'
-        run: |
-          set -euo pipefail
-          for i in $(seq 1 36); do
-            if curl -fsS -H 'Accept: application/vnd.pypi.simple.v1+json' \
-                 "https://pypi.org/simple/${MEMBER}/" \
-               | jq -e --arg v "$VERSION" '.versions | index($v) != null' >/dev/null; then
-              echo "PyPI's index serves ${MEMBER} ${VERSION}"
-              exit 0
-            fi
-            sleep 10
-          done
-          echo "::error::PyPI's index still doesn't list ${MEMBER} ${VERSION} after 6 minutes"
-          exit 1
+        uses: ./.github/actions/wait-for-pypi-floors
+        with:
+          requirements: ${{ matrix.member }}>=${{ matrix.version }}
+          timeout-seconds: "360"
       - name: Open or update the floor-bump PR
         if: steps.bump.outputs.changed == 'true'
         env:

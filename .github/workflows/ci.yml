@@ -1501,6 +1501,12 @@ jobs:
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405  # v6.2.0
         with:
           python-version: "3.13"
+      # A floor a release just raised (the floor-bump PR) can be on PyPI before
+      # this runner's view of the index lists it (#3480): wait for that, bounded.
+      - name: Wait for PyPI to serve the workspace floors
+        uses: ./.github/actions/wait-for-pypi-floors
+        with:
+          projects: packages/python/goldenmatch
       # Resolution imports goldenmatch for real, so it reflects what a consumer gets.
       - name: Install goldenmatch
         run: pip install -e packages/python/goldenmatch
@@ -1590,6 +1596,12 @@ jobs:
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405  # v6.2.0
         with:
           python-version: "3.12"
+      # A floor a release just raised (the floor-bump PR) can be on PyPI before
+      # this runner's view of the index lists it (#3480): wait for that, bounded.
+      - name: Wait for PyPI to serve the workspace floors
+        uses: ./.github/actions/wait-for-pypi-floors
+        with:
+          projects: packages/python/goldenmatch[mcp]
       # Plain pip, no uv, no lock -- the point is to reproduce a user's resolve.
       - name: Install goldenmatch[mcp] with a fresh resolution
         run: pip install './packages/python/goldenmatch[mcp]'
@@ -1647,7 +1659,7 @@ jobs:
       - name: Gate unit tests (each drift must actually be caught)
         run: |
           pip install pytest pyyaml
-          python -m pytest scripts/test_check_release_registry.py scripts/test_release_audit.py scripts/test_release_plan.py scripts/test_release_smoke.py scripts/test_release_compare.py scripts/test_release_checklist.py scripts/test_release_floor_bump.py scripts/test_release_pypi_match.py -q
+          python -m pytest scripts/test_check_release_registry.py scripts/test_release_audit.py scripts/test_release_plan.py scripts/test_release_smoke.py scripts/test_release_compare.py scripts/test_release_checklist.py scripts/test_release_floor_bump.py scripts/test_release_pypi_match.py scripts/test_release_branch_rebase.py scripts/test_wait_for_pypi_floors.py -q
 
   # The goldenmatch release gate: a release may not ship until the prose docs were
   # swept for its version (scripts/check_docs_sweep.py compares docs/.docs-sweep.json
@@ -2405,6 +2417,12 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pnpm install --frozen-lockfile
+      # A floor a release just raised (the floor-bump PR) can be on PyPI before
+      # this runner's view of the index lists it (#3480): wait for that, bounded.
+      - name: Wait for PyPI to serve the workspace floors
+        uses: ./.github/actions/wait-for-pypi-floors
+        with:
+          projects: packages/python/goldenmatch[web]
       - name: Install goldenmatch[web]
         run: pip install -e "packages/python/goldenmatch[web]"
       - name: Build + stage frontend into wheel-include path
@@ -2448,6 +2466,12 @@ jobs:
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405  # v6.2.0
         with:
           python-version: "3.12"
+      # A floor a release just raised (the floor-bump PR) can be on PyPI before
+      # this runner's view of the index lists it (#3480): wait for that, bounded.
+      - name: Wait for PyPI to serve the workspace floors
+        uses: ./.github/actions/wait-for-pypi-floors
+        with:
+          projects: packages/python/goldenmatch
       - name: Install goldenmatch + pin the pyo3 interpreter
         run: |
           # Install the LOCAL checkout's base goldenmatch (NO [polars] extra):
@@ -2687,6 +2711,12 @@ jobs:
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405  # v6.2.0
         with:
           python-version: "3.12"
+      # A floor a release just raised (the floor-bump PR) can be on PyPI before
+      # this runner's view of the index lists it (#3480): wait for that, bounded.
+      - name: Wait for PyPI to serve the workspace floors
+        uses: ./.github/actions/wait-for-pypi-floors
+        with:
+          projects: packages/python/goldenmatch
       - name: Install goldenmatch + pin the pyo3 interpreter
         run: |
           # Local, polars-free install (see the rust lane above): drops the
@@ -3801,6 +3831,12 @@ jobs:
       - name: Confirm Sail is absent
         run: |
           .venv/bin/python -c "import importlib.util,sys; sys.exit(0 if importlib.util.find_spec('pysail') is None else 'pysail present; this lane must exercise real Spark')"
+      # A floor a release just raised (the floor-bump PR) can be on PyPI before
+      # this runner's view of the index lists it (#3480): wait for that, bounded.
+      - name: Wait for PyPI to serve the workspace floors
+        uses: ./.github/actions/wait-for-pypi-floors
+        with:
+          projects: packages/python/goldenmatch
       # P1: real Spark forks a Python worker with its own env, so the client's
       # site-packages are absent -- that was P0's entire failure class. Build a
       # PURPOSE-BUILT runtime venv and pack that, rather than packing
@@ -4063,6 +4099,12 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
+      # A floor a release just raised (the floor-bump PR) can be on PyPI before
+      # this runner's view of the index lists it (#3480): wait for that, bounded.
+      - name: Wait for PyPI to serve the workspace floors
+        uses: ./.github/actions/wait-for-pypi-floors
+        with:
+          projects: packages/dbt/goldensuite[quality]
       # dbt-adapters 1.24.0 raises KeyError: 'javascript' against dbt-core 1.11.x
       # during macro parsing — pin <1.24 until upstream ships a clean release.
       - run: pip install 'dbt-core>=1.11,<1.12' 'dbt-adapters<1.24' 'dbt-duckdb>=1.10,<1.11' pytest polars -e 'packages/dbt/goldensuite[quality]'
@@ -4156,6 +4198,12 @@ jobs:
           sudo chown -R "$(id -u):$(id -g)" ~/apt-archives
           sudo chmod a+rwx "/usr/share/postgresql/${PG_VERSION}/extension" "/usr/lib/postgresql/${PG_VERSION}/lib"
 
+      # A floor a release just raised (the floor-bump PR) can be on PyPI before
+      # this runner's view of the index lists it (#3480): wait for that, bounded.
+      - name: Wait for PyPI to serve the workspace floors
+        uses: ./.github/actions/wait-for-pypi-floors
+        with:
+          projects: packages/python/goldenmatch[polars]
       - name: Install goldenmatch (Python bridge target)
         # The pgrx extension embeds Python via pyo3 and imports goldenmatch
         # (and goldenflow, for the goldenflow_* transform functions) at
@@ -4809,6 +4857,12 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
+      # A floor a release just raised (the floor-bump PR) can be on PyPI before
+      # this runner's view of the index lists it (#3480): wait for that, bounded.
+      - name: Wait for PyPI to serve the workspace floors
+        uses: ./.github/actions/wait-for-pypi-floors
+        with:
+          projects: packages/python/goldenmatch[web,polars] packages/python/goldencheck packages/rust/extensions/duckdb
       - name: Install goldenmatch + duckdb UDF package
         run: |
           # The local goldenmatch checkout supplies the controller + autoconfig

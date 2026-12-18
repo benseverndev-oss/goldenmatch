@@ -1,0 +1,37 @@
+name: Wait for PyPI to serve the workspace floors
+description: >-
+  Before a lane pip-installs a workspace package from source, wait until this
+  runner's view of PyPI's simple index lists every floor that package sets on
+  another package this repository publishes. Closes the gap between a release
+  uploading a version and the CDN-cached index serving it (#3480). Bounded; a
+  floor that never appears fails with a message saying so.
+inputs:
+  projects:
+    description: "Whitespace-separated package dirs in pip extras syntax, e.g. packages/python/goldenmatch[web]"
+    required: false
+    default: ""
+  requirements:
+    description: "Whitespace-separated NAME>=VERSION floors to wait for directly"
+    required: false
+    default: ""
+  timeout-seconds:
+    description: "How long to wait before failing"
+    required: false
+    default: "600"
+runs:
+  using: composite
+  steps:
+    - name: Wait for PyPI's index
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        PROJECTS: ${{ inputs.projects }}
+        REQUIREMENTS: ${{ inputs.requirements }}
+        TIMEOUT: ${{ inputs.timeout-seconds }}
+      run: |
+        set -euo pipefail
+        read -ra projects <<< "$PROJECTS"
+        args=("${projects[@]}")
+        read -ra reqs <<< "$REQUIREMENTS"
+        for r in "${reqs[@]}"; do args+=(--require "$r"); done
+        python3 "$GITHUB_ACTION_PATH/wait_for_pypi_floors.py" --timeout "$TIMEOUT" "${args[@]}"
