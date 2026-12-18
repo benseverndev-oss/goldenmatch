@@ -1,9 +1,9 @@
 {
-  "version": "3.27.0",
-  "commit": "c3f1c171b",
-  "date": "2026-12-17",
-  "previous_swept_version": "3.26.0",
+  "version": "3.27.1",
+  "commit": "7c76a3562",
+  "date": "2026-12-18",
+  "previous_swept_version": "3.27.0",
   "note": "Set by the rollout-docs-sweep skill when a docs sweep completes for a release. The check_docs_sweep.py gate asserts version == current packages/python/goldenmatch version; bump this marker at the END of a docs sweep.",
-  "sweep_scope": "3.27.0 = the TS default-on wave and the auto-config refit core. Prose changes: root README (TS batteries entries run the Rust kernels by default), goldenflow performance.mdx + README + api-surface (goldenflow TS default-on, #3493, column crossings #3506), config-suggestions.mdx + goldenmatch TS README (suggest-core default-on from the batteries entry, D4), tuning.mdx (GOLDENMATCH_NATIVE_GOLDEN_PAR_MIN_CELLS, #3495), auto-config.mdx (refit rules decided in autoconfig-core, #3508), goldencheck Baseline wiki (correlation_break by magnitude, #3501). The D3 flip (#3502) was documented in its own PR; #3504, #3507 change no documented flag or output.",
+  "sweep_scope": "3.27.1 = the M3 TS half and the second perf pass. Prose changes: auto-config.mdx (TS controller measures real signals and runs Python's rule table, routed through autoconfig-core with enableAutoconfigWasm(); TS can now report YELLOW/RED and GM-W002, #3529). goldenflow's transform() failed-op contract was documented in its own PR (#3533). #3530, #3531, #3532 change no documented flag or output (graph components now come back in the canonical order every caller already sorted into).",
   "backlog_note": "NO FULL PROSE SWEEP HAS BEEN PERFORMED FOR 3.4.0..3.16.0. The gate script existed but was wired into no workflow, so the marker sat at 3.3.1 across 13 minor releases while nothing enforced it. It is now wired into ci.yml's docs_sweep job on goldenmatch release PRs. The marker was advanced to 3.16.0 to arm the gate rather than to claim those releases were swept, and 3.17.0's scoped sweep (above) does not discharge that backlog either. Delete this key at the first full sweep."
 }
