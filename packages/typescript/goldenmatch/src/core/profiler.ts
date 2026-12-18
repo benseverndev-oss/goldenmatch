@@ -6,10 +6,8 @@
  */
 
 import type { Row } from "./types.js";
-import { getAutoconfigWasmBackend } from "./autoconfigWasmBackend.js";
-// Type-only (erased — no wasm bytes pulled into the bundle). The value path goes
-// through the lean registry above; the heavy loader is only reached when a caller
-// has imported `goldenmatch/core/autoconfig-wasm` and called enableAutoconfigWasm().
+import { classifyColumnStats } from "./autoconfigClassify.js";
+// Type-only (erased — no wasm bytes pulled into the bundle).
 import type { CoreColumnStats } from "./autoconfigWasm.js";
 
 // ---------------------------------------------------------------------------
@@ -48,12 +46,7 @@ export interface ColumnProfile {
   readonly avgLength: number;
   readonly maxLength: number;
   readonly sampleValues: readonly string[];
-  /**
-   * Classifier confidence in [0, 1]. Matches Python semantics:
-   * - 0.9 when both name-heuristic and data-heuristic agree
-   * - 0.7 when only one heuristic fires
-   * - 0.3 when pure string fallthrough (no pattern match)
-   */
+  /** Classifier confidence in [0, 1], from `classify_columns` (as Python's). */
   readonly confidence: number;
 }
 
@@ -61,32 +54,6 @@ export interface DatasetProfile {
   readonly rowCount: number;
   readonly columns: readonly ColumnProfile[];
   readonly byName: Readonly<Record<string, ColumnProfile>>;
-}
-
-// ---------------------------------------------------------------------------
-// Regex heuristics
-// ---------------------------------------------------------------------------
-
-const EMAIL_VALUE_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const PHONE_STRIP_RE = /[()\-+.\s]/g;
-const DATE_VALUE_RES: readonly RegExp[] = [
-  /^\d{1,2}[/\-]\d{1,2}[/\-]\d{2,4}$/,
-  /^\d{4}[/\-]\d{1,2}[/\-]\d{1,2}$/,
-  /^\d{1,2}\s[A-Za-z]+\s\d{2,4}$/,
-];
-const ZIP_VALUE_RE = /^\d{5}(-?\d{4})?$/;
-const NAME_VALUE_RE = /^[A-Za-z][A-Za-z \-']{0,28}[A-Za-z]$|^[A-Za-z]{2,3}$/;
-const YEAR_NAME_RE = /(^|_)(year|yr)(_|$)/i;
-
-/**
- * Returns true if the value looks like a 4-digit year in [1900, 2100].
- * Accepts integer-shaped strings and float-promoted forms like "1999.0".
- */
-function isYearValue(v: string): boolean {
-  const normalized = v.replace(/\.0+$/, "");
-  const n = Number(normalized);
-  if (Number.isNaN(n) || !Number.isFinite(n) || !Number.isInteger(n)) return false;
-  return n >= 1900 && n <= 2100;
 }
 
 // ---------------------------------------------------------------------------
@@ -103,156 +70,51 @@ function toStringOrNull(value: unknown): string | null {
 }
 
 /**
- * Returns the type detected from the column name alone, or null if no
- * name-heuristic fires.
+ * Rows the classifier sees, as Python's `profile_columns`: every row up to
+ * `CLASSIFY_SAMPLE_ROWS`, else that many spread evenly over the frame (Python
+ * draws a seeded random sample; an even stride is the deterministic analogue
+ * and, like it, avoids reading only the head of a sorted file).
  */
-function guessTypeByName(columnName: string): ColumnType | null {
-  const lname = columnName.toLowerCase();
-  if (/email|e_mail|e-mail/i.test(lname)) return "email";
-  if (/phone|tel(?!e)|mobile|cell/i.test(lname)) return "phone";
-  if (/zip|postal|postcode/i.test(lname)) return "zip";
-  // Year name heuristic checked BEFORE date to avoid "birth_year" -> "date".
-  if (YEAR_NAME_RE.test(lname)) return "year";
-  if (/date|created|modified|updated|_at$|birth|dob/i.test(lname)) return "date";
-  if (/^(city|state|county|country|region|province)/i.test(lname)) return "geo";
-  if (/city_desc|state_cd|country_code|state_code/i.test(lname)) return "geo";
-  if (/address|street|^addr|_addr/i.test(lname)) return "address";
-  if (/description|^desc|_desc|notes?|comment|summary|remarks?|bio|about/i.test(lname))
-    return "description";
-  if (/^id$|_id$|uuid|guid/i.test(lname)) return "identifier";
-  if (/name|first|last|full_name|surname/i.test(lname)) return "name";
-  return null;
+export const CLASSIFY_SAMPLE_ROWS = 1000;
+
+function classifySampleIndices(n: number): number[] {
+  if (n <= CLASSIFY_SAMPLE_ROWS) return Array.from({ length: n }, (_, i) => i);
+  const out: number[] = [];
+  for (let k = 0; k < CLASSIFY_SAMPLE_ROWS; k++) out.push(Math.floor((k * n) / CLASSIFY_SAMPLE_ROWS));
+  return out;
 }
 
-/**
- * Returns the type detected by scanning the values, or null if no
- * data-heuristic fires.
- */
-function guessTypeByData(values: readonly string[]): ColumnType | null {
-  if (values.length === 0) return null;
-  const n = values.length;
-
-  // Email: >60% look like addresses
-  const emailCount = values.reduce(
-    (acc, v) => acc + (EMAIL_VALUE_RE.test(v) ? 1 : 0),
-    0,
-  );
-  if (emailCount / n > 0.6) return "email";
-
-  // Phone
-  let phoneCount = 0;
-  for (const v of values) {
-    const stripped = v.replace(PHONE_STRIP_RE, "");
-    if (/^\d+$/.test(stripped) && stripped.length >= 7 && stripped.length <= 15) {
-      phoneCount++;
-    }
-  }
-  if (phoneCount / n > 0.6) return "phone";
-
-  // Zip: 5 or 9 digits (with optional dash)
-  const zipCount = values.reduce(
-    (acc, v) => acc + (ZIP_VALUE_RE.test(v) ? 1 : 0),
-    0,
-  );
-  if (zipCount / n > 0.6) return "zip";
-
-  // Year: 4-digit integers in [1900, 2100] (also accepts "1999.0").
-  // Checked before "date" and "numeric" so 4-digit years don't fall through.
-  let yearCount = 0;
-  for (const v of values) {
-    if (isYearValue(v)) yearCount++;
-  }
-  if (yearCount / n >= 0.95) return "year";
-
-  // Date
-  let dateCount = 0;
-  for (const v of values) {
-    if (DATE_VALUE_RES.some((re) => re.test(v))) dateCount++;
-  }
-  if (dateCount / n > 0.6) return "date";
-
-  // Name: >60% match alpha-name pattern
-  const nameCount = values.reduce(
-    (acc, v) => acc + (NAME_VALUE_RE.test(v) ? 1 : 0),
-    0,
-  );
-  if (nameCount / n > 0.6) return "name";
-
-  // Numeric
-  let numericCount = 0;
-  for (const v of values) {
-    if (/^-?\d+(\.\d+)?$/.test(v)) numericCount++;
-  }
-  if (numericCount / n > 0.8) return "numeric";
-
-  // Multi-name (delimited author/entity list): long text with consistent
-  // comma/semicolon separators. E.g., "Alice Smith, Bob Jones, Carol White".
+/** The classifier's input for one column: Python's `values`, the non-null,
+ *  non-blank sample values as strings (not trimmed). */
+function classifyStats(name: string, rawValues: readonly unknown[], sample: readonly number[]): CoreColumnStats {
+  const values: string[] = [];
+  let nulls = 0;
   let totalLen = 0;
-  let delimRows = 0;
-  let totalDelims = 0;
-  for (const v of values) {
-    totalLen += v.length;
-    const commas = (v.match(/,/g) ?? []).length;
-    const semis = (v.match(/;/g) ?? []).length;
-    const count = commas + semis;
-    if (count > 0) {
-      delimRows++;
-      totalDelims += count;
+  for (const i of sample) {
+    const v = rawValues[i];
+    if (v === null || v === undefined) {
+      nulls++;
+      continue;
     }
+    const s = String(v);
+    if (s.trim().length === 0) continue;
+    values.push(s);
+    totalLen += s.length;
   }
-  const avgLen = totalLen / n;
-  const delimFraction = delimRows / n;
-  const avgDelimsPerDelimRow = delimRows > 0 ? totalDelims / delimRows : 0;
-  if (avgLen > 30 && delimFraction >= 0.7 && avgDelimsPerDelimRow >= 2) {
-    return "multi_name";
-  }
-
-  return null;
+  const n = sample.length;
+  return {
+    name,
+    dtype: "String",
+    sampleValues: values,
+    nullRate: n > 0 ? nulls / n : 0,
+    cardinalityRatio: n > 0 ? new Set(values).size / n : 0,
+    avgLen: values.length > 0 ? totalLen / values.length : 0,
+  };
 }
 
-/**
- * Combines name-based and data-based classification, returning the chosen
- * type plus a confidence score:
- *   0.9 — both heuristics fire and agree
- *   0.7 — only one heuristic fires
- *   0.3 — neither fires (falls through to "text")
- */
-function guessTypeAndConfidence(
-  values: readonly string[],
-  columnName: string,
-): { type: ColumnType; confidence: number } {
-  if (values.length === 0) return { type: "string", confidence: 0.3 };
+type ColumnStatsOnly = Omit<ColumnProfile, "inferredType" | "confidence">;
 
-  const nameType = guessTypeByName(columnName);
-  const dataType = guessTypeByData(values);
-
-  if (nameType !== null && dataType !== null) {
-    if (nameType === dataType) {
-      return { type: nameType, confidence: 0.9 };
-    }
-    // Disagreement: name heuristics are authoritative for the name-derived types;
-    // data heuristic wins otherwise. Confidence 0.7 either way (only one "source of truth").
-    const nameAuthoritative =
-      nameType === "date" ||
-      nameType === "year" ||
-      nameType === "geo" ||
-      nameType === "identifier" ||
-      nameType === "email" ||
-      nameType === "zip" ||
-      nameType === "name" ||
-      nameType === "address" ||
-      nameType === "description";
-    return {
-      type: nameAuthoritative ? nameType : dataType,
-      confidence: 0.7,
-    };
-  }
-  if (nameType !== null) return { type: nameType, confidence: 0.7 };
-  if (dataType !== null) return { type: dataType, confidence: 0.7 };
-  return { type: "string", confidence: 0.3 };
-}
-
-function profileColumn(name: string, rawValues: readonly unknown[]): ColumnProfile {
+function profileColumnStats(name: string, rawValues: readonly unknown[]): ColumnStatsOnly {
   const totalCount = rawValues.length;
   let nullCount = 0;
   const nonNull: string[] = [];
@@ -282,44 +144,6 @@ function profileColumn(name: string, rawValues: readonly unknown[]): ColumnProfi
     if (sampleValues.length >= 5) break;
   }
 
-  // Subsample for type guessing for performance
-  const sampleForType = nonNull.length > 500 ? nonNull.slice(0, 500) : nonNull;
-
-  // Opt-in: classify via the shared wasm core (= Python's classifier) when the
-  // backend is enabled; otherwise fall back to the pure-TS heuristic. The two
-  // are DIFFERENT implementations (the core adds address/description + slightly
-  // different thresholds), so this can change a column's inferredType when wasm
-  // is on — by design, the wasm path follows Python, the source of truth.
-  let inferredType: ColumnType;
-  let confidence: number;
-  const wasm = getAutoconfigWasmBackend();
-  if (wasm !== null) {
-    const stats: CoreColumnStats = {
-      name,
-      dtype: "String",
-      sampleValues: sampleForType,
-      nullRate,
-      cardinalityRatio,
-      avgLen: avgLength,
-    };
-    const profile = wasm.classifyColumns([stats])[0];
-    if (profile !== undefined) {
-      // ColumnType is now the SAME 13-value vocab as CoreColumnType — assign directly.
-      inferredType = profile.colType;
-      confidence = profile.confidence;
-    } else {
-      ({ type: inferredType, confidence } = guessTypeAndConfidence(
-        sampleForType,
-        name,
-      ));
-    }
-  } else {
-    ({ type: inferredType, confidence } = guessTypeAndConfidence(
-      sampleForType,
-      name,
-    ));
-  }
-
   return {
     name,
     nullRate,
@@ -327,11 +151,9 @@ function profileColumn(name: string, rawValues: readonly unknown[]): ColumnProfi
     totalCount,
     distinctCount,
     cardinalityRatio,
-    inferredType,
     avgLength,
     maxLength: maxLen,
     sampleValues,
-    confidence,
   };
 }
 
@@ -354,14 +176,26 @@ export function profileRows(rows: readonly Row[]): DatasetProfile {
   }
   const columns = [...colSet];
 
-  const profiles: ColumnProfile[] = [];
-  const byName: Record<string, ColumnProfile> = {};
+  // Stats over the whole frame; the type from ONE classifier call over every
+  // column's sample (the shared core, or its pure-TS port on the lean core).
+  const sample = classifySampleIndices(rows.length);
+  const stats: ColumnStatsOnly[] = [];
+  const classifyInput: CoreColumnStats[] = [];
   for (const col of columns) {
     const values = rows.map((r) => r[col]);
-    const profile = profileColumn(col, values);
-    profiles.push(profile);
-    byName[col] = profile;
+    stats.push(profileColumnStats(col, values));
+    classifyInput.push(classifyStats(col, values, sample));
   }
+  const classified = classifyColumnStats(classifyInput);
+
+  const profiles: ColumnProfile[] = [];
+  const byName: Record<string, ColumnProfile> = {};
+  stats.forEach((st, i) => {
+    const c = classified[i]!;
+    const profile: ColumnProfile = { ...st, inferredType: c.colType, confidence: c.confidence };
+    profiles.push(profile);
+    byName[st.name] = profile;
+  });
 
   return {
     rowCount: rows.length,

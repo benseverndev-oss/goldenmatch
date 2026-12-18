@@ -521,6 +521,8 @@ dependencies = [
  "fancy-regex",
  "indexmap",
  "once_cell",
+ "regex-automata",
+ "regex-syntax",
  "serde",
  "serde_json",
 ]

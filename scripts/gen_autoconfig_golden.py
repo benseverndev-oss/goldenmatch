@@ -382,9 +382,8 @@ def gen_classifier_vectors() -> list[dict]:
     add_col("some_numeric_id", [str(i * 100 + 7) for i in range(15)])
     # S2a's identifier floor max(0.95, 1 - 1/sqrt(n)) only changes behavior at
     # SCALE (n > ~400, where the floor rises above 0.95); small-n behavior is
-    # unchanged. The stricter-at-scale direction is covered by the Rust + Python
-    # unit tests (large n would bloat these committed golden vectors), so no
-    # S2a-specific classifier vectors are added here.
+    # unchanged. The stricter-at-scale direction is pinned by the n=625
+    # `zq_band_card_n625_*` pair in the threshold bands below.
 
     # ── date ──────────────────────────────────────────────────────────────────
     add_col("created_at", ["2023-01-15"] * 10)  # name authoritative
@@ -438,6 +437,88 @@ def gen_classifier_vectors() -> list[dict]:
     # ── county (lookbehind: not inside a word) ─────────────────────────────────
     add_col("county", ["Bronx", "Queens", "Brooklyn", "Manhattan", "Staten Island",
                         "Nassau", "Suffolk", "Westchester", "Rockland", "Orange"])
+
+    # ── threshold bands (M2) ──────────────────────────────────────────────────
+    # One vector on each side of every numeric threshold in _classify_by_data /
+    # _guess_type, so moving a threshold in autoconfig-core fails golden.rs (a
+    # 50 -> 60 change to the description threshold passed every vector above).
+    # Column names are `zq_band_*`, which no name pattern matches, so the data
+    # path decides. Fully deterministic (no RNG).
+    filler = "quiet lakes hold cold water under grey skies and pale moons over still hills "
+
+    def text_of(length: int, shift: int) -> str:
+        t = (filler * 4)[shift : shift + length]
+        return t[:-1] + "x" if t.endswith(" ") else t
+
+    from goldenmatch.core.autoconfig import _classify_by_name  # noqa: PLC0415, PLC2701
+
+    def band(tag: str, values: list[str]) -> None:
+        name = f"zq_band_{tag}"
+        assert _classify_by_name(name) is None, f"{name} matches a name pattern"
+        add_col(name, values)
+
+    # description: avg_len > 50 (only when the data type is plain text)
+    for length in (45, 50, 51, 55, 59, 60, 61):
+        band(f"desc_{length}", [text_of(length, i) for i in range(8)])
+
+    # multi_name: avg_len > 30, delimiter ratio >= 0.7, >= 2 delimiters per delimited row
+    def delimited(length: int, delims: int, i: int) -> str:
+        parts = ["ab cd", "ef gh", "ij kl", "mn op"][: delims + 1]
+        head = ", ".join(parts[:-1]) + "; " + parts[-1] if delims >= 2 else ", ".join(parts)
+        pad = text_of(length - len(head) - 1, i)
+        return head + " " + pad
+
+    band("multi_len_30", [delimited(30, 2, i) for i in range(10)])
+    band("multi_len_31", [delimited(31, 2, i) for i in range(10)])
+    band("multi_ratio_07", [delimited(36, 2, i) for i in range(7)] + [text_of(36, i) for i in range(3)])
+    band("multi_ratio_06", [delimited(36, 2, i) for i in range(6)] + [text_of(36, i) for i in range(4)])
+    band("multi_delims_1", [delimited(36, 1, i) for i in range(10)])
+
+    # _guess_type share thresholds on n=10: > 0.6 (email, phone, zip, state,
+    # numeric, name) and > 0.4 (address, date); the rest is filler codes.
+    def share(hit: list[str], k: int, n: int = 10) -> list[str]:
+        # filler codes match no type (lowercase words would pass the name regex)
+        return [hit[i % len(hit)] for i in range(k)] + [f"k{i}q_z{i}w_m{i}" for i in range(n - k)]
+
+    emails = ["ann@site.org", "bob@mail.com", "cy@web.net"]
+    phones = ["5551234567", "4155556789", "2125559876"]
+    zips = ["12345", "90210", "10001"]
+    states = ["NY", "CA", "TX"]
+    nums = ["1,234.5", "17", "-3.25"]
+    names = ["Alice Smith", "Bob Jones", "Carol White"]
+    addrs = ["12 Oak St", "9 Elm Ave", "40 Pine Rd"]
+    dates = ["2020-01-05", "1999-12-31", "2011-07-04"]
+    # (tags are short codes: "email", "phone", ... in a column name would
+    # trigger the name patterns)
+    for tag, hit, hi, lo in (
+        ("em", emails, 7, 6), ("ph", phones, 7, 6), ("zp", zips, 7, 6),
+        ("st", states, 7, 6), ("nu", nums, 7, 6), ("nm", names, 7, 6),
+        ("ad", addrs, 5, 4), ("dt", dates, 5, 4),
+    ):
+        band(f"{tag}_share_{hi}", share(hit, hi))
+        band(f"{tag}_share_{lo}", share(hit, lo))
+
+    # phone digit length 7..=15; zip length 5 or 9
+    band("ph_digits_6", ["555-123", "555-124", "555-125"] * 3)
+    band("ph_digits_7", ["555-1234", "555-1235", "555-1236"] * 3)
+    band("ph_digits_15", ["+1 555 123 4567 8901"[:-1] + "1", "+1 555 123 4567 8902"] * 4)
+    band("ph_digits_16", ["+1 555 123 4567 89012", "+1 555 123 4567 89013"] * 4)
+    band("zp_len_4", ["1234", "2345", "3456"] * 3)
+    band("zp_len_9", ["12345-6789", "23456-7890", "34567-8901"] * 3)
+
+    # identifier floor max(0.95, 1 - 1/sqrt(n)) with the n >= 10 gate
+    band("card_n9", [str(5000 + i * 7) for i in range(9)])
+    band("card_n10", [str(5000 + i * 7) for i in range(10)])
+    band("card_095", [str(5000 + i * 7) for i in range(19)] + ["5000"])
+    band("card_090", [str(5000 + i * 7) for i in range(18)] + ["5000", "5007"])
+    # n=625: floor 0.96 (1 - 1/25); 600 unique is exactly the floor, 599 just under
+    band("card_n625_600", [str(70000 + i * 3) for i in range(600)] + ["70000"] * 25)
+    band("card_n625_599", [str(70000 + i * 3) for i in range(599)] + ["70000"] * 26)
+
+    # year: every value in 1900..=2100
+    band("yy_1900_2100", ["1900", "2100", "1950", "2000", "2050", "1901", "2099", "1975"])
+    band("yy_1899", ["1899", "2100", "1950", "2000", "2050", "1901", "2099", "1975"])
+    band("yy_2101", ["1900", "2101", "1950", "2000", "2050", "1901", "2099", "1975"])
 
     return vectors
 
@@ -578,7 +659,7 @@ def main() -> None:
     print("Generating classifier vectors...")
     classifier_vectors = gen_classifier_vectors()
     print(f"  Generated {len(classifier_vectors)} classifier vectors")
-    assert len(classifier_vectors) >= 30, f"Expected >= 30 classifier vectors, got {len(classifier_vectors)}"
+    assert len(classifier_vectors) >= 80, f"Expected >= 80 classifier vectors, got {len(classifier_vectors)}"
 
     print("Generating extrapolation vectors...")
     extrapolation_vectors = gen_extrapolation_vectors()

@@ -550,12 +550,11 @@ export function finalizeStrongIdUnion(
 }
 
 // ---------------------------------------------------------------------------
-// Opt-in enable: register this wasm core as the backend for the always-on
-// planner/classifier. Importing THIS module is what pays the ~1.7 MB wasm cost
-// (it statically embeds the base64); the main `goldenmatch/core` graph only
-// touches the lean registry, so default bundles carry no wasm. Sync because the
-// bytes are inlined + `initSync` is synchronous (no async enable needed, unlike
-// the runtime-loaded score-wasm backend).
+// Enable: register this wasm core as the backend for the always-on planner,
+// classifier, strong-id union and controller decisions. Importing THIS module
+// is what pays for the inlined wasm (the base64 string is parsed at import);
+// `goldenmatch/core` only touches the lean registry, so the lean bundle carries
+// no wasm. The batteries `goldenmatch` entry calls this at import (AC-1, M2).
 // ---------------------------------------------------------------------------
 
 /** M5 `decide_composite_matchkeys`: JSON `CompositeInput` -> JSON matchkey array. */
@@ -565,17 +564,17 @@ export function decideCompositeMatchkeysRawJson(inputJson: string): string {
 }
 
 /**
- * Enable the shared wasm decision core for `applyPlannerRules`, the column
- * classifier, the strong-id blocking union (`blockingUnion.ts`) and the
- * auto-config controller's refit / stop / commit / health decisions
- * (`autoconfigRefitCore.ts`, which then runs Python's full `DEFAULT_RULES`),
- * the matchkey field decision (`autoconfigFieldsCore.ts`, M4) and the
- * composite identity matchkeys (`autoconfigCompositeCore.ts`, M5). After this
- * call, auto-config planning is byte-parity with Python/Rust. Pure-TS stays the default until this is called;
- * `disableAutoconfigWasm()` reverts.
+ * Route `applyPlannerRules`, the column classifier (`profileRows`), the
+ * strong-id blocking union (`blockingUnion.ts`), the auto-config controller's
+ * refit / stop / commit / health decisions (`autoconfigRefitCore.ts`), the
+ * matchkey field decision (`autoconfigFieldsCore.ts`, M4) and the composite
+ * identity matchkeys (`autoconfigCompositeCore.ts`, M5) through the shared wasm
+ * core, so auto-config decides as Python does. Idempotent; the wasm compiles on
+ * the first kernel call, not here, so registering it is free. The batteries
+ * `goldenmatch` entry registers it by default; from `goldenmatch/core`, call
+ * this to opt in. `disableAutoconfigWasm()` reverts to the pure-TS ports.
  */
 export function enableAutoconfigWasm(): void {
-  ensureInit();
   setAutoconfigWasmBackend({
     decidePlan,
     classifyColumns,

@@ -9,56 +9,39 @@ The autoconfig **planner (Layer 1)** + **classifier (Layer 2)** decision logic i
 single Rust crate (`packages/rust/extensions/autoconfig-core`) compiled to wasm and
 shared by both the Python `goldenmatch-native` wheel and this TS package — one source
 of truth, no hand-maintained parallel logic. The TS loader is `src/core/autoconfigWasm.ts`,
-exposed as the **opt-in subpath** `goldenmatch/core/autoconfig-wasm`.
+exposed as the subpath `goldenmatch/core/autoconfig-wasm`.
 - **Distinct from the score-wasm runtime pattern below.** score-wasm uses the async
   `goldenmatch-wasm-runtime` (artifact built in CI, never committed, lazy dynamic import).
   The autoconfig loader is **synchronous** (`initSync` over an *inlined* base64 wasm) and
   edge-safe (no `node:*`) because the planner/classifier API must be sync. The wasm IS
   committed under `src/core/_wasm/` so `tsc`/`vitest`/`tsup` need no rust toolchain.
 - **Regenerate the embed** (after any `autoconfig-core`/`autoconfig-wasm` change):
-  `node scripts/build_autoconfig_wasm.mjs` (needs wasm-pack + the wasm32 target). It
+  `node scripts/build_autoconfig_wasm.mjs` (wasm-pack, the wasm32 target, binaryen 134). It
   rebuilds the wasm, strips the wasm-bindgen async init path (which would drag
   `import.meta.url`/`fetch` into the CJS build), base64-embeds it, and copies the golden
   vectors into `tests/parity/fixtures/autoconfig/`.
 - **Cross-surface parity gate:** `tests/parity/autoconfig-core.parity.test.ts` runs the
   same golden vectors as Rust (`tests/golden.rs`) + Python — 92 tests, byte-identical.
-- **Opt-in backend, pure-TS default + fallback (the E3 posture, mirrors Python's default-OFF
-  native gate).** The always-on planner/classifier reach the wasm through a tiny LEAN
-  registry `src/core/autoconfigWasmBackend.ts` (`get/setAutoconfigWasmBackend`,
-  `isAutoconfigWasmEnabled`) that `import type`s from the heavy loader (erased — zero bundle
-  cost). Importing the heavy `goldenmatch/core/autoconfig-wasm` subpath and calling
-  **`enableAutoconfigWasm()`** registers the backend; until then `applyPlannerRules` runs the
-  pure-TS rules. **Why opt-in, not a hard reroute:** statically importing the loader into the
-  main `core` graph bloats `core/index` 734KB → 2.4MB (the inlined wasm). The registry keeps
-  default bundles lean (no wasm); only subpath importers pay the ~1.7MB. `disableAutoconfigWasm()`
-  reverts (test isolation).
-- **Planner reroute DONE (E3, planner half).** `autoconfigPlanner.ts::applyPlannerRules`
-  prefers the registered wasm backend, else the TS rule table (kept as the faithful-port
-  fallback — NOT deleted). Equivalence proven in
-  `tests/parity/autoconfig-wasm-planner-equivalence.test.ts` (wasm plan ≡ pure-TS plan on
-  every Python fixture ⇒ TS rules ≡ wasm ≡ Python).
-- **Classifier reroute DONE (E3, classifier half).** `profiler.ts::profileColumn` routes
-  through `backend.classifyColumns` when the wasm backend is enabled, else the hand-written
-  heuristic (kept as the fallback). Unlike the planner, wasm ≠ pure-TS here (different
-  classifiers), so there's no equivalence test — the core's correctness is the golden-vector
-  parity; `tests/parity/autoconfig-wasm-classifier.test.ts` guards the wiring (email survives
-  1:1, `identifier` flows through verbatim, no value outside `ColumnType` leaks, disable
-  reverts). `profiler.ts` `import type`s the loader (erased), value-imports only the lean
-  registry, so `core/index` stays lean (no wasm).
+- **Default in the batteries entry (AC-1, M2).** Planner, classifier, union, refit and
+  field decisions reach the wasm through the LEAN registry `src/core/autoconfigWasmBackend.ts`
+  (`import type` only, zero bundle cost). `src/index.ts` calls `enableAutoconfigWasm()` at
+  import (lazy: compiles on first call); `goldenmatch/core` stays wasm-free and runs the
+  pure-TS ports unless the caller enables the subpath. Shrunk first (`wasm-opt -Oz` from
+  pinned binaryen in `build_autoconfig_wasm.mjs`, `opt-level = "z"`, regex Unicode tables
+  trimmed to perl/case/gencat): 1.84 MB -> 0.97 MB.
+- **Planner (E3).** `applyPlannerRules` prefers the backend, else the TS rule table
+  (`autoconfig-wasm-planner-equivalence.test.ts` proves wasm == pure-TS).
+- **Classifier (M2).** `profileRows` sends up to 1,000 sampled values per column to
+  `classifyColumnStats` (`autoconfigClassify.ts`) in ONE call: the core, else
+  `classifyColumnsPure`, a port of `classify.rs` pinned to `classifier_vectors.json` + a
+  3,000-column fuzz vs the wasm (`autoconfig-classify.parity.test.ts`).
+  `autoconfig.ts::classifyColumn` passes the core's 13-value `col_type` through (no name
+  overrides; `id`/`text` spellings only).
 - **Refit reroute DONE (M3).** With the backend, `HeuristicRefitPolicy` over `DEFAULT_RULES_V1_7_V1_8` runs refit/stop/commit/health in the core (`autoconfigRefitCore.ts`). TS has no weak-bridge split.
 - **Blocking union reroute DONE (5g).** `blockingUnion.ts` asks the same backend's optional
   union methods, else the `*Pure` ports; `select-blocking.parity.test.ts` counts kernel calls.
-- **Classifier-vocab lever DONE (E3 follow-up).** `profiler.ts`'s `ColumnType` is now the
-  core's FULL 13-value vocabulary (`email | name | phone | zip | address | geo | identifier |
-  description | numeric | date | string | year | multi_name`) — no `coreColTypeToTs` remap;
-  the wasm path assigns `inferredType = profile.colType` directly. The pure-TS heuristic
-  (`guessTypeByName`/`guessTypeAndConfidence`) gained `address`/`description` name patterns and
-  renamed `id`→`identifier`, `text`→`string` to match. Consumers updated for the new vocab:
-  `autoconfig.ts::classifyColumn` reads `=== "identifier"` and surfaces `address` to its own
-  `token_sort @ 0.8` kind (vs the free-text `@ 0.5`); `node/a2a|mcp/server.ts` fuzzy-suggest
-  matches `string`/`address`/`description` (was `text`). NOTE: `complexityProfile.ts` has a
-  SEPARATE coarser `ColumnType` (`text`/`id-like`/`unknown`, populated from JS `typeof`, used
-  by `autoconfigRules.ts`) — that one is a different layer, untouched by this lever.
+- NOTE: `complexityProfile.ts` has a SEPARATE coarser `ColumnType` (`text`/`id-like`/`unknown`,
+  from JS `typeof`, used by `autoconfigRules.ts`), a different layer from the classifier.
 
 ## Suggest-wasm healer core (`goldenmatch/core/suggest-wasm`)
 The **config-suggestion engine** (the "healer") is the pyo3-free `suggest-core` crate
@@ -285,7 +268,7 @@ npx vitest run tests/parity/        # parity-only suite
 `src/core/**` MUST NOT import `node:*`. Node-only code lives in `src/node/`. Memory backed by SQLite is `src/node/memory/`; the edge-safe interface is `src/core/memory/`. This is enforced by build separation, not by lint — verify when adding new imports.
 
 ## Batteries (`.`) vs lean core (`./core`) — the two runtime entries (v1.26.0)
-The bare `goldenmatch` root (`src/index.ts`) is **batteries-included**: it re-exports all of `./core` AND registers the kernels whose default was measured, at import: fs-core (`enableFsWasmScoring()`, gated on the F1 delta in `tests/unit/fs-default-f1-measure.test.ts`) cluster-core (`enableClusterWasm()`, output-identical, wall neutral) and score-core (`enableScoreWasm()`, `src/core/scoreWasm.ts`: identical output, 1.45x/1.73x faster at 10k/50k, ~12 ms one-time compile so small runs are slower; +2 MB raw / +0.7 MB gz to the batteries bundle). It also registers identity-core (`enableIdentityWasm()`), which has NO pure-TS fallback: `resolveClusters` and the manual identity ops throw `IdentityWasmRequiredError` until it is enabled (Node surfaces enable it via `src/node/identity/ensure-identity-core.ts`) (2.0.0, D2 of the identity-core design). D4 (2026-12-16) added graph-core, fingerprint-core and suggest-core (`tests/unit/batteries-graph-fingerprint-suggest-reached.test.ts`). All compile lazily on first use. `goldenmatch/core` stays **lean + opt-in** (pure-TS, no wasm bytes); Workers must use it (workerd bans runtime wasm compile). `src/index.ts` is the ONE place the no-wasm-in-core rule is (deliberately) not applied. Every `parity/thesis_conformance.yaml` `owner_default` symbol must be registered there.
+The bare `goldenmatch` root (`src/index.ts`) is **batteries-included**: it re-exports all of `./core` AND registers the kernels whose default was measured, at import (autoconfig-core too since M2, see above): fs-core (`enableFsWasmScoring()`, gated on the F1 delta in `tests/unit/fs-default-f1-measure.test.ts`) cluster-core (`enableClusterWasm()`, output-identical, wall neutral) and score-core (`enableScoreWasm()`, `src/core/scoreWasm.ts`: identical output, 1.45x/1.73x faster at 10k/50k, ~12 ms one-time compile so small runs are slower; +2 MB raw / +0.7 MB gz to the batteries bundle). It also registers identity-core (`enableIdentityWasm()`), which has NO pure-TS fallback: `resolveClusters` and the manual identity ops throw `IdentityWasmRequiredError` until it is enabled (Node surfaces enable it via `src/node/identity/ensure-identity-core.ts`) (2.0.0, D2 of the identity-core design). D4 (2026-12-16) added graph-core, fingerprint-core and suggest-core (`tests/unit/batteries-graph-fingerprint-suggest-reached.test.ts`). All compile lazily on first use. `goldenmatch/core` stays **lean + opt-in** (pure-TS, no wasm bytes); Workers must use it (workerd bans runtime wasm compile). `src/index.ts` is the ONE place the no-wasm-in-core rule is (deliberately) not applied. Every `parity/thesis_conformance.yaml` `owner_default` symbol must be registered there.
 
 **Kernel registries MUST use `kernelSlot()` (`src/core/kernelSlot.ts`), never a module `let _backend`.** tsup bundles each entry separately (`splitting: false`), so a module variable is copied per bundle: an `enable*()` from a subpath wrote a copy `goldenmatch/core` never read, and tsup tree-shook the write. Every opt-in kernel was a no-op from npm while all src tests passed. `pnpm --filter goldenmatch run test:dist` (CI, after build) checks the BUILT bundles; a new registry adds a row to its `KERNELS` table. Bump a slot's version when its backend interface changes.
 
