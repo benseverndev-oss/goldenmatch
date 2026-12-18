@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.4.2](https://github.com/benseverndev-oss/goldenmatch/compare/goldenflow-v2.4.1...goldenflow-v2.4.2) (2026-12-18)
+
+
+### Bug fixes
+
+* **goldenflow:** require goldenflow-native &gt;= 0.29.1 ([#3522](https://github.com/benseverndev-oss/goldenmatch/issues/3522)) ([af38b7a](https://github.com/benseverndev-oss/goldenmatch/commit/af38b7a5949ee5ba219f072032b19690770382ee))
+
 ## [2.4.1](https://github.com/benseverndev-oss/goldenmatch/compare/goldenflow-v2.4.0...goldenflow-v2.4.1) (2026-12-17)
 
 
