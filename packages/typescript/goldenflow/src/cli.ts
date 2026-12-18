@@ -20,7 +20,7 @@ import { listRuns } from "./node/history.js";
 // Ensure all transforms are registered
 import "./core/transforms/index.js";
 
-const VERSION = "0.21.2"; // x-release-please-version
+const VERSION = "0.21.3"; // x-release-please-version
 
 export const program = new Command()
   .name("goldenflow-js")
