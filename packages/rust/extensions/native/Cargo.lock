@@ -612,8 +612,10 @@ version = "0.1.0"
 name = "goldenmatch-score-core"
 version = "0.1.0"
 dependencies = [
+ "fancy-regex",
  "goldenfuzz-core",
  "regex",
+ "regex-automata",
  "rustc-hash",
  "unicode-normalization",
 ]

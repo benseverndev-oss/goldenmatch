@@ -43,11 +43,22 @@ unicode-normalization = "0.1"
 # heavy `regex` engine out of the edge bundle. `native`/`datafusion-udf` inherit the
 # default and get it.
 regex = { version = "1", optional = true }
+# `domain` (domain feature extraction, `src/domain.rs`) ports Python `re` patterns
+# whose `\b` must use Python's word class, spelled as single-character lookarounds;
+# the `regex` crate has none, so this uses fancy-regex (the version autoconfig-core
+# already pins, so the native wheel links one copy). Off by default: `native` and
+# `score-wasm` turn it on.
+fancy-regex = { version = "0.21", optional = true, default-features = false, features = ["std", "unicode"] }
+# The prefilter in front of each lookaround pattern (`domain.rs` `Regex`): the
+# meta engine fancy-regex already links, with the features it already enables.
+regex-automata = { version = "0.4.16", optional = true, default-features = false, features = ["std", "unicode", "syntax", "meta", "nfa", "hybrid"] }
 
 [features]
 default = ["alias"]
 # `alias` pulls in `regex` and compiles the alias_match (score_one id 8) subsystem.
 alias = ["dep:regex"]
+# Domain feature extraction (the `__brand__` / `__title_key__` / ... columns).
+domain = ["dep:fancy-regex", "dep:regex-automata"]
 
 # The strsim primitives + their rapidfuzz parity oracle moved to the
 # `goldenfuzz-core` crate (see [dependencies]); the rapidfuzz dev-dep went with
@@ -59,4 +70,9 @@ alias = ["dep:regex"]
 # it never reaches the shipped rlib, so the wasm surface's bundle budget and this
 # crate's minimal-dependency posture are both untouched. Same version the rest of
 # the workspace already pins.
-serde_json = "1"
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+# Replays the Python-emitted domain-extraction vectors; needs the `domain` module.
+[[test]]
+name = "domain_golden"
+required-features = ["domain"]

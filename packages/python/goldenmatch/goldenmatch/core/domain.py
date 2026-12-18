@@ -47,6 +47,82 @@ _DOMAIN_EXTRACTED_COLS: frozenset[str] = frozenset({
 })
 
 
+# ── The Rust owner ───────────────────────────────────────────────────────
+#
+# The per-row extraction below (and the data-driven product subdomain) is owned
+# by score-core's `domain` module (`packages/rust/extensions/score-core/src/domain.rs`),
+# reached through the native `domain_extract_columns` /
+# `domain_detect_product_subdomain` symbols whenever the loaded wheel carries
+# them. The Python functions in this file are the classified fallback
+# (`GOLDENMATCH_NATIVE=0`, an older wheel) and the reference the golden vectors
+# come from (`scripts/emit_domain_extract_vectors.py`); TS reaches the same core
+# through score-wasm. Detection (`detect_domain`) stays here until migration M10.
+
+_EXTRACT_SYMBOL = "domain_extract_columns"
+_SUBDOMAIN_SYMBOL = "domain_detect_product_subdomain"
+
+
+def _domain_kernel(symbol: str) -> Any | None:
+    from goldenmatch.core._native_loader import native_enabled, native_module
+
+    if not native_enabled("domain_extract", symbol):
+        return None
+    return getattr(native_module(), symbol, None)
+
+
+def _text_array(frame: Any, text_col: str) -> Any:
+    """The text column as one Arrow string array, Python's ``str(v or "")`` per row.
+
+    A string column crosses as it is (the kernel reads null as ``""``); any other
+    dtype is stringified here exactly as the pure path does.
+    """
+    import pyarrow as pa
+
+    arr = frame.column(text_col).to_arrow()
+    if isinstance(arr, pa.ChunkedArray):
+        arr = arr.combine_chunks()
+    t = arr.type
+    if pa.types.is_string(t) or pa.types.is_large_string(t) or pa.types.is_string_view(t) or pa.types.is_null(t):
+        return arr
+    return pa.array([str(v or "") for v in arr.to_pylist()], type=pa.large_string())
+
+
+def _kernel_columns_df(
+    df: _Frameish,
+    kind: str,
+    text_col: str,
+    confidence_threshold: float,
+    kernel: Any,
+) -> tuple[_Frameish, list[int]]:
+    """Attach the kernel's derived columns; low-confidence ``__row_id__`` values."""
+    import pyarrow as pa
+    import pyarrow.compute as pc
+
+    from goldenmatch.core.frame import ArrowColumn, PolarsFrame, to_frame
+
+    frame = to_frame(df)
+    names, arrays = kernel(kind, _text_array(frame, text_col))
+    polars_backend = isinstance(frame, PolarsFrame)
+    for name, arr in zip(names, arrays):
+        if polars_backend:
+            import polars as pl
+
+            from goldenmatch.core.frame import PolarsColumn
+
+            col = PolarsColumn(pl.Series(name, arr))
+        else:
+            col = ArrowColumn(arr)
+        frame = frame.with_column(name, col)
+    low: list[int] = []
+    if "__extract_confidence__" in names:
+        conf = arrays[names.index("__extract_confidence__")]
+        rid = frame.column("__row_id__").to_arrow()
+        if isinstance(rid, pa.ChunkedArray):
+            rid = rid.combine_chunks()
+        low = pc.filter(rid, pc.less(conf, confidence_threshold)).to_pylist()
+    return frame.native, low
+
+
 # ── Domain Profiles ───────────────────────────────────────────────────────
 
 @dataclass
@@ -494,6 +570,9 @@ def _detect_product_subdomain(df: _Frameish, domain: DomainProfile) -> str:
         return "electronics"
 
     sample = _f.head(min(200, _f.height))
+    kernel = _domain_kernel(_SUBDOMAIN_SYMBOL)
+    if kernel is not None:
+        return kernel([str(row.get(text_col, "") or "") for row in sample.select_dicts([text_col])])
     sw_signals = 0
     hw_signals = 0
 
@@ -523,6 +602,9 @@ def _extract_software_features_df(
 ) -> tuple[_Frameish, list[int]]:
     """Extract software product features into derived columns."""
     text_col = domain.text_columns[0]
+    kernel = _domain_kernel(_EXTRACT_SYMBOL)
+    if kernel is not None:
+        return _kernel_columns_df(df, "software", text_col, confidence_threshold, kernel)
 
     names_norm = []
     versions = []
@@ -580,6 +662,9 @@ def _extract_product_features_df(
 ) -> tuple[_Frameish, list[int]]:
     """Extract product features into derived columns."""
     text_col = domain.text_columns[0]  # primary text column
+    kernel = _domain_kernel(_EXTRACT_SYMBOL)
+    if kernel is not None:
+        return _kernel_columns_df(df, "electronics", text_col, confidence_threshold, kernel)
 
     brands = []
     models = []
@@ -646,6 +731,9 @@ def _extract_biblio_features_df(
     text_col = domain.text_columns[0] if domain.text_columns else "title"
     if text_col not in _tf_dom(df).columns:
         return df, []
+    kernel = _domain_kernel(_EXTRACT_SYMBOL)
+    if kernel is not None:
+        return _kernel_columns_df(df, "bibliographic", text_col, confidence_threshold, kernel)
 
     title_keys = []
     for row in _tf_dom(df).select_dicts([text_col]):

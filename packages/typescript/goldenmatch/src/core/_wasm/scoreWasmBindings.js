@@ -3,6 +3,86 @@
 /* @ts-self-types="./goldenmatch_score_wasm.d.ts" */
 
 /**
+ * Python `_detect_product_subdomain` over the host's sample (the first
+ * `min(200, n)` values), joined by `sep`; `n` values.
+ * @param {string} sample
+ * @param {string} sep
+ * @param {number} n
+ * @returns {string}
+ */
+export function domain_detect_product_subdomain(sample, sep, n) {
+    let deferred4_0;
+    let deferred4_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+        const val3 = +n;
+        let ptr0, len0, ptr1, len1;
+        try {
+            ptr0 = passStringToWasm0(sample, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passStringToWasm0(sep, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            len1 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr1) { wasm.__wbindgen_export3(ptr1, len1 * 1, 1); }
+            if (ptr0) { wasm.__wbindgen_export3(ptr0, len0 * 1, 1); }
+            throw e;
+        }
+        wasm.domain_detect_product_subdomain(retptr, ptr0, len0, ptr1, len1, val3);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        deferred4_0 = r0;
+        deferred4_1 = r1;
+        return getStringFromWasm0(r0, r1);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export3(deferred4_0, deferred4_1, 1);
+    }
+}
+
+/**
+ * Domain feature extraction (see `domain_extract_impl`). Throws on an
+ * unknown kind.
+ * @param {string} kind
+ * @param {string} texts
+ * @param {string} sep
+ * @param {number} n
+ * @returns {string[]}
+ */
+export function domain_extract(kind, texts, sep, n) {
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+        const val4 = +n;
+        let ptr0, len0, ptr1, len1, ptr2, len2;
+        try {
+            ptr0 = passStringToWasm0(kind, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passStringToWasm0(texts, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            len1 = WASM_VECTOR_LEN;
+            ptr2 = passStringToWasm0(sep, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            len2 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr2) { wasm.__wbindgen_export3(ptr2, len2 * 1, 1); }
+            if (ptr1) { wasm.__wbindgen_export3(ptr1, len1 * 1, 1); }
+            if (ptr0) { wasm.__wbindgen_export3(ptr0, len0 * 1, 1); }
+            throw e;
+        }
+        wasm.domain_extract(retptr, ptr0, len0, ptr1, len1, ptr2, len2, val4);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        if (r3) {
+            throw takeFromExternrefTable0(r2);
+        }
+        var v5 = getArrayJsValueFromWasm0(r0, r1);
+        wasm.__wbindgen_export3(r0, r1 * 4, 4);
+        return v5;
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+}
+
+/**
  * `legal_form_strip` / `address_normalize` over a column (non-null values;
  * the TS caller keeps nulls out). Throws on an unknown transform name.
  * @param {string[]} values
@@ -10,24 +90,33 @@
  * @returns {string[]}
  */
 export function refdata_transform_batch(values, transform) {
-    let ptr0, len0, ptr1, len1;
     try {
-        ptr0 = passArrayJsValueToWasm0(values, wasm.__wbindgen_malloc);
-        len0 = WASM_VECTOR_LEN;
-        ptr1 = passStringToWasm0(transform, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-        len1 = WASM_VECTOR_LEN;
-    } catch (e) {
-        if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
-        if (ptr0) { wasm.__externref_drop_slice(ptr0, len0); wasm.__wbindgen_free(ptr0, len0 * 4, 4); }
-        throw e;
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+        let ptr0, len0, ptr1, len1;
+        try {
+            ptr0 = passArrayJsValueToWasm0(values, wasm.__wbindgen_export);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passStringToWasm0(transform, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            len1 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr1) { wasm.__wbindgen_export3(ptr1, len1 * 1, 1); }
+            if (ptr0) { wasm.__wbindgen_export5(ptr0, len0); wasm.__wbindgen_export3(ptr0, len0 * 4, 4); }
+            throw e;
+        }
+        wasm.refdata_transform_batch(retptr, ptr0, len0, ptr1, len1);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        if (r3) {
+            throw takeFromExternrefTable0(r2);
+        }
+        var v3 = getArrayJsValueFromWasm0(r0, r1);
+        wasm.__wbindgen_export3(r0, r1 * 4, 4);
+        return v3;
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
     }
-    const ret = wasm.refdata_transform_batch(ptr0, len0, ptr1, len1);
-    if (ret[3]) {
-        throw takeFromExternrefTable0(ret[2]);
-    }
-    var v3 = getArrayJsValueFromWasm0(ret[0], ret[1]);
-    wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
-    return v3;
 }
 
 /**
@@ -40,22 +129,29 @@ export function refdata_transform_batch(values, transform) {
  * @returns {Float64Array}
  */
 export function score_matrix(values, sep, scorer_id) {
-    const val3 = +scorer_id;
-    let ptr0, len0, ptr1, len1;
     try {
-        ptr0 = passStringToWasm0(values, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-        len0 = WASM_VECTOR_LEN;
-        ptr1 = passStringToWasm0(sep, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-        len1 = WASM_VECTOR_LEN;
-    } catch (e) {
-        if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
-        if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
-        throw e;
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+        const val3 = +scorer_id;
+        let ptr0, len0, ptr1, len1;
+        try {
+            ptr0 = passStringToWasm0(values, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passStringToWasm0(sep, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            len1 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr1) { wasm.__wbindgen_export3(ptr1, len1 * 1, 1); }
+            if (ptr0) { wasm.__wbindgen_export3(ptr0, len0 * 1, 1); }
+            throw e;
+        }
+        wasm.score_matrix(retptr, ptr0, len0, ptr1, len1, val3);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var v4 = getArrayF64FromWasm0(r0, r1).slice();
+        wasm.__wbindgen_export3(r0, r1 * 8, 8);
+        return v4;
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
     }
-    const ret = wasm.score_matrix(ptr0, len0, ptr1, len1, val3);
-    var v4 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
-    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
-    return v4;
 }
 
 /**
@@ -70,25 +166,32 @@ export function score_matrix(values, sep, scorer_id) {
  * @returns {Float64Array}
  */
 export function score_pairs(left, right, sep, scorer_id) {
-    const val4 = +scorer_id;
-    let ptr0, len0, ptr1, len1, ptr2, len2;
     try {
-        ptr0 = passStringToWasm0(left, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-        len0 = WASM_VECTOR_LEN;
-        ptr1 = passStringToWasm0(right, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-        len1 = WASM_VECTOR_LEN;
-        ptr2 = passStringToWasm0(sep, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-        len2 = WASM_VECTOR_LEN;
-    } catch (e) {
-        if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 1, 1); }
-        if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
-        if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
-        throw e;
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+        const val4 = +scorer_id;
+        let ptr0, len0, ptr1, len1, ptr2, len2;
+        try {
+            ptr0 = passStringToWasm0(left, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passStringToWasm0(right, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            len1 = WASM_VECTOR_LEN;
+            ptr2 = passStringToWasm0(sep, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            len2 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr2) { wasm.__wbindgen_export3(ptr2, len2 * 1, 1); }
+            if (ptr1) { wasm.__wbindgen_export3(ptr1, len1 * 1, 1); }
+            if (ptr0) { wasm.__wbindgen_export3(ptr0, len0 * 1, 1); }
+            throw e;
+        }
+        wasm.score_pairs(retptr, ptr0, len0, ptr1, len1, ptr2, len2, val4);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var v5 = getArrayF64FromWasm0(r0, r1).slice();
+        wasm.__wbindgen_export3(r0, r1 * 8, 8);
+        return v5;
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
     }
-    const ret = wasm.score_pairs(ptr0, len0, ptr1, len1, ptr2, len2, val4);
-    var v5 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
-    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
-    return v5;
 }
 
 /**
@@ -102,16 +205,16 @@ export function score_pairs(left, right, sep, scorer_id) {
 export function set_business_aliases(variants, surface_forms, canonicals) {
     let ptr0, len0, ptr1, len1, ptr2, len2;
     try {
-        ptr0 = passArrayJsValueToWasm0(variants, wasm.__wbindgen_malloc);
+        ptr0 = passArrayJsValueToWasm0(variants, wasm.__wbindgen_export);
         len0 = WASM_VECTOR_LEN;
-        ptr1 = passArrayJsValueToWasm0(surface_forms, wasm.__wbindgen_malloc);
+        ptr1 = passArrayJsValueToWasm0(surface_forms, wasm.__wbindgen_export);
         len1 = WASM_VECTOR_LEN;
-        ptr2 = passArrayJsValueToWasm0(canonicals, wasm.__wbindgen_malloc);
+        ptr2 = passArrayJsValueToWasm0(canonicals, wasm.__wbindgen_export);
         len2 = WASM_VECTOR_LEN;
     } catch (e) {
-        if (ptr2) { wasm.__externref_drop_slice(ptr2, len2); wasm.__wbindgen_free(ptr2, len2 * 4, 4); }
-        if (ptr1) { wasm.__externref_drop_slice(ptr1, len1); wasm.__wbindgen_free(ptr1, len1 * 4, 4); }
-        if (ptr0) { wasm.__externref_drop_slice(ptr0, len0); wasm.__wbindgen_free(ptr0, len0 * 4, 4); }
+        if (ptr2) { wasm.__wbindgen_export5(ptr2, len2); wasm.__wbindgen_export3(ptr2, len2 * 4, 4); }
+        if (ptr1) { wasm.__wbindgen_export5(ptr1, len1); wasm.__wbindgen_export3(ptr1, len1 * 4, 4); }
+        if (ptr0) { wasm.__wbindgen_export5(ptr0, len0); wasm.__wbindgen_export3(ptr0, len0 * 4, 4); }
         throw e;
     }
     wasm.set_business_aliases(ptr0, len0, ptr1, len1, ptr2, len2);
@@ -127,13 +230,13 @@ export function set_business_aliases(variants, surface_forms, canonicals) {
 export function set_given_name_canonicals(normalized, canonicals) {
     let ptr0, len0, ptr1, len1;
     try {
-        ptr0 = passArrayJsValueToWasm0(normalized, wasm.__wbindgen_malloc);
+        ptr0 = passArrayJsValueToWasm0(normalized, wasm.__wbindgen_export);
         len0 = WASM_VECTOR_LEN;
-        ptr1 = passArrayJsValueToWasm0(canonicals, wasm.__wbindgen_malloc);
+        ptr1 = passArrayJsValueToWasm0(canonicals, wasm.__wbindgen_export);
         len1 = WASM_VECTOR_LEN;
     } catch (e) {
-        if (ptr1) { wasm.__externref_drop_slice(ptr1, len1); wasm.__wbindgen_free(ptr1, len1 * 4, 4); }
-        if (ptr0) { wasm.__externref_drop_slice(ptr0, len0); wasm.__wbindgen_free(ptr0, len0 * 4, 4); }
+        if (ptr1) { wasm.__wbindgen_export5(ptr1, len1); wasm.__wbindgen_export3(ptr1, len1 * 4, 4); }
+        if (ptr0) { wasm.__wbindgen_export5(ptr0, len0); wasm.__wbindgen_export3(ptr0, len0 * 4, 4); }
         throw e;
     }
     wasm.set_given_name_canonicals(ptr0, len0, ptr1, len1);
@@ -146,7 +249,7 @@ export function set_given_name_canonicals(normalized, canonicals) {
  * @param {string[]} forms
  */
 export function set_legal_forms(forms) {
-    const ptr0 = passArrayJsValueToWasm0(forms, wasm.__wbindgen_malloc);
+    const ptr0 = passArrayJsValueToWasm0(forms, wasm.__wbindgen_export);
     const len0 = WASM_VECTOR_LEN;
     wasm.set_legal_forms(ptr0, len0);
 }
@@ -160,13 +263,13 @@ export function set_legal_forms(forms) {
 export function set_name_aliases(forms, canonicals) {
     let ptr0, len0, ptr1, len1;
     try {
-        ptr0 = passArrayJsValueToWasm0(forms, wasm.__wbindgen_malloc);
+        ptr0 = passArrayJsValueToWasm0(forms, wasm.__wbindgen_export);
         len0 = WASM_VECTOR_LEN;
-        ptr1 = passArrayJsValueToWasm0(canonicals, wasm.__wbindgen_malloc);
+        ptr1 = passArrayJsValueToWasm0(canonicals, wasm.__wbindgen_export);
         len1 = WASM_VECTOR_LEN;
     } catch (e) {
-        if (ptr1) { wasm.__externref_drop_slice(ptr1, len1); wasm.__wbindgen_free(ptr1, len1 * 4, 4); }
-        if (ptr0) { wasm.__externref_drop_slice(ptr0, len0); wasm.__wbindgen_free(ptr0, len0 * 4, 4); }
+        if (ptr1) { wasm.__wbindgen_export5(ptr1, len1); wasm.__wbindgen_export3(ptr1, len1 * 4, 4); }
+        if (ptr0) { wasm.__wbindgen_export5(ptr0, len0); wasm.__wbindgen_export3(ptr0, len0 * 4, 4); }
         throw e;
     }
     wasm.set_name_aliases(ptr0, len0, ptr1, len1);
@@ -182,13 +285,13 @@ export function set_name_aliases(forms, canonicals) {
 export function set_surname_idf(names, counts) {
     let ptr0, len0, ptr1, len1;
     try {
-        ptr0 = passArrayJsValueToWasm0(names, wasm.__wbindgen_malloc);
+        ptr0 = passArrayJsValueToWasm0(names, wasm.__wbindgen_export);
         len0 = WASM_VECTOR_LEN;
-        ptr1 = passArrayF64ToWasm0(counts, wasm.__wbindgen_malloc);
+        ptr1 = passArrayF64ToWasm0(counts, wasm.__wbindgen_export);
         len1 = WASM_VECTOR_LEN;
     } catch (e) {
-        if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 8, 8); }
-        if (ptr0) { wasm.__externref_drop_slice(ptr0, len0); wasm.__wbindgen_free(ptr0, len0 * 4, 4); }
+        if (ptr1) { wasm.__wbindgen_export3(ptr1, len1 * 8, 8); }
+        if (ptr0) { wasm.__wbindgen_export5(ptr0, len0); wasm.__wbindgen_export3(ptr0, len0 * 4, 4); }
         throw e;
     }
     wasm.set_surname_idf(ptr0, len0, ptr1, len1);
@@ -203,7 +306,7 @@ function __wbg_get_imports() {
         __wbg___wbindgen_string_get_7ce8eee7fd327545: function(arg0, arg1) {
             const obj = arg1;
             const ret = typeof(obj) === 'string' ? obj : undefined;
-            var ptr1 = isLikeNone(ret) ? 0 : passStringToWasm0(ret, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            var ptr1 = isLikeNone(ret) ? 0 : passStringToWasm0(ret, wasm.__wbindgen_export, wasm.__wbindgen_export2);
             var len1 = WASM_VECTOR_LEN;
             getDataViewMemory0().setInt32((arg0 >>> 0) + 4 * 1, len1, true);
             getDataViewMemory0().setInt32((arg0 >>> 0) + 4 * 0, ptr1, true);
@@ -232,7 +335,7 @@ function __wbg_get_imports() {
 }
 
 function addToExternrefTable0(obj) {
-    const idx = wasm.__externref_table_alloc();
+    const idx = wasm.__wbindgen_export6();
     wasm.__wbindgen_externrefs.set(idx, obj);
     return idx;
 }
@@ -249,7 +352,7 @@ function getArrayJsValueFromWasm0(ptr, len) {
     for (let i = ptr; i < ptr + 4 * len; i += 4) {
         result.push(wasm.__wbindgen_externrefs.get(mem.getUint32(i, true)));
     }
-    wasm.__externref_drop_slice(ptr, len);
+    wasm.__wbindgen_export5(ptr, len);
     return result;
 }
 
@@ -342,7 +445,7 @@ function passStringToWasm0(arg, malloc, realloc) {
 
 function takeFromExternrefTable0(idx) {
     const value = wasm.__wbindgen_externrefs.get(idx);
-    wasm.__externref_table_dealloc(idx);
+    wasm.__wbindgen_export4(idx);
     return value;
 }
 

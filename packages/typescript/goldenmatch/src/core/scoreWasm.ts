@@ -23,6 +23,8 @@ import {
   initSync,
   score_matrix,
   score_pairs,
+  domain_extract,
+  domain_detect_product_subdomain,
   set_surname_idf,
   set_name_aliases,
   set_legal_forms,
@@ -33,6 +35,7 @@ import {
 import { SCORE_WASM_BASE64 } from "./_wasm/scoreWasmBytes.js";
 import { setScorerBackend } from "./wasm/backend.js";
 import { injectScoreReferenceData, scorerBackendFrom } from "./wasm/scoreGlue.js";
+import { setDomainExtractBackend, type DomainExtractBackend } from "./domainExtractBackend.js";
 
 let initialized = false;
 
@@ -77,6 +80,41 @@ export const scoreWasmBackend = scorerBackendFrom(
   },
 );
 
+// Domain extraction crossing: the column goes in as one NUL-joined string; each
+// derived column comes back NUL-joined with null as "" (extracted values are
+// never empty), then the confidences as round-trip decimals. A text holding NUL
+// cannot cross that way and takes the pure port (`domainExtract.ts`).
+const SEP = "\u0000";
+
+function splitColumn(joined: string, n: number): string[] {
+  return n === 0 ? [] : joined.split(SEP);
+}
+
+export const domainExtractWasmBackend: DomainExtractBackend = {
+  extract(kind, texts) {
+    if (texts.some((t) => t.includes(SEP))) {
+      throw new Error("domain_extract: a text holds NUL");
+    }
+    ensureInit();
+    const n = texts.length;
+    const out = domain_extract(kind, texts.join(SEP), SEP, n);
+    const nStr = kind === "bibliographic" ? out.length : out.length - 1;
+    const columns = out
+      .slice(0, nStr)
+      .map((c) => splitColumn(c, n).map((v) => (v === "" ? null : v)));
+    const confidence =
+      kind === "bibliographic" ? null : splitColumn(out[out.length - 1]!, n).map(Number);
+    return { columns, confidence };
+  },
+  detectProductSubdomain(sample) {
+    if (sample.some((t) => t.includes(SEP))) {
+      throw new Error("domain_detect_product_subdomain: a text holds NUL");
+    }
+    ensureInit();
+    return domain_detect_product_subdomain(sample.join(SEP), SEP, sample.length);
+  },
+};
+
 /**
  * Route `scoreMatrix` onto the shared string-similarity kernel. Idempotent.
  * Registers only: the wasm compiles on the first score. Call
@@ -84,9 +122,12 @@ export const scoreWasmBackend = scorerBackendFrom(
  */
 export function enableScoreWasm(): void {
   setScorerBackend(scoreWasmBackend);
+  // score-wasm also carries score-core's domain extraction (`domainExtract.ts`).
+  setDomainExtractBackend(domainExtractWasmBackend);
 }
 
 /** Clear the scorer backend: back to the pure-TS scorers. */
 export function disableScoreWasm(): void {
   setScorerBackend(null);
+  setDomainExtractBackend(null);
 }

@@ -2548,6 +2548,10 @@ jobs:
       - run: cargo clippy --manifest-path goldenphonetic-core/Cargo.toml --all-targets -- -D warnings
       - run: cargo test --locked --manifest-path score-core/Cargo.toml
       - run: cargo clippy --locked --manifest-path score-core/Cargo.toml -- -D warnings
+      # `domain` (domain feature extraction) is off by default; its golden
+      # replay (tests/domain_golden.rs) needs the feature, so test it too.
+      - run: cargo test --locked --manifest-path score-core/Cargo.toml --features domain
+      - run: cargo clippy --locked --manifest-path score-core/Cargo.toml --features domain --all-targets -- -D warnings
       # score-cabi: the C ABI over score-core, for JVM (Panama/JNI) hosts. Its
       # own [workspace] like every other pyo3-free sibling, so it needs its own
       # lines here -- and it gets them in the BLOCKING `rust` job rather than an
@@ -2841,6 +2845,7 @@ jobs:
             packages/python/goldenmatch/tests/test_fs_em_kernel_equivalence.py \
             packages/python/goldenmatch/tests/test_survivorship_conformance.py \
             packages/python/goldenmatch/tests/test_refdata_transforms_kernel.py \
+            packages/python/goldenmatch/tests/test_domain_extract_kernel.py \
             -v
       - name: Pure-Python == Rust-kernel equivalence (adversarial corpus)
         # Promotes scripts/check_kernel_equivalence.py from the manual

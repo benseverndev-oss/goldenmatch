@@ -3323,10 +3323,13 @@
             "ExtractionResult",
             "SoftwareExtractionResult",
             "_detect_product_subdomain",
+            "_domain_kernel",
             "_emit_domain_profile",
             "_extract_biblio_features_df",
             "_extract_product_features_df",
             "_extract_software_features_df",
+            "_kernel_columns_df",
+            "_text_array",
             "_tf_dom",
             "detect_domain",
             "extract_biblio_features",
@@ -3337,6 +3340,7 @@
             "normalize_model"
           ],
           "imports": [
+            "goldenmatch.core._native_loader",
             "goldenmatch.core.complexity_profile",
             "goldenmatch.core.frame",
             "goldenmatch.core.profile_emitter"

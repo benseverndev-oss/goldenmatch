@@ -252,6 +252,10 @@ wasm_score:
   - 'packages/typescript/goldenmatch-wasm-runtime/**'
   # score-wasm also carries transforms-core's refdata transforms (AC-4).
   - 'packages/rust/extensions/transforms-core/**'
+  # score-wasm also carries score-core's domain extraction (`domainExtract.ts`).
+  - 'packages/typescript/goldenmatch/src/core/domainExtract*.ts'
+  - 'packages/typescript/goldenmatch/tests/parity/domain-extract.parity.test.ts'
+  - 'packages/typescript/goldenmatch/tests/parity/fixtures/domain-extract/**'
 analysis_wasm:
   - 'packages/rust/extensions/analysis-wasm/**'
   - 'packages/rust/extensions/analysis-core/**'
@@ -528,6 +532,8 @@ quality_gate:
   - 'packages/python/goldenmatch/goldenmatch/core/blocker.py'
   - 'packages/python/goldenmatch/goldenmatch/core/blocking_candidates.py'
   - 'packages/python/goldenmatch/goldenmatch/core/matchkey.py'
+  # Domain extraction adds the `__` columns auto-config profiles and keys on.
+  - 'packages/python/goldenmatch/goldenmatch/core/domain.py'
   # --- #1846: surfaces that move the scorecard's F1 / F1_PROBABILISTIC ---
   # Fellegi-Sunter: f1_probabilistic is a pinned column.
   - 'packages/python/goldenmatch/goldenmatch/core/probabilistic*.py'
@@ -847,6 +853,11 @@ native:
   - 'packages/python/goldenmatch/goldenmatch/identity/transitions.py'
   - 'packages/python/goldenmatch/goldenmatch/identity/manual_ops.py'
   - 'packages/python/goldenmatch/tests/identity/test_transitions.py'
+  # domain extraction: the native ext exposes score-core's `domain` module
+  # (domain_extract_columns); domain.py calls it and keeps the fallback.
+  - 'packages/python/goldenmatch/goldenmatch/core/domain.py'
+  - 'packages/python/goldenmatch/tests/test_domain_extract_kernel.py'
+  - 'packages/python/goldenmatch/scripts/emit_domain_extract_vectors.py'
   - 'packages/python/goldenmatch/tests/identity/test_manual_ops.py'
   - 'packages/python/goldenmatch/tests/identity/test_deterministic_merge_plan.py'
   # The default FS EM iteration runs em_iterate_native; the numpy loop in

@@ -61,7 +61,7 @@ default_routing:
     owner_default:
       - enableFsWasmScoring   # fs_core default-on: registerFsKernel() at import (was the fs-default gap)
       - enableClusterWasm     # cluster_core default-on: output-identical to pure-TS, dedupe() wall neutral at 2k/10k/50k (2026-12-11)
-      - enableScoreWasm       # score_core default-on: identical clusters + pair scores, dedupe() 1.4-1.9x faster at 10k-50k (2026-12-11)
+      - enableScoreWasm       # score_core default-on: identical clusters + pair scores, dedupe() 1.4-1.9x faster at 10k-50k (2026-12-11); also registers score-core's domain extraction (domainExtract.ts), identical columns, warm 1.0-1.5x pure TS at 10k-100k rows (2026-12-18)
       - enableSurvivorshipWasm  # survivorship_core default-on: mergeField's strategies, identical output; golden stage +36%, dedupe() +1.7% at 2k / flat at 10k (2026-12-16); conformity first, the cost is Rust-side perf work
       - enableGraphWasm       # graph_core default-on: CC in buildClusters, identical partitions; +41.5 KB raw / 19 KB gzip, ~0.6 ms module load (D4, 2026-12-16); wasm compiles on first call; buildClusters +1 ms at 10k ids (JSON result crossing, Rust-side follow-up)
       - enableFingerprintWasm # fingerprint_core default-on: recordFingerprint on the identity path, identical hashes; +161 KB raw / 77 KB gzip, ~1.3 ms module load (D4, 2026-12-16); wasm compiles on first call
@@ -945,6 +945,16 @@ weaknesses:
     # blocking.rs (autoconfigBlockingCore.ts); both replay the vectors. Closed
     # person / company blocking, M8's person_medium negative-evidence row and
     # the person_medium controller rows; biblio and product wait on M10.
+    # M10 prerequisite (host extraction): the `__` domain columns (product
+    # electronics / software, biblio __title_key__, __extract_confidence__ and
+    # the data-driven product subdomain) are score-core `domain` (domain.rs).
+    # Python routes there by default (native domain_extract_columns, pure
+    # domain.py the fallback); TS through score-wasm, registered by the
+    # batteries enableScoreWasm(), with an exact pure port (domainExtract.ts)
+    # the fallback. Same columns and profiles on product_small / biblio_small,
+    # pinned by Python-emitted vectors on all three. Left for M10: domain
+    # detection and the matchkey choice into autoconfig-core, and TS auto-config
+    # calling the extraction (the KNOWN product / biblio matchkey families).
     detail: >-
       autoconfig-core owns plan, classify, extrapolation, floors and the strong-ID blocking
       union. The decisions that most change match results (build_matchkeys scorer choice,
@@ -981,6 +991,9 @@ weaknesses:
       - packages/typescript/goldenmatch/tests/parity/autoconfig-conformance.parity.test.ts
       - packages/typescript/goldenmatch/src/core/autoconfigClassify.ts
       - packages/typescript/goldenmatch/tests/parity/autoconfig-classify.parity.test.ts
+      - packages/rust/extensions/score-core/src/domain.rs
+      - packages/typescript/goldenmatch/src/core/domainExtract.ts
+      - packages/typescript/goldenmatch/tests/parity/domain-extract.parity.test.ts
 
   - id: classified-no-rust-owner-parked
     tenet: T1

@@ -40,20 +40,24 @@ describe("detectDomain", () => {
 });
 
 describe("extractFeatures", () => {
-  it("adds __brand__/__model__/__version__ columns for product rows with signal", () => {
+  it("extracts Python's product columns from the first text column", () => {
+    // Python extract_features reads the text column (here `description`), not
+    // the brand/model columns, and attaches every column for every row.
     const rows: Row[] = [
-      { brand: "Apple", model: "iPhone-12", description: "A product" },
-      { brand: "Samsung", model: "SGH-M220", description: "Phone" },
+      { brand: "Apple", model: "iPhone-12", description: "Apple MC371LL/A laptop silver 8 gb ram" },
+      { brand: "Samsung", model: "SGH-M220", description: "Samsung SGH-M220 phone black" },
     ];
     const profile = detectDomain(Object.keys(rows[0]!));
     const { rows: enriched, lowConfidenceIds } = extractFeatures(rows, profile);
     expect(enriched.length).toBe(2);
-    expect(enriched[0]!["__brand__"]).toBe("apple");
-    expect(enriched[0]!["__model__"]).toBe("IPHONE12");
-    expect(enriched[1]!["__brand__"]).toBe("samsung");
-    // Both rows have brand + model => not in lowConfidenceIds.
-    expect(lowConfidenceIds).not.toContain(0);
-    expect(lowConfidenceIds).not.toContain(1);
+    expect(enriched[0]!["__brand__"]).toBe("APPLE");
+    expect(enriched[0]!["__model__"]).toBe("MC371LL/A");
+    expect(enriched[0]!["__model_norm__"]).toBe("MC371LLA");
+    expect(enriched[0]!["__color__"]).toBe("silver");
+    expect(enriched[0]!["__specs__"]).toBe("ram_gb:8|storage_gb:8");
+    expect(enriched[1]!["__brand__"]).toBe("SAMSUNG");
+    expect(enriched[1]!["__model_norm__"]).toBe("M220"); // Python: `SGH-` + letter is not a model prefix
+    expect(lowConfidenceIds).toEqual([]);
   });
 
   it("reports low-confidence rows when features can't be extracted", () => {
@@ -63,7 +67,7 @@ describe("extractFeatures", () => {
     ];
     const profile = detectDomain(["brand", "model", "description"]);
     const { lowConfidenceIds } = extractFeatures(rows, profile, 0.5);
-    // Both rows have 0/3 features extracted -> confidence 0 < 0.5.
+    // Neither text yields a feature -> confidence 0 < 0.5.
     expect(lowConfidenceIds).toContain(0);
     expect(lowConfidenceIds).toContain(1);
   });
