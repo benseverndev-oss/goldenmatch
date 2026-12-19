@@ -17,6 +17,7 @@ export function autoconfig_decide_negative_evidence(input_json: string): string;
 export function autoconfig_decide_exclusions(input_json: string): string;
 export function autoconfig_decide_blocking(input_json: string): string;
 export function autoconfig_decide_blocking_promotion(input_json: string): string;
+export function autoconfig_decide_threshold(input_json: string): string;
 export type SyncInitInput = BufferSource | WebAssembly.Module;
 export function initSync(
   module: { module: SyncInitInput } | SyncInitInput,

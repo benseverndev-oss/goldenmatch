@@ -34,6 +34,7 @@ import {
   autoconfig_decide_exclusions,
   autoconfig_decide_blocking,
   autoconfig_decide_blocking_promotion,
+  autoconfig_decide_threshold,
 } from "./_wasm/autoconfigWasmBindings.js";
 import { AUTOCONFIG_WASM_BASE64 } from "./_wasm/autoconfigWasmBytes.js";
 import type {
@@ -595,6 +596,12 @@ export function decideBlockingPromotionRawJson(inputJson: string): string {
   return autoconfig_decide_blocking_promotion(inputJson);
 }
 
+/** M9 `decide_threshold`: JSON `ThresholdInput` -> JSON `ThresholdOutput`. */
+export function decideThresholdRawJson(inputJson: string): string {
+  ensureInit();
+  return autoconfig_decide_threshold(inputJson);
+}
+
 /**
  * Route `applyPlannerRules`, the column classifier (`profileRows`), the
  * strong-id blocking union (`blockingUnion.ts`), the auto-config controller's
@@ -602,10 +609,11 @@ export function decideBlockingPromotionRawJson(inputJson: string): string {
  * matchkey field decision (`autoconfigFieldsCore.ts`, M4), the composite
  * identity matchkeys (`autoconfigCompositeCore.ts`, M5), the negative-evidence
  * gate (`autoconfigNegativeEvidenceCore.ts`, M8), the column exclusions
- * (`autoconfigExclusionsCore.ts`, M6) and the blocking builder
- * (`autoconfigBlockingCore.ts`, M7) through the shared wasm
- * core, so auto-config decides as Python does. Idempotent; the wasm compiles on
- * the first kernel call, not here, so registering it is free. The batteries
+ * (`autoconfigExclusionsCore.ts`, M6), the blocking builder
+ * (`autoconfigBlockingCore.ts`, M7) and the weighted threshold
+ * (`autoconfigThresholdCore.ts`, M9) through the shared wasm core, so
+ * auto-config decides as Python does. Idempotent; the wasm compiles on the
+ * first kernel call, not here, so registering it is free. The batteries
  * `goldenmatch` entry registers it by default; from `goldenmatch/core`, call
  * this to opt in. `disableAutoconfigWasm()` reverts to the pure-TS ports.
  */
@@ -625,6 +633,7 @@ export function enableAutoconfigWasm(): void {
     decideExclusionsJson: decideExclusionsRawJson,
     decideBlockingJson: decideBlockingRawJson,
     decideBlockingPromotionJson: decideBlockingPromotionRawJson,
+    decideThresholdJson: decideThresholdRawJson,
   });
 }
 

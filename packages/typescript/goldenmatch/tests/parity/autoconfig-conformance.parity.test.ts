@@ -20,8 +20,9 @@
  * wasm backend (`enableAutoconfigWasm()`), which the batteries `goldenmatch`
  * entry does at import since M2 (decision AC-1), so it is the default TS mode:
  * the classifier, the strong-id union, the controller's refit / stop /
- * commit / health decisions (M3), the field decision (M4) and the composite
- * identity matchkeys (M5) run in the shared Rust core. `pure` is the lean
+ * commit / health decisions (M3), the field decision (M4), the composite
+ * identity matchkeys (M5) and the weighted threshold (M9) run in the shared
+ * Rust core. `pure` is the lean
  * `goldenmatch/core` path, the pure-TS ports pinned to the core. `KNOWN_WASM` lists only the families whose datasets differ from
  * `KNOWN` in wasm mode.
  *
@@ -347,8 +348,14 @@ const KNOWN: Record<string, { reason: string; datasets: string[] }> = {
   },
   "v0.matchkeys.threshold": {
     reason:
-      "Python's weighted threshold is data-derived (biblio 0.6368, product 0.6442); TS uses the " +
-      "fixed adaptive ladder (0.7 on both)",
+      "the decision is one owner since M9 (ladder, nudge and blocking rescale in `autoconfig-core`, " +
+      "`weighted_threshold.rs`; fed Python's inputs it gives Python's values, see " +
+      "autoconfig-threshold-core.parity.test.ts). What differs is the input: since M2 TS reaches " +
+      "the same 0.70 ladder on biblio, but Python also scores and blocks on the extracted " +
+      "`__title_key__`, which the rescale drops (0.70 -> 0.6368). TS shares the blocking builder " +
+      "since M7, and the extraction itself since the M10 prerequisite, but TS auto-config does " +
+      "not call it yet, so it has no such field to score or block on (M10). Product is " +
+      "the same rescale over `__brand__` blocking (0.6442, M10)",
     datasets: ["biblio_small", "product_small"],
   },
   "v0.blocking": {

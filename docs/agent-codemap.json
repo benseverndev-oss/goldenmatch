@@ -4,7 +4,7 @@
   "packages": {
     "goldenmatch": {
       "root": "packages/python/goldenmatch/goldenmatch",
-      "module_count": 499,
+      "module_count": 500,
       "modules": [
         {
           "module": "goldenmatch",
@@ -1946,6 +1946,7 @@
             "ExactStats",
             "SemanticBlockingDecision",
             "_adaptive_threshold",
+            "_adaptive_threshold_pure",
             "_add_atomic_name_soundex_blocking",
             "_always_agreeing_blocking_fields",
             "_anchor_coblock_overlap",
@@ -1990,6 +1991,8 @@
             "_exact_matchkey_floor_py",
             "_facility_name_ne_enabled",
             "_field_group_detection_enabled",
+            "_finalize_weighted_matchkeys",
+            "_finalize_weighted_matchkeys_pure",
             "_fs_atomic_name_blocking_mode",
             "_fs_autoconfig_v2_enabled",
             "_fs_domain_comparators_enabled",
@@ -2028,6 +2031,8 @@
             "_noise_aware_scorers_enabled",
             "_noise_aware_target_scorer",
             "_norm_colname",
+            "_nudge_weighted_thresholds",
+            "_nudge_weighted_thresholds_pure",
             "_numeric_column_reliable_for_diff",
             "_pass_row_keys",
             "_pass_specs",
@@ -2078,6 +2083,7 @@
           "imports": [
             "goldenmatch._polars_lazy",
             "goldenmatch.config.schemas",
+            "goldenmatch.core",
             "goldenmatch.core._native_loader",
             "goldenmatch.core._profile_helpers",
             "goldenmatch.core.autoconfig_blocking_core",
@@ -2572,6 +2578,32 @@
             "goldenmatch.core.complexity_profile",
             "goldenmatch.core.config_edits",
             "goldenmatch.core.frame"
+          ]
+        },
+        {
+          "module": "goldenmatch.core.autoconfig_threshold_core",
+          "file": "packages/python/goldenmatch/goldenmatch/core/autoconfig_threshold_core.py",
+          "purpose": "Route the weighted-matchkey threshold decision through ``autoconfig-core``.",
+          "defines": [
+            "_NotRouted",
+            "_blocking_key",
+            "_call",
+            "_field",
+            "_kernel",
+            "_matchkey",
+            "_num",
+            "blocking_input",
+            "core_adaptive_threshold",
+            "core_finalize",
+            "core_nudge_thresholds",
+            "finalize_input",
+            "ladder_input",
+            "nudge_input"
+          ],
+          "imports": [
+            "goldenmatch.config.schemas",
+            "goldenmatch.core._native_loader",
+            "goldenmatch.core.autoconfig"
           ]
         },
         {

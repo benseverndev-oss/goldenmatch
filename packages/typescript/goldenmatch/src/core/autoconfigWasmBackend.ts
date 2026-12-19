@@ -87,6 +87,13 @@ export interface AutoconfigWasmBackend {
   decideBlockingJson?(inputJson: string): string;
   /** M7: the adaptive / learned blocking promotions, JSON in / JSON out. */
   decideBlockingPromotionJson?(inputJson: string): string;
+  /**
+   * M9: the weighted threshold (`autoconfig-core/src/weighted_threshold.rs`),
+   * JSON `ThresholdInput` (`step`: ladder / nudge / finalize) in, JSON
+   * `ThresholdOutput` out. Without it `autoconfigThresholdCore.ts` runs its
+   * pure-TS port.
+   */
+  decideThresholdJson?(inputJson: string): string;
 }
 
 const _slot = kernelSlot<AutoconfigWasmBackend>("autoconfig");
