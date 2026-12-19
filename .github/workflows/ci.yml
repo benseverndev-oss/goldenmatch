@@ -1794,17 +1794,16 @@ jobs:
       # version and would false-positive. Stale committed wasm is instead caught
       # behaviorally: the parity test (committed wasm vs committed fixtures) fails
       # if the fixtures moved but the wasm wasn't rebuilt.
+      # build_autoconfig_wasm.mjs runs wasm-opt from this pinned binaryen (AC-1, M2).
+      - name: Set up pinned binaryen (WASM_OPT)
+        if: needs.changes.outputs.autoconfig_wasm == 'true' || needs.changes.outputs.force_all == 'true'
+        uses: ./.github/actions/setup-binaryen
       - name: Rebuild + verify embedded autoconfig wasm
         if: needs.changes.outputs.autoconfig_wasm == 'true' || needs.changes.outputs.force_all == 'true'
         working-directory: packages/typescript/goldenmatch
         run: |
           rustup target add wasm32-unknown-unknown
           curl -sSf https://rustwasm.github.io/wasm-pack/installer/init.sh | sh
-          # build_autoconfig_wasm.mjs runs wasm-opt from this pinned binaryen (AC-1, M2).
-          curl -sSfL -o /tmp/binaryen.tgz https://github.com/WebAssembly/binaryen/releases/download/version_134.a/binaryen-version_134.a-x86_64-linux.tar.gz
-          echo "1d36402f83ccef82f7d53ed5cc4a1f55b73b4e9e141e469397cdcdc33d46f6dd  /tmp/binaryen.tgz" | sha256sum -c -
-          tar xzf /tmp/binaryen.tgz -C /tmp
-          export WASM_OPT=/tmp/binaryen-version_134.a/bin/wasm-opt
           node scripts/build_autoconfig_wasm.mjs
           if ! git diff --exit-code -- tests/parity/fixtures/autoconfig/; then
             echo "::error::autoconfig golden fixtures are stale. Run \
@@ -2240,6 +2239,8 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Set up pinned binaryen (WASM_OPT)
+        uses: ./.github/actions/setup-binaryen
       - name: Rebuild the embedded wasm from the live infermap-core
         working-directory: packages/typescript/infermap
         run: |
@@ -5198,14 +5199,13 @@ jobs:
           node-version: 22
       - name: Install wasm-pack
         run: curl -sSf https://rustwasm.github.io/wasm-pack/installer/init.sh | sh
+      # Pinned binaryen for every build script's wasm-opt pass (WASM_OPT): no
+      # build downloads binaryen itself.
+      - name: Set up pinned binaryen (WASM_OPT)
+        uses: ./.github/actions/setup-binaryen
       - name: Regenerate every committed wasm parity fixture from its live core and diff
         run: |
           set -euo pipefail
-          # Pinned binaryen for build_autoconfig_wasm.mjs's wasm-opt pass (AC-1, M2).
-          curl -sSfL -o /tmp/binaryen.tgz https://github.com/WebAssembly/binaryen/releases/download/version_134.a/binaryen-version_134.a-x86_64-linux.tar.gz
-          echo "1d36402f83ccef82f7d53ed5cc4a1f55b73b4e9e141e469397cdcdc33d46f6dd  /tmp/binaryen.tgz" | sha256sum -c -
-          tar xzf /tmp/binaryen.tgz -C /tmp
-          export WASM_OPT=/tmp/binaryen-version_134.a/bin/wasm-opt
           shopt -s nullglob
           for script in packages/typescript/*/scripts/build_*_wasm.mjs; do
             pkg=$(dirname "$(dirname "$script")")

@@ -265,6 +265,8 @@ analysis_wasm:
   - 'packages/typescript/goldenmatch-wasm-runtime/**'
 infermap_wasm:
   - 'packages/rust/extensions/infermap-wasm/**'
+  - 'packages/typescript/infermap/scripts/build_embedded_wasm.mjs'
+  - '.github/actions/setup-binaryen/**'
   - 'packages/rust/extensions/infermap-core/**'
   - 'packages/typescript/goldenmatch-wasm-runtime/**'
   - 'packages/typescript/infermap/src/core/wasm/**'
@@ -333,6 +335,7 @@ autoconfig_wasm:
   - 'packages/rust/extensions/autoconfig-core/**'
   - 'packages/rust/extensions/autoconfig-wasm/**'
   - 'packages/typescript/goldenmatch/scripts/build_autoconfig_wasm.mjs'
+  - '.github/actions/setup-binaryen/**'
 suggest_wasm:
   # Gates the (rust-toolchain-heavy) suggest (healer) wasm rebuild +
   # drift guard inside the typescript lane. Only fires when the shared
@@ -764,6 +767,8 @@ rust_pgrx:
   - '.github/workflows/ci.yml'
   - '.github/filters.yml'
 rust_cores:
+  - '.github/actions/setup-binaryen/**'
+  - 'packages/typescript/*/scripts/build_*_wasm.mjs'
   # ANY Rust extension change re-validates EVERY committed TS wasm
   # parity fixture (the fixture_drift job regenerates them all and
   # diffs). This is deliberately broad — broader than each surface's

@@ -1,0 +1,47 @@
+name: Set up pinned binaryen
+description: >-
+  Puts the pinned binaryen release's wasm-opt in $WASM_OPT for the wasm build
+  scripts. The archive is cached by version and checked against its sha256, so
+  most runs download nothing; a cold cache downloads it with retries. Replaces
+  wasm-pack's own on-demand binaryen download, which failed the build whenever
+  that GitHub fetch did (fixture_drift on #3556).
+inputs:
+  version:
+    description: "binaryen release tag"
+    required: false
+    default: "version_134.a"
+  sha256:
+    description: "sha256 of the x86_64-linux archive for that release"
+    required: false
+    default: "1d36402f83ccef82f7d53ed5cc4a1f55b73b4e9e141e469397cdcdc33d46f6dd"
+runs:
+  using: composite
+  steps:
+    - name: Restore binaryen
+      id: cache
+      uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25  # v5.1.0
+      with:
+        path: ${{ runner.temp }}/binaryen-${{ inputs.version }}
+        key: binaryen-${{ inputs.version }}-${{ runner.os }}-${{ runner.arch }}-${{ inputs.sha256 }}
+    - name: Download binaryen
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        SHA256: ${{ inputs.sha256 }}
+      run: |
+        set -euo pipefail
+        archive="$RUNNER_TEMP/binaryen.tgz"
+        curl -sSfL --retry 5 --retry-all-errors --retry-delay 5 -o "$archive" \
+          "https://github.com/WebAssembly/binaryen/releases/download/${VERSION}/binaryen-${VERSION}-x86_64-linux.tar.gz"
+        echo "${SHA256}  ${archive}" | sha256sum -c -
+        tar xzf "$archive" -C "$RUNNER_TEMP"
+    - name: Export WASM_OPT
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        wasm_opt="$RUNNER_TEMP/binaryen-${VERSION}/bin/wasm-opt"
+        "$wasm_opt" --version
+        echo "WASM_OPT=$wasm_opt" >> "$GITHUB_ENV"

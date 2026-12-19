@@ -18,7 +18,8 @@
  * through these committed bytes.
  *
  * Usage: node scripts/build_embedded_wasm.mjs
- * Requires: wasm-pack + the wasm32-unknown-unknown rust target on PATH.
+ * Requires: wasm-pack + the wasm32-unknown-unknown rust target on PATH, and
+ * binaryen's `wasm-opt` on PATH or in $WASM_OPT (CI pins version_134).
  */
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
@@ -37,6 +38,21 @@ function run(cmd, args, cwd) {
 }
 
 run("wasm-pack", ["build", wasmCrate, "--target", "web"], tsPkg);
+
+// Size pass. wasm-opt is disabled in the crate's Cargo.toml so wasm-pack never
+// downloads binaryen at build time; run the one CI pins instead, with the flag
+// wasm-pack's release profile used (-O).
+const wasmOpt = process.env.WASM_OPT || "wasm-opt";
+try {
+  execFileSync(wasmOpt, ["--version"], { stdio: "ignore" });
+} catch {
+  throw new Error(
+    `build_embedded_wasm: binaryen's wasm-opt not found (tried "${wasmOpt}"). Install binaryen ` +
+      "(https://github.com/WebAssembly/binaryen/releases) and put wasm-opt on PATH or set WASM_OPT.",
+  );
+}
+const builtWasm = resolve(pkgDir, "goldenflow_wasm_bg.wasm");
+run(wasmOpt, ["-O", builtWasm, "-o", builtWasm], tsPkg);
 
 mkdirSync(outWasmDir, { recursive: true });
 
