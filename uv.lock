@@ -1504,7 +1504,7 @@ dev = [
 
 [[package]]
 name = "goldenmatch-native"
-version = "0.8.0"
+version = "0.9.0"
 source = { directory = "packages/rust/extensions/native" }
 
 [[package]]
