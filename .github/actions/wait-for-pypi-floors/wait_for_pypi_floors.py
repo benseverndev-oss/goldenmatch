@@ -19,10 +19,16 @@ Two things make "the index serves it" mean "pip will see it":
   `Accept` reads a different cache entry. On #3568 this waiter asked for plain
   PEP 691 JSON, saw goldenmatch-native 0.8.0 100 s after its upload, and pip
   failed two seconds later on a copy that still stopped at 0.7.0.
-- A version uploaded in the last FRESH_SECONDS must be seen on CONFIRMATIONS
-  looks in a row, so one up-to-date edge among stale ones does not end the
-  wait. An older version passes on one look, so a lane whose floor was
-  published long ago pays nothing.
+- A version uploaded less than SETTLE_SECONDS ago is not trusted yet, however
+  many times it has been seen. PyPI's simple pages carry
+  `Cache-Control: max-age=600`, and an edge purged on upload can still answer
+  with its old copy while it revalidates. Seeing the new version is therefore
+  no promise that the next request, pip's, will: on #3579 this waiter saw
+  goldenmatch-native 0.9.0 on three looks in a row, 126 s after its upload,
+  and pip failed on the next request with a copy that stopped at 0.8.0. Any
+  copy fetched before the upload has expired SETTLE_SECONDS after it, so from
+  then on one look is enough. A version older than that passes at once, so a
+  lane whose floor was published long ago pays nothing.
 
 Only floors on packages this repository publishes are checked: those are the
 ones a release moves. Everything else resolves the way it always did.
@@ -68,10 +74,10 @@ HEADERS = {
     "Cache-Control": "max-age=0",
     "User-Agent": "goldenmatch-ci-wait-for-pypi-floors",
 }
-# A version uploaded this recently may still be missing from some CDN edges.
-FRESH_SECONDS = 1800.0
-# Consecutive looks a fresh version must be served on before the wait ends.
-CONFIRMATIONS = 3
+# How old an upload must be before any CDN copy of the index is sure to list
+# it: the simple page's max-age, since every copy fetched before the upload
+# has expired by then. Seeing it earlier proves nothing about pip's request.
+SETTLE_SECONDS = 600.0
 
 _REQ = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[[^\]]*\])?\s*([^;]*)")
 _FLOOR = re.compile(r">=\s*([0-9][0-9A-Za-z.+!-]*)")
@@ -222,20 +228,18 @@ def wait(
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.monotonic,
     now: Callable[[], float] = time.time,
-    confirmations: int = CONFIRMATIONS,
-    fresh_seconds: float = FRESH_SECONDS,
-    confirm_interval: float = 5.0,
+    settle_seconds: float = SETTLE_SECONDS,
 ) -> list[str]:
     """Poll until every floor is served. Returns the floors still missing.
 
     `fetch` returns the listed versions, or {version: upload epoch}. A version
-    uploaded within `fresh_seconds` must be served on `confirmations` looks in
-    a row; a miss in between starts the count again.
+    uploaded less than `settle_seconds` ago counts only once it is that old;
+    until then the wait sleeps toward that moment.
     """
     pending = dict(floors)
-    streak = {name: 0 for name in pending}
     deadline = clock() + timeout
     while True:
+        settling: list[float] = []
         for name, floor in list(pending.items()):
             try:
                 listed = fetch(name)
@@ -244,32 +248,35 @@ def wait(
                 continue
             hit = satisfies(listed, floor)
             if not hit:
-                if streak[name]:
-                    print(f"  {name}>={floor} served then missing again; starting the count over")
-                streak[name] = 0
                 continue
             uploaded = listed.get(hit) if isinstance(listed, Mapping) else None
-            fresh = uploaded is not None and now() - uploaded < fresh_seconds
-            streak[name] += 1
-            needed = confirmations if fresh else 1
-            if streak[name] >= needed:
-                note = (
-                    f", uploaded {now() - uploaded:.0f}s ago, seen {streak[name]}x" if fresh else ""
+            age = None if uploaded is None else now() - uploaded
+            if age is not None and age < settle_seconds:
+                left = settle_seconds - age
+                print(
+                    f"  {name}>={floor}: {hit} uploaded {age:.0f}s ago; trusting it in {left:.0f}s, "
+                    "once no CDN copy can predate it"
                 )
-                print(f"PyPI's index serves {name}>={floor} ({hit}{note})")
-                del pending[name]
+                settling.append(left)
+                continue
+            note = f", uploaded {age:.0f}s ago" if age is not None and age < 2 * settle_seconds else ""
+            print(f"PyPI's index serves {name}>={floor} ({hit}{note})")
+            del pending[name]
         if not pending or clock() >= deadline:
             return [f"{n}>={f}" for n, f in pending.items()]
-        confirming = all(streak[n] for n in pending)
         print(f"  waiting for {', '.join(f'{n}>={f}' for n, f in pending.items())}")
-        sleep(confirm_interval if confirming else interval)
+        # Every pending floor is listed and only settling: sleep to the moment
+        # the first one settles rather than in `interval` steps. Never past the
+        # deadline, so a floor that cannot settle in time still fails.
+        step = max(1.0, min(settling)) if len(settling) == len(pending) else interval
+        sleep(max(0.0, min(step, deadline - clock())))
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("projects", nargs="*", help="package dir, pip extras syntax")
     ap.add_argument("--require", action="append", default=[], help="NAME>=VERSION")
-    ap.add_argument("--timeout", type=float, default=600.0, help="seconds (default 600)")
+    ap.add_argument("--timeout", type=float, default=900.0, help="seconds (default 900)")
     ap.add_argument("--interval", type=float, default=10.0, help="seconds between looks")
     ap.add_argument("--root", type=Path, default=Path.cwd(), help="repository root")
     args = ap.parse_args(argv)

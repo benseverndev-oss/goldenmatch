@@ -1258,7 +1258,7 @@ jobs:
       needs.finalize.result == 'success' &&
       needs.plan.outputs.has_floors == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       contents: read
     strategy:
@@ -1306,12 +1306,15 @@ jobs:
       # (goldenmatch-native 0.3.0, #3429). Wait until the index lists it. This
       # runner's view is not every runner's (#3480 still raced on a CDN edge),
       # so each ci.yml lane that pip-installs from source runs the same wait.
+      # The wait lasts until the upload is old enough that no CDN copy can
+      # predate it (600 s), so the PR opens after the race and its lanes
+      # pass the wait on one look.
       - name: Wait for PyPI's index to serve the member
         if: steps.bump.outputs.changed == 'true'
         uses: ./.github/actions/wait-for-pypi-floors
         with:
           requirements: ${{ matrix.member }}>=${{ matrix.version }}
-          timeout-seconds: "360"
+          timeout-seconds: "900"
       - name: Open or update the floor-bump PR
         if: steps.bump.outputs.changed == 'true'
         env:

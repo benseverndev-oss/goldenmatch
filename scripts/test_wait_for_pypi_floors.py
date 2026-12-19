@@ -163,33 +163,72 @@ def test_parse_index_keeps_each_versions_newest_upload():
     assert got["0.7.0"] == w._epoch("2026-12-18T17:00:00Z")
 
 
-def test_a_fresh_upload_must_be_seen_on_consecutive_looks():
-    # The #3568 shape: 0.8.0 uploaded 100 s earlier, one edge serving it, the
-    # next look landing on a stale edge.
+def test_a_fresh_upload_is_not_trusted_until_it_has_settled():
+    # The #3579 shape: 0.9.0 served on every look from 126 s after its upload,
+    # yet pip, a moment later, read a copy that stopped at 0.8.0. Being seen
+    # proves nothing until no CDN copy can predate the upload.
     up = 1_000_000.0
-    views = iter(
-        [
-            {"0.7.0": up - 9999, "0.8.0": up},
-            {"0.7.0": up - 9999},
-            {"0.7.0": up - 9999, "0.8.0": up},
-            {"0.7.0": up - 9999, "0.8.0": up},
-            {"0.7.0": up - 9999, "0.8.0": up},
-        ]
-    )
+    t = [up + 126]
     slept = []
+
+    def sleep(s):
+        slept.append(s)
+        t[0] += s
+
     missing = w.wait(
-        {"goldenmatch-native": "0.8.0"},
-        timeout=600,
+        {"goldenmatch-native": "0.9.0"},
+        timeout=900,
         interval=10,
-        fetch=lambda name: next(views),
-        sleep=slept.append,
-        clock=lambda: 0.0,
-        now=lambda: up + 100,
-        confirm_interval=5,
+        fetch=lambda name: {"0.8.0": up - 9999, "0.9.0": up},
+        sleep=sleep,
+        clock=lambda: t[0] - up,
+        now=lambda: t[0],
     )
     assert missing == []
-    # served (5s), missing again (10s), then three in a row (5s, 5s).
-    assert slept == [5, 10, 5, 5]
+    # One sleep straight to the settle point, not a count of looks.
+    assert slept == [w.SETTLE_SECONDS - 126]
+
+
+def test_a_floor_that_settles_after_the_deadline_still_fails():
+    up = 1_000_000.0
+    t = [up + 10]
+
+    def sleep(s):
+        t[0] += s
+
+    missing = w.wait(
+        {"goldenmatch-native": "0.9.0"},
+        timeout=60,
+        interval=10,
+        fetch=lambda name: {"0.9.0": up},
+        sleep=sleep,
+        clock=lambda: t[0] - up,
+        now=lambda: t[0],
+    )
+    assert missing == ["goldenmatch-native>=0.9.0"]
+
+
+def test_a_missing_floor_is_polled_at_the_interval_even_while_another_settles():
+    up = 1_000_000.0
+    t = [up + 100]
+    slept = []
+    views = {"goldenmatch-native": {"0.9.0": up}, "goldenflow": {"2.4.4": up - 9999}}
+
+    def sleep(s):
+        slept.append(s)
+        t[0] += s
+
+    missing = w.wait(
+        {"goldenmatch-native": "0.9.0", "goldenflow": "2.5.0"},
+        timeout=30,
+        interval=10,
+        fetch=lambda name: views[name],
+        sleep=sleep,
+        clock=lambda: t[0] - up - 100,
+        now=lambda: t[0],
+    )
+    assert set(missing) == {"goldenmatch-native>=0.9.0", "goldenflow>=2.5.0"}
+    assert slept and all(s == 10 for s in slept)
 
 
 def test_an_old_release_passes_on_one_look():
@@ -202,6 +241,6 @@ def test_an_old_release_passes_on_one_look():
         fetch=lambda name: {"0.7.0": up},
         sleep=slept.append,
         clock=lambda: 0.0,
-        now=lambda: up + w.FRESH_SECONDS + 1,
+        now=lambda: up + w.SETTLE_SECONDS + 1,
     )
     assert missing == [] and slept == []

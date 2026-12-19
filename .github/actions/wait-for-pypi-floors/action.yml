@@ -15,9 +15,9 @@ inputs:
     required: false
     default: ""
   timeout-seconds:
-    description: "How long to wait before failing"
+    description: "How long to wait before failing. Must exceed the waiter's 600 s settle time, or a floor published moments ago fails the lane"
     required: false
-    default: "600"
+    default: "900"
 runs:
   using: composite
   steps:
