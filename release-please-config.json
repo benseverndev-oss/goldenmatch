@@ -517,7 +517,6 @@
       "component": "goldenmatch-js",
       "release-type": "node",
       "package-name": "goldenmatch",
-      "release-as": "2.5.0",
       "extra-files": [
         {
           "type": "generic",
