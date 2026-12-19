@@ -4,6 +4,63 @@ All notable changes to goldenmatch-js are documented in this file.
 
 Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follows [Semantic Versioning](https://semver.org/) (strict after v1.0.0).
 
+## [2.5.0](https://github.com/benseverndev-oss/goldenmatch/compare/goldenmatch-js-v2.4.1...goldenmatch-js-v2.5.0) (2026-12-19)
+
+
+### ⚠ BREAKING CHANGES
+
+* **goldenmatch-js:** from goldenmatch/core, manualMerge, manualSplit, claimRecord, mediateConflict and openConflicts throw IdentityWasmRequiredError until enableIdentityWasm() from goldenmatch/core/identity-wasm has been called, as resolveClusters already does. The goldenmatch entry and the Node surfaces are unaffected.
+* **goldenmatch-js:** from `goldenmatch/core`, resolveClusters throws IdentityWasmRequiredError until enableIdentityWasm() from `goldenmatch/core/identity-wasm` has been called. The `goldenmatch` entry is unaffected.
+
+### Features
+
+* **autoconfig:** composite identity matchkeys in autoconfig-core (M5) ([#3544](https://github.com/benseverndev-oss/goldenmatch/issues/3544)) ([3b0fade](https://github.com/benseverndev-oss/goldenmatch/commit/3b0fade8b58622dd02dba3ef61322de61d78241b))
+* **autoconfig:** M4, the matchkey field decision in autoconfig-core ([#3541](https://github.com/benseverndev-oss/goldenmatch/issues/3541)) ([562ea87](https://github.com/benseverndev-oss/goldenmatch/commit/562ea87b3cf4f517ba543895bc82c6205bc9a957))
+* **autoconfig:** M6, the column-exclusion decision in autoconfig-core ([#3552](https://github.com/benseverndev-oss/goldenmatch/issues/3552)) ([2567087](https://github.com/benseverndev-oss/goldenmatch/commit/25670878ea57cdfb4153a312a9c5c0bef2d9c9fa))
+* **autoconfig:** M7 TS half, the blocking builder through autoconfig-core ([#3561](https://github.com/benseverndev-oss/goldenmatch/issues/3561)) ([d71a8b8](https://github.com/benseverndev-oss/goldenmatch/commit/d71a8b8f9a90ff49e5dc066e1fd55d7d7f07bf91))
+* **autoconfig:** M7, the blocking builder in autoconfig-core (Python half) ([#3555](https://github.com/benseverndev-oss/goldenmatch/issues/3555)) ([0bd7f6f](https://github.com/benseverndev-oss/goldenmatch/commit/0bd7f6f51c7a01dedfb62af94883f4cda799375c))
+* **autoconfig:** M9, the weighted threshold decision in autoconfig-core ([#3556](https://github.com/benseverndev-oss/goldenmatch/issues/3556)) ([1cc6305](https://github.com/benseverndev-oss/goldenmatch/commit/1cc630501b024173966193f7ecb2b8af439d4165))
+* **autoconfig:** negative-evidence gate in autoconfig-core (M8) ([#3554](https://github.com/benseverndev-oss/goldenmatch/issues/3554)) ([eecb632](https://github.com/benseverndev-oss/goldenmatch/commit/eecb63232a415cbf90fc6f819f14d5185d553938))
+* **domain:** one Rust owner for domain feature extraction, TS at parity ([#3553](https://github.com/benseverndev-oss/goldenmatch/issues/3553)) ([fc07a61](https://github.com/benseverndev-oss/goldenmatch/commit/fc07a618a789319a4ebcde42bb6bf707391016d6))
+* **goldenmatch:** --json on both CLIs, run summaries in MCP results, llms.txt (ADR 0071 PR 4) ([#3391](https://github.com/benseverndev-oss/goldenmatch/issues/3391)) ([76e05aa](https://github.com/benseverndev-oss/goldenmatch/commit/76e05aabad6cf289383062d2794defd9910883ab))
+* **goldenmatch-js:** classify columns through autoconfig-core by default (M2, AC-1) ([#3547](https://github.com/benseverndev-oss/goldenmatch/issues/3547)) ([36d6fc1](https://github.com/benseverndev-oss/goldenmatch/commit/36d6fc1ce830e908184f6ae075d24faec2cc66d4))
+* **goldenmatch-js:** decide identity resolution in the shared Rust core via identity-wasm ([#3419](https://github.com/benseverndev-oss/goldenmatch/issues/3419)) ([8d0f9c2](https://github.com/benseverndev-oss/goldenmatch/commit/8d0f9c2891bdf3e8cb6f9af89f247b87b3aba7a3))
+* **goldenmatch-js:** decide the TS manual identity operations in the shared Rust core ([#3422](https://github.com/benseverndev-oss/goldenmatch/issues/3422)) ([88b8520](https://github.com/benseverndev-oss/goldenmatch/commit/88b8520f7ac73ec4009d0fd3587ac5a4d2415966))
+* **goldenmatch-js:** route auto-config refit decisions through autoconfig-core (M3, TS half) ([#3529](https://github.com/benseverndev-oss/goldenmatch/issues/3529)) ([7c76a35](https://github.com/benseverndev-oss/goldenmatch/commit/7c76a3562fa5c2d2747180fab070447e64e4f944))
+* **goldenmatch-js:** run summaries and notices on the TypeScript API and CLI (ADR 0071 PR 3) ([#3387](https://github.com/benseverndev-oss/goldenmatch/issues/3387)) ([66372a3](https://github.com/benseverndev-oss/goldenmatch/commit/66372a3b0bdd4a6bdd3c7c296cccaf07eddd11c0))
+* **goldenmatch-js:** zero-config dedupe and match auto-configure, as Python does ([#3395](https://github.com/benseverndev-oss/goldenmatch/issues/3395)) ([7adf5bc](https://github.com/benseverndev-oss/goldenmatch/commit/7adf5bc0b5587c80525b7e8ef0f454c964b17cfa))
+* **goldenmatch:** catalog errors and exit codes on both CLIs (ADR 0071 PR 5) ([#3392](https://github.com/benseverndev-oss/goldenmatch/issues/3392)) ([2381f6c](https://github.com/benseverndev-oss/goldenmatch/commit/2381f6cd1efdd5c8e07b2a11e9bb86bdf4cc5b4e))
+* **goldenmatch:** grouped help, examples and --help-all on both CLIs (ADR 0071 PR 6) ([#3393](https://github.com/benseverndev-oss/goldenmatch/issues/3393)) ([109d8bd](https://github.com/benseverndev-oss/goldenmatch/commit/109d8bd4d74eb2699558b69c422ab420bc978fa7))
+* **goldenmatch:** run summaries and notices on the Python API and CLI (ADR 0071 PR 2) ([#3386](https://github.com/benseverndev-oss/goldenmatch/issues/3386)) ([50d2fbd](https://github.com/benseverndev-oss/goldenmatch/commit/50d2fbdf73bf2ccea02f2fde70efad1589ecc2f5))
+* **output:** one output contract across surfaces, owned by a catalog (ADR 0071) ([#3385](https://github.com/benseverndev-oss/goldenmatch/issues/3385)) ([0a2c023](https://github.com/benseverndev-oss/goldenmatch/commit/0a2c023cb0555e1f086926b93917a51ef63acfd6))
+* **refdata:** one Rust owner for legal_form_strip and address_normalize (AC-4) ([#3551](https://github.com/benseverndev-oss/goldenmatch/issues/3551)) ([ec97991](https://github.com/benseverndev-oss/goldenmatch/commit/ec979910968a16d87987ab224b033fd6426597a4))
+* **ts:** batteries entry registers graph, fingerprint and suggest kernels ([#3474](https://github.com/benseverndev-oss/goldenmatch/issues/3474)) ([c5f818e](https://github.com/benseverndev-oss/goldenmatch/commit/c5f818e1593211acdbaea6c53bcc4fb4fd9f6d94))
+* **ts:** default the string-similarity scorer kernel in the batteries entry ([#3359](https://github.com/benseverndev-oss/goldenmatch/issues/3359)) ([4f4be25](https://github.com/benseverndev-oss/goldenmatch/commit/4f4be2585bc14b8aa32f8d9c82b8b000d100c7bf))
+* **ts:** mergeField decides survivorship in survivorship-core ([#3452](https://github.com/benseverndev-oss/goldenmatch/issues/3452)) ([787d580](https://github.com/benseverndev-oss/goldenmatch/commit/787d580869cf15a9959cc3b8657ee7c42d0a334c))
+* **ts:** route per-pair scorers to score-core and batch matchOne ([#3458](https://github.com/benseverndev-oss/goldenmatch/issues/3458)) ([6590980](https://github.com/benseverndev-oss/goldenmatch/commit/65909808e7998617a8daed1a803feee53ee65191))
+* **ts:** route the strong-ID blocking union through autoconfig-wasm at runtime ([#3453](https://github.com/benseverndev-oss/goldenmatch/issues/3453)) ([80c3856](https://github.com/benseverndev-oss/goldenmatch/commit/80c38569b3ae7d01f48939b051aee19091038379))
+* **ts:** train EM through the shared kernel in the batteries entry ([#3447](https://github.com/benseverndev-oss/goldenmatch/issues/3447)) ([c20469c](https://github.com/benseverndev-oss/goldenmatch/commit/c20469cdd52121611e11bdc234f2d3dcc8745516))
+
+
+### Bug fixes
+
+* **autoconfig:** measure the composite date anchor on Arrow frames ([#3562](https://github.com/benseverndev-oss/goldenmatch/issues/3562)) ([c982c57](https://github.com/benseverndev-oss/goldenmatch/commit/c982c57a2c2b3b811bf0d9366847caac63ada42d))
+* **goldenmatch-js:** make identity resolution match Python, found by the shared conformance suite ([#3410](https://github.com/benseverndev-oss/goldenmatch/issues/3410)) ([73cb44c](https://github.com/benseverndev-oss/goldenmatch/commit/73cb44c7a41c43d41dd5f5b1d4baa94dee1c6a15))
+* **goldenmatch-js:** report config columns missing from the input as GM-E006, as Python does ([#3400](https://github.com/benseverndev-oss/goldenmatch/issues/3400)) ([229dd84](https://github.com/benseverndev-oss/goldenmatch/commit/229dd84bbf7ac6373a807275dfc211a0f1ad787a))
+* **identity:** make the deterministic-merge survivor deterministic, and finish the identity conformance suite ([#3412](https://github.com/benseverndev-oss/goldenmatch/issues/3412)) ([f25ca9b](https://github.com/benseverndev-oss/goldenmatch/commit/f25ca9b17b9f3b28ed326720af96052a60573aa4))
+* **npm:** ship LICENSE, README and CHANGELOG in every package tarball ([#3310](https://github.com/benseverndev-oss/goldenmatch/issues/3310)) ([28845f9](https://github.com/benseverndev-oss/goldenmatch/commit/28845f92a6a05ce805c85abe944131ad95cc06dc))
+* **survivorship:** pure fallbacks match survivorship-core when NaN wins the vote ([#3549](https://github.com/benseverndev-oss/goldenmatch/issues/3549)) ([57f64af](https://github.com/benseverndev-oss/goldenmatch/commit/57f64af93f75e7dfe08b392090a33b36f302023c))
+* **ts:** opt-in kernels never routed in the published package; default the cluster kernel ([#3353](https://github.com/benseverndev-oss/goldenmatch/issues/3353)) ([c223697](https://github.com/benseverndev-oss/goldenmatch/commit/c223697bcb37d707fa865260e59344e2aa09bef3))
+
+
+### Performance
+
+* **goldenmatch-js:** stop shipping the score kernel bytes twice ([#3378](https://github.com/benseverndev-oss/goldenmatch/issues/3378)) ([ffd37ee](https://github.com/benseverndev-oss/goldenmatch/commit/ffd37ee1423cacc324fd66f256882299a8a6dd20))
+* **graph-core:** dense-index union-find for connected components ([#3532](https://github.com/benseverndev-oss/goldenmatch/issues/3532)) ([73c1349](https://github.com/benseverndev-oss/goldenmatch/commit/73c1349985fbe95998b2c728d2d3750e22354352))
+* **survivorship:** decide allocates nothing on the hot path ([#3507](https://github.com/benseverndev-oss/goldenmatch/issues/3507)) ([3ce07de](https://github.com/benseverndev-oss/goldenmatch/commit/3ce07de044e5db9612f616c83d35372e040c18b7))
+* **survivorship:** move value encoding off the host in Python and TS ([#3530](https://github.com/benseverndev-oss/goldenmatch/issues/3530)) ([4395d26](https://github.com/benseverndev-oss/goldenmatch/commit/4395d26a843a36a733e6c6bc5b11c073555d92ea))
+* **ts:** graph-core components cross back as an Int32Array, not JSON ([#3504](https://github.com/benseverndev-oss/goldenmatch/issues/3504)) ([faaaad3](https://github.com/benseverndev-oss/goldenmatch/commit/faaaad3140612570c9bf5bd3200f4eb4f1e850c1))
+
 ## [2.4.1](https://github.com/benseverndev-oss/goldenmatch/compare/goldenmatch-js-v2.4.0...goldenmatch-js-v2.4.1) (2026-12-18)
 
 
