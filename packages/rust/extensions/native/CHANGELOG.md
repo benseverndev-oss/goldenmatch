@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.9.0](https://github.com/benseverndev-oss/goldenmatch/compare/goldenmatch-native-v0.8.0...goldenmatch-native-v0.9.0) (2026-12-19)
+
+
+### Features
+
+* **autoconfig:** M9, the weighted threshold decision in autoconfig-core ([#3556](https://github.com/benseverndev-oss/goldenmatch/issues/3556)) ([1cc6305](https://github.com/benseverndev-oss/goldenmatch/commit/1cc630501b024173966193f7ecb2b8af439d4165))
+* **domain:** one Rust owner for domain feature extraction, TS at parity ([#3553](https://github.com/benseverndev-oss/goldenmatch/issues/3553)) ([fc07a61](https://github.com/benseverndev-oss/goldenmatch/commit/fc07a618a789319a4ebcde42bb6bf707391016d6))
+* **refdata:** one Rust owner for legal_form_strip and address_normalize (AC-4) ([#3551](https://github.com/benseverndev-oss/goldenmatch/issues/3551)) ([ec97991](https://github.com/benseverndev-oss/goldenmatch/commit/ec979910968a16d87987ab224b033fd6426597a4))
+
 ## [0.8.0](https://github.com/benseverndev-oss/goldenmatch/compare/goldenmatch-native-v0.7.0...goldenmatch-native-v0.8.0) (2026-12-18)
 
 
