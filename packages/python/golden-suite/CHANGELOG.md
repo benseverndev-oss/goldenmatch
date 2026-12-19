@@ -4,6 +4,17 @@ All notable changes to golden-suite are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/); this project uses semantic
 versioning.
 
+## [0.5.20](https://github.com/benseverndev-oss/goldenmatch/compare/golden-suite-v0.5.19...golden-suite-v0.5.20) (2026-12-19)
+
+
+### Bug fixes
+
+* **golden-suite:** require goldenflow &gt;= 2.4.4 ([#3574](https://github.com/benseverndev-oss/goldenmatch/issues/3574)) ([07b9472](https://github.com/benseverndev-oss/goldenmatch/commit/07b9472101d8d393c579f66b0a0c3c91349f0104))
+* **golden-suite:** require goldenmatch &gt;= 3.28.0 ([#3582](https://github.com/benseverndev-oss/goldenmatch/issues/3582)) ([28bde28](https://github.com/benseverndev-oss/goldenmatch/commit/28bde28c8982dcadca240b35d23e93b4231e0f63))
+* **golden-suite:** require goldenmatch-native &gt;= 0.7.0 ([#3557](https://github.com/benseverndev-oss/goldenmatch/issues/3557)) ([af97c77](https://github.com/benseverndev-oss/goldenmatch/commit/af97c77d5dc34cf55444a33dca924bfd3c9db371))
+* **golden-suite:** require goldenmatch-native &gt;= 0.8.0 ([#3569](https://github.com/benseverndev-oss/goldenmatch/issues/3569)) ([8738968](https://github.com/benseverndev-oss/goldenmatch/commit/87389680808c202fa31b831029ad91bfc7f001f9))
+* **golden-suite:** require goldenmatch-native &gt;= 0.9.0 ([#3580](https://github.com/benseverndev-oss/goldenmatch/issues/3580)) ([24b9b93](https://github.com/benseverndev-oss/goldenmatch/commit/24b9b9371f619582828ebe50195b3ad851c85082))
+
 ## [0.5.19](https://github.com/benseverndev-oss/goldenmatch/compare/golden-suite-v0.5.18...golden-suite-v0.5.19) (2026-12-18)
 
 
