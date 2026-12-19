@@ -22,3 +22,10 @@ goldenflow-core = { path = "../goldenflow-core" }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"
+
+[package.metadata.wasm-pack.profile.release]
+# wasm-pack downloads binaryen on demand for its wasm-opt pass, which fails the
+# build whenever that GitHub download does (fixture_drift on #3556). Disabled so
+# the build is hermetic, like every other wasm crate here; the build script runs
+# the pinned binaryen CI installs instead (scripts/build_embedded_wasm.mjs).
+wasm-opt = false
