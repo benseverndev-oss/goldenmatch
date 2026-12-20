@@ -5,18 +5,18 @@
 [north-star-roadmap.md](./north-star-roadmap.md): *is GoldenMatch becoming the
 tool developers reach for by default?* Trend > snapshot.
 
-**Latest: 2026-12-19** (change vs the previous snapshot)
+**Latest: 2026-12-20** (change vs the previous snapshot)
 
 | Signal | Now | Change | North Star reading |
 |---|---|---|---|
-| **Stranger issues + PRs, ever** | 1 | 1 (▼-1) | someone reached for it† |
-| **`goldenmatch` desktop downloads (30d)** | 86 | 86 (▲+9) | people installing it§ |
-| `goldenmatch` downloads (30d) | 3.7k | 3.7k (▲+279) | reach, mostly CI§ |
-| GitHub stars | 142 | 142 (▬0) | discovery momentum |
+| **Stranger issues + PRs, ever** | 1 | 1 (▬0) | someone reached for it† |
+| **`goldenmatch` desktop downloads (30d)** | 94 | 94 (▲+8) | people installing it§ |
+| `goldenmatch` downloads (30d) | 3.9k | 3.9k (▲+192) | reach, mostly CI§ |
+| GitHub stars | 143 | 143 (▲+1) | discovery momentum |
 | Forks | 21 | 21 (▬0) | intent-to-use |
 | Time-to-first-success | **FAILED** (run) | — | zero-config friction‡ |
-| PyPI downloads (30d, whole suite) | 74.7k | 74.7k (▲+13611) | CI-dominated, not adoption§ |
-| npm downloads (30d, whole suite) | 9.7k | 9.7k (▲+1048) | CI-dominated, not adoption§ |
+| PyPI downloads (30d, whole suite) | 78.4k | 78.4k (▲+3728) | CI-dominated, not adoption§ |
+| npm downloads (30d, whole suite) | 10.2k | 10.2k (▲+512) | CI-dominated, not adoption§ |
 | Open issues, non-maintainer | 1 | 1 (▬0) | raw, includes promo accounts |
 
 † Issues and PRs, open or closed, from accounts that are not the maintainer,
@@ -40,6 +40,7 @@ the probe itself did not run. The two are never merged.
 
 | Date | Strangers | GM desktop 30d | GM 30d | Stars | Forks | Suite PyPI 30d | Suite npm 30d | TTFS |
 |---|---|---|---|---|---|---|---|---|
+| 2026-12-20 | 1 | 94 | 3.9k | 143 | 21 | 78.4k | 10.2k | fail:run |
 | 2026-12-19 | 1 | 86 | 3.7k | 142 | 21 | 74.7k | 9.7k | fail:run |
 | 2026-12-18 | 2 | 77 | 3.4k | 142 | 21 | 61.1k | 8.6k | fail:run |
 | 2026-12-17 | 7 | 72 | 3.1k | 142 | 21 | 50.9k | 7.1k | fail:run |
@@ -55,7 +56,6 @@ the probe itself did not run. The two are never merged.
 | 2026-12-07 | 5 | 32 | 1.2k | 141 | 18 | 13.7k | 1.1k | 24.2s |
 | 2026-12-06 | 5 | 34 | 1.1k | 141 | 18 | 13.5k | 1.2k | 18.7s |
 | 2026-12-05 | 5 | 35 | 1.1k | 141 | 18 | 13.5k | 1.1k | 20.2s |
-| 2026-12-04 | 5 | 34 | 1.1k | 141 | 18 | 13.6k | 1.1k | 26.9s |
 
 ## The gates (from the roadmap)
 
