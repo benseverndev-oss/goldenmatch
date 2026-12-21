@@ -11,8 +11,8 @@
     "clean": "turbo run clean"
   },
   "devDependencies": {
-    "turbo": "^2.11.14",
-    "vite": "^8.4.2"
+    "turbo": "^2.11.17",
+    "vite": "^8.4.4"
   },
   "pnpm": {
     "overrides": {
