@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.9.0](https://github.com/benseverndev-oss/goldenmatch/compare/infermap-v0.8.0...infermap-v0.9.0) (2026-12-26)
+
+
+### Features
+
+* **ts:** infermap batteries entry routes to infermap-core by default ([#3494](https://github.com/benseverndev-oss/goldenmatch/issues/3494)) ([fc266e7](https://github.com/benseverndev-oss/goldenmatch/commit/fc266e7a8e259e6ef01033656cdfc60a397e60dc))
+
 ## [0.8.0](https://github.com/benseverndev-oss/goldenmatch/compare/infermap-v0.7.1...infermap-v0.8.0) (2026-12-17)
 
 
