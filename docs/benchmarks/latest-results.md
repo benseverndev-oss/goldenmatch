@@ -6,13 +6,13 @@
 gate fails any PR whose doc drifts from its JSON, so these numbers are the
 current truth, not a stale copy pasted from a case study.
 
-**Run date:** 2026-12-31 &nbsp;·&nbsp; **path:** pure-Python &nbsp;·&nbsp; **planning_effort:** normal &nbsp;·&nbsp; **LLM features:** off
+**Run date:** 2027-01-01 &nbsp;·&nbsp; **path:** pure-Python &nbsp;·&nbsp; **planning_effort:** normal &nbsp;·&nbsp; **LLM features:** off
 
 | Dataset | Domain | F1 | Precision | Recall | Time |
 |---|---|---|---|---|---|
-| Febrl3 | record | 0.9912 | 0.9992 | 0.9833 | 6.98s |
-| NCVR-synthetic | record | 0.9990 | 0.9992 | 0.9988 | 24.0s |
-| DQbench | benchmark-suite | composite=83.45 | — | — | 106.8s |
+| Febrl3 | record | 0.9912 | 0.9992 | 0.9833 | 5.53s |
+| NCVR-synthetic | record | 0.9990 | 0.9992 | 0.9988 | 17.8s |
+| DQbench | benchmark-suite | composite=83.45 | — | — | 85.3s |
 
 ## Reading these numbers
 
